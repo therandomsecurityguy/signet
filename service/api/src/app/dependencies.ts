@@ -10,6 +10,10 @@ import { buildRegistryCore } from '../../../registry/application/build-registry-
 import { GraphWriteGate } from '../../../registry/application/services/graph-write-gate.js';
 import { parseGcReclamationApprovalPolicies } from '../../../registry/application/time-aware/gc-reclamation-approval-policy.js';
 import { parseTufBootstrapRoots } from '../../../registry/application/services/tuf-metadata-service.js';
+import {
+  HttpTufSigner,
+  normalizeTufSignerAllowedOrigins,
+} from '../../../registry/application/services/tuf-http-signer.js';
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
@@ -45,6 +49,14 @@ import { CreateTransparencyWitnessUseCase } from '../application/usecases/create
 import { RevokeTransparencyLogUseCase } from '../application/usecases/revoke-transparency-log.js';
 import { RevokeTransparencyWitnessUseCase } from '../application/usecases/revoke-transparency-witness.js';
 import { CreateTransparencyCheckpointUseCase } from '../application/usecases/create-transparency-checkpoint.js';
+import {
+  CreateGossipPeerAnnouncementUseCase,
+  ListGossipPeerAnnouncementsUseCase,
+} from '../application/usecases/gossip-peer-announcements.js';
+import {
+  CreateTransparencyWitnessPolicyUseCase,
+  GetTransparencyWitnessPolicyUseCase,
+} from '../application/usecases/witness-policy.js';
 import { GetAgentUseCase } from '../application/usecases/get-agent.js';
 import { GetPublicKeyUseCase } from '../application/usecases/get-public-key.js';
 import { GetTransparencyLogUseCase } from '../application/usecases/get-transparency-log.js';
@@ -93,6 +105,8 @@ export type AppDependencyOverrides = {
   rate_limit_store?: RateLimitStore;
   /** Test seam for the signed webhook transport (production uses fetch). */
   webhook_fetch_impl?: typeof fetch;
+  /** Test seam for the external TUF signer transport (production uses fetch). */
+  tuf_signer_fetch_impl?: typeof fetch;
 };
 
 export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides = {}) {
@@ -171,6 +185,19 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
         }
       : {},
   );
+  const tufSigner = env.TUF_SIGNER_URL
+    ? new HttpTufSigner({
+        url: env.TUF_SIGNER_URL,
+        allowed_origins: normalizeTufSignerAllowedOrigins(env.TUF_SIGNER_ALLOWED_ORIGINS),
+        ...(env.TUF_SIGNER_TOKEN ? { token: env.TUF_SIGNER_TOKEN } : {}),
+        timeout_ms: env.TUF_SIGNER_TIMEOUT_MS,
+        max_attempts: env.TUF_SIGNER_MAX_ATTEMPTS,
+        allow_http: env.TUF_SIGNER_ALLOW_HTTP,
+        ...(overrides.tuf_signer_fetch_impl
+          ? { fetch_impl: overrides.tuf_signer_fetch_impl }
+          : {}),
+      })
+    : undefined;
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,
     write_gate: reclamationWriteGate,
@@ -218,6 +245,12 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
       enabled: env.TUF_ENABLED,
       bootstrap_root_sha256: parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP),
       require_pqc: env.TUF_REQUIRE_PQC,
+      ...(tufSigner ? { signer: tufSigner } : {}),
+      timestamp_renewal: {
+        default_lifetime_seconds: env.TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS,
+        max_lifetime_seconds: env.TUF_TIMESTAMP_MAX_LIFETIME_SECONDS,
+        expiring_within_seconds: env.TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS,
+      },
     },
     webhooks: {
       enabled: env.WEBHOOKS_ENABLED,
@@ -378,6 +411,10 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     createTransparencyWitness: new CreateTransparencyWitnessUseCase(registryCore.service),
     revokeTransparencyWitness: new RevokeTransparencyWitnessUseCase(registryCore.service),
     createTransparencyCheckpoint: new CreateTransparencyCheckpointUseCase(registryCore.service),
+    createGossipPeerAnnouncement: new CreateGossipPeerAnnouncementUseCase(registryCore.service),
+    listGossipPeerAnnouncements: new ListGossipPeerAnnouncementsUseCase(registryCore.service),
+    createTransparencyWitnessPolicy: new CreateTransparencyWitnessPolicyUseCase(registryCore.service),
+    getTransparencyWitnessPolicy: new GetTransparencyWitnessPolicyUseCase(registryCore.service),
     getTransparencyLogTimeline: new GetTransparencyLogTimelineUseCase(registryCore.service),
     getTransparencyLogVerification: new GetTransparencyLogVerificationUseCase(registryCore.service),
     reconcilePublicationTransparency: new ReconcilePublicationTransparencyUseCase(registryCore.service),

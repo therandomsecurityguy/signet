@@ -918,6 +918,37 @@ describe('GET /tuf', () => {
     expect(html).not.toContain('<script>alert(');
   });
 
+  it('renders read-only timestamp/snapshot expiry warnings', async () => {
+    const { app } = makeTufApp({
+      getStatus: async () => ({
+        ...statusFixture,
+        snapshot_valid: true,
+        timestamp_valid: true,
+        expiry_posture: {
+          timestamp: {
+            expires: '2030-01-01T01:00:00Z',
+            remaining_seconds: 600,
+            state: 'expiring',
+          },
+          snapshot: {
+            expires: '2030-01-01T02:00:00Z',
+            remaining_seconds: 0,
+            state: 'expired',
+          },
+        },
+      }),
+    });
+    const res = await app.request('/tuf?repository_id=signet');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('timestamp_expiry');
+    expect(html).toContain('snapshot_expiry');
+    expect(html).toContain('2030-01-01T01:00:00Z');
+    expect(html).toContain('600s remaining');
+    expect(html).toContain('expired');
+    expect(html).not.toContain('name="renew');
+  });
+
   it('maps TUF API and digest-verification errors with the mapped status', async () => {
     const disabled = makeTufApp({
       getStatus: async () => {

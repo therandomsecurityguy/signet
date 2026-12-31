@@ -194,7 +194,18 @@ Verify the publication before relying on the artifact.
   `targets_role`; requiring the full snapshot/timestamp chain when the root
   declares those roles). Disabled or unbootstrapped TUF repositories fail
   explicitly; TUF writes (bootstrap/root/targets/delegated/snapshot/timestamp)
-  stay API-only.
+  stay API-only. The local operator CLI (`registry-operator tuf staged
+  check|stage|apply|status|discard`) provides a bounded local staged updater
+  with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
+  recovery, high-water checks, and non-atomic remote client-state publication;
+  the checked-in `python-tuf` interoperability fixture corpus lives under
+  `security/tuf-interop-vectors/` (bounded profile, not full external updater
+  compatibility). Online timestamp renewal (`tuf timestamp renew`, API
+  `POST /v1/tuf/repositories/{id}/timestamp/renew`) is opt-in through an
+  external `signet-tuf-signer-v1` signer seam; private keys stay outside the
+  registry and signer output is re-verified against trusted root keys/PQC;
+  optional Helm/Cloudflare schedulers are disabled by default and status
+  exposes read-only timestamp/snapshot `expiry_posture` warnings.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution

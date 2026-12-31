@@ -43,6 +43,71 @@ describe('TUF bootstrap configuration', () => {
     expect(JSON.parse(env.TUF_ROOT_BOOTSTRAP)).toEqual({ signet: 'a'.repeat(64) });
   });
 
+  it('validates TUF signer and timestamp renewal configuration fail-closed', () => {
+    const defaults = loadEnv(base);
+    expect(defaults.TUF_SIGNER_TIMEOUT_MS).toBe(5000);
+    expect(defaults.TUF_SIGNER_MAX_ATTEMPTS).toBe(2);
+    expect(defaults.TUF_SIGNER_ALLOW_HTTP).toBe(false);
+    expect(defaults.TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS).toBe(86400);
+    expect(defaults.TUF_TIMESTAMP_MAX_LIFETIME_SECONDS).toBe(604800);
+    expect(defaults.TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS).toBe(86400);
+
+    const configured = loadEnv({
+      ...base,
+      TUF_SIGNER_URL: 'https://signer.example.test/sign',
+      TUF_SIGNER_ALLOWED_ORIGINS: 'https://signer.example.test',
+      TUF_SIGNER_TOKEN: 'secret-token',
+      TUF_SIGNER_TIMEOUT_MS: '2500',
+      TUF_SIGNER_MAX_ATTEMPTS: '3',
+      TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS: '1800',
+      TUF_TIMESTAMP_MAX_LIFETIME_SECONDS: '3600',
+    });
+    expect(configured.TUF_SIGNER_URL).toBe('https://signer.example.test/sign');
+    expect(configured.TUF_SIGNER_TOKEN).toBe('secret-token');
+    expect(configured.TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS).toBe(1800);
+
+    for (const invalid of [
+      { TUF_SIGNER_URL: 'http://signer.example.test/sign' },
+      { TUF_SIGNER_URL: 'https://user:pass@signer.example.test/sign' },
+      {
+        TUF_SIGNER_URL: 'https://signer.example.test/sign',
+        TUF_SIGNER_ALLOWED_ORIGINS: 'https://other.example.test',
+      },
+      {
+        TUF_SIGNER_URL: 'https://signer.example.test/sign',
+        TUF_SIGNER_ALLOWED_ORIGINS: 'https://signer.example.test/path',
+      },
+      { TUF_SIGNER_TOKEN: 'secret-without-url' },
+      {
+        TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS: '7200',
+        TUF_TIMESTAMP_MAX_LIFETIME_SECONDS: '3600',
+      },
+      { TUF_SIGNER_TIMEOUT_MS: '50' },
+      { TUF_SIGNER_MAX_ATTEMPTS: '6' },
+    ]) {
+      expect(() => loadEnv({ ...base, ...invalid })).toThrow();
+    }
+
+    const devHttp = loadEnv({
+      ...base,
+      TUF_SIGNER_URL: 'http://127.0.0.1:8787/sign',
+      TUF_SIGNER_ALLOW_HTTP: 'true',
+    });
+    expect(devHttp.TUF_SIGNER_ALLOW_HTTP).toBe(true);
+    expect(() =>
+      loadEnv({
+        ...base,
+        NODE_ENV: 'production',
+        TUF_SIGNER_URL: 'http://127.0.0.1:8787/sign',
+        TUF_SIGNER_ALLOW_HTTP: 'true',
+        AUTH_MODE: 'okta',
+        OKTA_MODE: 'real',
+        CORS_ALLOWED_ORIGINS: 'https://app.example.test',
+        API_KEY_PEPPER: 'pepper',
+      }),
+    ).toThrow(/TUF_SIGNER_ALLOW_HTTP is not allowed in production/);
+  });
+
   it('defaults TUF_REQUIRE_PQC to true, supports explicit opt-out, and rejects invalid values', () => {
     expect(loadEnv({ ...base, TUF_REQUIRE_PQC: 'true' }).TUF_REQUIRE_PQC).toBe(true);
     expect(() =>

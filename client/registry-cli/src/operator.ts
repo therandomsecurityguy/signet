@@ -159,7 +159,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear';
+      action: 'status' | 'timestamp-renew' | 'signer-serve' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear' | 'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -308,6 +308,49 @@ export function parseArgs(argv: string[]): CliCommand {
     }
     return { group: 'time-aware', action: resolved, args: parseOptions(rest.slice(1)) };
   }
+  // `tuf staged <check|stage|apply|status|discard>` is a nested subcommand group.
+  if (group === 'tuf' && maybeAction === 'staged') {
+    const subAction = rest[0];
+    const nested: Record<
+      string,
+      'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard'
+    > = {
+      check: 'staged-check',
+      stage: 'staged-stage',
+      apply: 'staged-apply',
+      status: 'staged-status',
+      discard: 'staged-discard',
+    };
+    const resolved = subAction !== undefined ? nested[subAction] : undefined;
+    if (!resolved) {
+      throw new Error(
+        `Usage: registry-operator tuf staged check|stage|apply|status|discard [--options]${subAction ? ` (unknown action ${subAction})` : ''}`,
+      );
+    }
+    return { group: 'tuf', action: resolved, args: parseOptions(rest.slice(1)) };
+  }
+  // `tuf timestamp renew` is a nested subcommand group.
+  if (group === 'tuf' && maybeAction === 'timestamp') {
+    const subAction = rest[0];
+    if (subAction !== 'renew') {
+      throw new Error(
+        `Usage: registry-operator tuf timestamp renew --repository-id <id> --api-token <token> [--min-remaining-seconds <n>] [--lifetime-seconds <n>]${subAction ? ` (unknown action ${subAction})` : ''}`,
+      );
+    }
+    return { group: 'tuf', action: 'timestamp-renew', args: parseOptions(rest.slice(1)) };
+  }
+
+  // `tuf signer serve` is a nested local-dev signer helper.
+  if (group === 'tuf' && maybeAction === 'signer') {
+    const subAction = rest[0];
+    if (subAction !== 'serve') {
+      throw new Error(
+        `Usage: registry-operator tuf signer serve --key-file <pem> --keyid <hex> --repository-id <id> [--host 127.0.0.1|::1|localhost] [--port <n>] [--key-ref <label>]${subAction ? ` (unknown action ${subAction})` : ''}`,
+      );
+    }
+    return { group: 'tuf', action: 'signer-serve', args: parseOptions(rest.slice(1)) };
+  }
+
   // `tuf client-state <get|put|clear>` is a nested subcommand group.
   if (group === 'tuf' && maybeAction === 'client-state') {
     const subAction = rest[0];
@@ -491,6 +534,7 @@ export function buildOntologyPackageSeedPlan(
     ontology_path: resolveSpecPath(specDir, spec.ontology_path),
     ...(spec.ontology_format ? { ontology_format: spec.ontology_format } : {}),
     ...(spec.ontology_kind ? { ontology_kind: spec.ontology_kind } : {}),
+    ...(spec.reasoning_profile ? { reasoning_profile: spec.reasoning_profile } : {}),
     ...(spec.supersedes_ontology_version
       ? { supersedes_ontology_version: spec.supersedes_ontology_version }
       : {}),
@@ -2270,6 +2314,9 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
           : {}),
         ...(ontologyPackage.ontology_kind
           ? { ontology_kind: ontologyPackage.ontology_kind }
+          : {}),
+        ...(ontologyPackage.reasoning_profile
+          ? { reasoning_profile: ontologyPackage.reasoning_profile }
           : {}),
         ...(ontologyPackage.supersedes_ontology_version
           ? { supersedes_ontology_version: ontologyPackage.supersedes_ontology_version }

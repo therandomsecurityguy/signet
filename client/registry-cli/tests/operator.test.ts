@@ -296,6 +296,7 @@ describe('registry operator parsing and planning', () => {
           ontology_path: 'ontologies/skill-area.ttl',
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
+          reasoning_profile: 'signet-owl-profile-v2',
           description: 'Skill-area vocabulary',
         }),
         '/repo/pack',
@@ -306,6 +307,7 @@ describe('registry operator parsing and planning', () => {
       ontology_path: '/repo/pack/ontologies/skill-area.ttl',
       ontology_format: 'owl-turtle',
       ontology_kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v2',
       author: 'registry-operator',
       description: 'Skill-area vocabulary',
     });
@@ -380,6 +382,13 @@ describe('registry operator parsing and planning', () => {
         ontology_kind: 'skill_area',
       }),
     ).toThrow(/ontology_kind is only accepted/);
+    expect(() =>
+      OntologyPackageSeedSpecSchema.parse({
+        ontology_version: 'ontology/skill-area/v1',
+        ontology_path: 'ontologies/skill-area.json',
+        reasoning_profile: 'signet-owl-profile-v2',
+      }),
+    ).toThrow(/reasoning_profile is only accepted/);
     expect(() =>
       PolicyPackageSeedSpecSchema.parse({
         policy_version: 'policy/legacy/v1',

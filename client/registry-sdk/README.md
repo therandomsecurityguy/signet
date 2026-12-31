@@ -143,6 +143,21 @@ API's explicit disabled/unbootstrapped errors as `RegistryClientError`.
 - `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified` (resolves delegated roles)
 - `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict including `targets_role` for delegated resolution (registry revocation still wins)
 
+### TUF online timestamp renewal (authenticated)
+
+- `renewTufTimestamp(repositoryId, { min_remaining_seconds?, lifetime_seconds? })`
+  sends `POST /v1/tuf/repositories/{id}/timestamp/renew` with the client's
+  bearer token; local validation enforces repository ID shape and bounded
+  0..31536000 / 1..31536000 integer inputs before network. The API requires
+  TUF + configured external `TUF_SIGNER_URL` signer; signer output is untrusted
+  and re-verified against current trusted root role keys/threshold/PQC.
+  Returns the accepted/skipped renewal summary (`renewed`/`skipped`/`created`,
+  `reason`, accepted `details`, versions, expiry, clamping flags, remaining
+  seconds, sanitized `signer` metadata). Fresh timestamp -> `200` skipped;
+  created -> `201`; identical deterministic replay -> `200`; signer failures
+  `502`/`503`; threshold/PQC/expiry/version conflicts `409`. See
+  `docs/tuf-signer-custody.md`.
+
 ### TUF client-state custody (authenticated, per-principal)
 Authenticated custody over `/v1/tuf-client-state/{repositoryId}` (the client
 must be constructed with an `apiToken`). Custody pointers and records are
@@ -550,6 +565,43 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   Aggregate `attempts` combine refresh attempts with target fetch attempts
   without duplicating metadata attempts. It does not schedule timestamps,
   persist files, prune targets, or implement a complete TUF updater protocol.
+- `checkTufStagedUpdate(input)` plans a bounded staged update without writes: it
+  re-authenticates `previousState` against the pinned root, refreshes/verifies
+  metadata, applies high-water rules (byte-identical same-version replay or
+  exact `+1` root/targets/snapshot/timestamp/delegated progression; no
+  consistent-snapshot downgrade or repository change), and returns
+  `{ valid, reason: 'planned', previous_generation_id, previous_root_sha256,
+  root_sha256, root_version?, repository_id?, consistent_snapshot?, root_updated,
+  target_paths, targets (install/update/unchanged actions), install_target_paths,
+  update_target_paths, unchanged_target_paths, all_install_target_paths,
+  preserved_target_paths, versions, previous_versions?, state, attempts }`.
+  It rejects raw previous-metadata inputs; CLI/UI callers should delete `state`
+  before displaying summaries.
+- `createTufStagedUpdate({ update, previousGenerationId?, previousState?,
+  previousTargetFiles?, now?, requirePqc? })` builds an immutable staged
+  generation bundle from a successful `updateTufClient` result. Preserved
+  install-state targets must be supplied through `previousTargetFiles` (or come
+  from the update batch); every target byte is checked against install state,
+  client state is verified offline against the staged root, and the canonical
+  manifest + file digests are re-verified before returning
+  `{ valid, reason: 'staged', generation_id, manifest_sha256, repository_id,
+  root_sha256, root_version, consistent_snapshot, require_pqc,
+  previous_generation_id, previous_root_sha256, root_updated, versions,
+  target_paths, file_count, total_bytes, manifest, manifest_bytes, files,
+  client_state, install_state }`.
+- `parseTufGenerationManifest(document)`, `verifyTufStagedUpdate({ manifest,
+  files, generationId?, now?, requirePqc? })`, and
+  `validateTufStagedUpdateHighWater(previousState, nextState)` verify staged
+  generation manifests/file maps offline and expose the high-water rules. The
+  canonical manifest (`signet-tuf-generation-v1`) binds repository/root/
+  mirrors/metadata/targets/client-state/install-state digests and bounds
+  (1 MiB manifest, 512 files, 16 MiB/file, 256 MiB total, 256 targets, 129
+  metadata entries). Verification fails closed with
+  `TUF_STAGED_UPDATE_INVALID`/`_ID_MISMATCH`/`_PQC_MISMATCH`,
+  `TUF_GENERATION_CORRUPT`, and propagated TUF verdict reasons. The
+  `security/tuf-interop-vectors/fixtures.json` corpus (external `python-tuf
+  7.0.1` metadata + `securesystemslib 1.6.0` signatures) is used by the SDK
+  verifier and staged-updater tests.
 - `createTufClientState(metadata)`, `serializeTufClientState(state)`, `parseTufClientState(document)`, and `tufClientStatePreviousInputs(state)`
   persist and restore bounded local TUF client state from a successful
   `TufMetadataSyncResult` (`state_version: 1`, `repository_id`, `root_sha256`,

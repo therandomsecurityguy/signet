@@ -52,12 +52,20 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   only needed when `witnessGossip.enabled`), and optionally
   `witness-gossip-directory-token` (bearer token for a private peer-directory
   feed, only when `witnessGossip.peerDirectoryUrl` sets
-  `peerDirectoryTokenSecretKey`).
+  `peerDirectoryTokenSecretKey`), and optionally
+  `witness-gossip-directory-keys` / `witness-gossip-directory-tokens` (signed
+  peer-directory trusted public-key map and local token-ref map, only when
+  `witnessGossip.peerDirectoryUrl` sets
+  `peerDirectoryTrustedKeysSecretKey` / `peerDirectoryTokensSecretKey`),
+  and optionally `witness-agent-witness-id` / `witness-agent-private-key`
+  (witness-agent mode identity and private key, only when `witnessAgent.enabled`;
+  supplied only as process env secret refs and never persisted to graph/CAS).
 
-The `revalidation`, `webhookDelivery`, and `workspaceExpiry` CronJobs are the
+The `revalidation`, `webhookDelivery`, `workspaceExpiry`, and `tufTimestamp`
+CronJobs are the
 exceptions: they read operator credentials from **separate in-namespace
 Secrets** named by their `apiKeySecretRef` values (keys
-`revalidation-api-key` / `webhook-api-key` /
+`revalidation-api-key` / `webhook-api-key` / `tuf-timestamp-api-key` /
 `workspace-expiry-api-key`), not the release secret. Mint their keys with
 `npm run create-api-key`; the `workspaceExpiry` key must carry
 `time-aware:write` (legacy `write`/`lifecycle` keys also work); the revalidation key must carry
@@ -77,6 +85,12 @@ deployment; a multi-namespace deployment must run the drain with a platform
 credential instead or the CronJob exits non-zero with
 `REVALIDATION_JOB_NAMESPACE_FORBIDDEN`), and the webhook drain key must carry
 `webhooks:write`.
+The `tufTimestamp` CronJob key must carry `tuf:write` (legacy
+write/lifecycle keys also work). The optional external TUF signer bearer token
+is also a separate in-namespace Secret named by `tuf.signer.tokenSecretRef`
+(key `tuf.signer.tokenSecretKey`, default `tuf-signer-token`), not the release
+Secret; keep it out of values/Terraform/graph/CAS/logs and rotate it with the
+signer service.
 Webhook signing also requires a separate Secret referenced by
 `webhookDelivery.signingSecretRef` (default key `webhook-signing-secret`)
 containing a random value of at least 32 characters. The signing secret is

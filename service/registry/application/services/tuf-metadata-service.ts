@@ -15,6 +15,7 @@ import type { RegistryService } from '../ports/registry-service.js';
 import {
   TUF_PROFILE,
   TUF_ROLES,
+  TUF_SPEC_VERSION,
   type ParsedTufMetadata,
   type TufDelegatedTargetsStatus,
   type TufDelegationRole,
@@ -31,7 +32,15 @@ import {
   type TufTargetsSigned,
   type TufTargetVerification,
   type TufThresholdVerdict,
+  type TufTimestampSigned,
+  type TufExpiryPosture,
 } from '../ports/tuf-metadata.js';
+import {
+  TUF_SIGNER_PROTOCOL,
+  type TufSigner,
+  type TufSignerResponse,
+} from '../ports/tuf-signer.js';
+import { parseTufSignerResponse } from './tuf-http-signer.js';
 import { canonicalJsonString } from './canonical-json.js';
 import {
   TUF_METADATA_LIMITS,
@@ -47,12 +56,22 @@ import { verifyTufThreshold } from './tuf-metadata-verifier.js';
 
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 
+export type TufTimestampRenewalConfig = {
+  default_lifetime_seconds?: number;
+  max_lifetime_seconds?: number;
+  expiring_within_seconds?: number;
+};
+
 export type TufMetadataServiceConfig = {
   enabled: boolean;
   bootstrap_root_sha256: Readonly<Record<string, string>>;
   /** Require every role threshold to be met by valid ML-DSA-44/65/87 signatures alone (default true). */
   require_pqc?: boolean;
   now?: () => Date;
+  /** Optional external signer/key-custody seam. Disabled when omitted. */
+  signer?: TufSigner;
+  /** Bounded online timestamp renewal configuration. */
+  timestamp_renewal?: TufTimestampRenewalConfig;
 };
 
 export type TufRevocationAuthority = {
@@ -82,6 +101,44 @@ export type TufMetadataAccepted = {
   details: TufMetadataDetails;
   created: boolean;
   revoked_publications?: string[];
+};
+
+export type TufTimestampRenewalInput = {
+  repository_id: string;
+  actor: string;
+  request_id: string;
+  min_remaining_seconds?: number;
+  lifetime_seconds?: number;
+};
+
+export type TufTimestampRenewalResult = {
+  repository_id: string;
+  renewed: boolean;
+  skipped: boolean;
+  created?: boolean;
+  reason: 'renewed' | 'replayed' | 'timestamp_fresh';
+  details: TufMetadataDetails;
+  previous_version: number | null;
+  version: number;
+  expires: string;
+  root_version: number;
+  root_sha256: string;
+  snapshot_version: number;
+  snapshot_sha256: string;
+  requested_lifetime_seconds?: number;
+  lifetime_seconds: number;
+  max_lifetime_seconds: number;
+  clamped_by_root: boolean;
+  clamped_by_snapshot: boolean;
+  remaining_seconds?: number;
+  signer?: {
+    request_id: string;
+    key_refs: string[];
+    algorithms: string[];
+    signed_at?: string;
+    valid_signature_count: number;
+    threshold: number;
+  };
 };
 
 /**
@@ -174,6 +231,8 @@ type ReachabilitySnapshot = {
 type TufRevocationOutcome = 'revoked' | 'already_revoked' | 'skipped';
 
 export class TufMetadataService {
+  private readonly timestampRenewalConfig: Required<TufTimestampRenewalConfig>;
+
   constructor(
     private readonly deps: {
       graph: GraphStore;
@@ -181,7 +240,36 @@ export class TufMetadataService {
       registry: RegistryService;
       config: TufMetadataServiceConfig;
     },
-  ) {}
+  ) {
+    const raw = deps.config.timestamp_renewal ?? {};
+    const maxLifetime = raw.max_lifetime_seconds ?? 7 * 24 * 60 * 60;
+    const defaultLifetime =
+      raw.default_lifetime_seconds ?? Math.min(24 * 60 * 60, maxLifetime);
+    const expiringWithin = raw.expiring_within_seconds ?? 24 * 60 * 60;
+    for (const [name, value, min] of [
+      ['max_lifetime_seconds', maxLifetime, 1],
+      ['default_lifetime_seconds', defaultLifetime, 1],
+      ['expiring_within_seconds', expiringWithin, 1],
+    ] as const) {
+      if (
+        !Number.isSafeInteger(value) ||
+        value < min ||
+        value > 31_536_000
+      ) {
+        throw new Error(`Invalid TUF timestamp renewal ${name}.`);
+      }
+    }
+    if (defaultLifetime > maxLifetime) {
+      throw new Error(
+        'TUF timestamp default_lifetime_seconds cannot exceed max_lifetime_seconds.',
+      );
+    }
+    this.timestampRenewalConfig = {
+      default_lifetime_seconds: defaultLifetime,
+      max_lifetime_seconds: maxLifetime,
+      expiring_within_seconds: expiringWithin,
+    };
+  }
 
   async bootstrap(input: TufSubmitInput): Promise<TufMetadataAccepted> {
     this.assertEnabled();
@@ -717,6 +805,277 @@ export class TufMetadataService {
     });
   }
 
+  async renewTimestamp(
+    input: TufTimestampRenewalInput,
+  ): Promise<TufTimestampRenewalResult> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const minRemaining = input.min_remaining_seconds;
+    if (
+      minRemaining !== undefined &&
+      (typeof minRemaining !== 'number' ||
+        !Number.isSafeInteger(minRemaining) ||
+        minRemaining < 0 ||
+        minRemaining > 31_536_000)
+    ) {
+      throw new RegistryCoreError(
+        'TUF_TIMESTAMP_RENEWAL_INVALID',
+        'min_remaining_seconds must be an integer between 0 and 31536000.',
+      );
+    }
+    const lifetimeSeconds =
+      input.lifetime_seconds ?? this.timestampRenewalConfig.default_lifetime_seconds;
+    if (
+      typeof lifetimeSeconds !== 'number' ||
+      !Number.isSafeInteger(lifetimeSeconds) ||
+      lifetimeSeconds < 1 ||
+      lifetimeSeconds > this.timestampRenewalConfig.max_lifetime_seconds
+    ) {
+      throw new RegistryCoreError(
+        'TUF_TIMESTAMP_RENEWAL_INVALID',
+        `lifetime_seconds must be an integer between 1 and ${this.timestampRenewalConfig.max_lifetime_seconds}.`,
+      );
+    }
+    const signer = this.deps.config.signer;
+    if (!signer) {
+      throw new RegistryCoreError(
+        'TUF_SIGNER_NOT_CONFIGURED',
+        'No external TUF signer is configured for online timestamp renewal.',
+      );
+    }
+
+    const root = await this.verifiedRoot(input.repository_id);
+    const timestampRole = root.parsed.signed.roles.timestamp;
+    if (!timestampRole) {
+      throw new RegistryCoreError(
+        'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED',
+        'Current root does not configure a timestamp role.',
+      );
+    }
+    const snapshot = await this.loadVerifiedSnapshotForRoot(root);
+    const now = this.nowMs();
+    const nowSec = Math.floor(now / 1000) * 1000;
+    const snapshotExpiryMs = this.expiryMs(snapshot.parsed.signed.expires);
+    const rootExpiryMs = this.expiryMs(root.parsed.signed.expires);
+
+    let currentVersion = 0;
+    let currentExpiryMs: number | null = null;
+    let currentDetails: TufMetadataDetails | undefined;
+    const currentClaim = await this.currentClaim(input.repository_id, 'timestamp');
+    if (currentClaim) {
+      const loaded = await this.loadClaimDocument(currentClaim);
+      if (loaded.parsed.role !== 'timestamp') {
+        throw new RegistryCoreError(
+          'TUF_STATE_INVALID',
+          'Current timestamp claim has the wrong role.',
+        );
+      }
+      if (
+        loaded.parsed.signed.signet.root_version !== root.details.version ||
+        loaded.parsed.signed.signet.root_sha256 !== root.details.document_sha256
+      ) {
+        throw new RegistryCoreError(
+          'TUF_TIMESTAMP_ROOT_MISMATCH',
+          'Current timestamp metadata is not bound to the current root.',
+        );
+      }
+      const verdict = this.verifyThreshold(
+        loaded.parsed.envelope,
+        loaded.parsed.signed,
+        timestampRole,
+        'timestamp',
+        root.parsed.signed.keys,
+      );
+      this.assertThreshold(verdict);
+      currentExpiryMs = this.expiryMs(loaded.parsed.signed.expires);
+      if (currentExpiryMs > rootExpiryMs) {
+        throw new RegistryCoreError(
+          'TUF_TIMESTAMP_EXPIRY_INVALID',
+          'Current timestamp metadata outlives its signing root.',
+        );
+      }
+      if (currentExpiryMs > snapshotExpiryMs) {
+        throw new RegistryCoreError(
+          'TUF_TIMESTAMP_EXPIRY_INVALID',
+          'Current timestamp metadata outlives its bound snapshot.',
+        );
+      }
+      const meta = loaded.parsed.signed.meta['snapshot.json'];
+      if (
+        meta.version !== snapshot.details.version ||
+        meta.length !== snapshot.details.length ||
+        meta.hashes.sha256 !== snapshot.details.document_sha256
+      ) {
+        throw new RegistryCoreError(
+          'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+          'Current timestamp metadata is not bound to the current snapshot metadata.',
+        );
+      }
+      currentVersion = loaded.parsed.signed.version;
+      currentDetails = this.claimDetails(currentClaim);
+      const remainingMs = currentExpiryMs - now;
+      if (
+        minRemaining !== undefined &&
+        remainingMs >= minRemaining * 1000
+      ) {
+        return {
+          repository_id: input.repository_id,
+          renewed: false,
+          skipped: true,
+          reason: 'timestamp_fresh',
+          details: currentDetails,
+          previous_version: currentVersion,
+          version: currentVersion,
+          expires: currentDetails.expires,
+          root_version: root.details.version,
+          root_sha256: root.details.document_sha256,
+          snapshot_version: snapshot.details.version,
+          snapshot_sha256: snapshot.details.document_sha256,
+          ...(input.lifetime_seconds !== undefined
+            ? { requested_lifetime_seconds: input.lifetime_seconds }
+            : {}),
+          lifetime_seconds: lifetimeSeconds,
+          max_lifetime_seconds: this.timestampRenewalConfig.max_lifetime_seconds,
+          clamped_by_root: false,
+          clamped_by_snapshot: false,
+          remaining_seconds: Math.max(0, Math.floor(remainingMs / 1000)),
+        };
+      }
+    }
+
+    const nextVersion = currentVersion + 1;
+    if (!Number.isSafeInteger(nextVersion) || nextVersion > 2_147_483_647) {
+      throw new RegistryCoreError(
+        'TUF_TIMESTAMP_RENEWAL_INVALID',
+        'Timestamp metadata version limit reached.',
+      );
+    }
+    const desiredExpiryMs = nowSec + lifetimeSeconds * 1000;
+    const clampedBySnapshot = desiredExpiryMs > snapshotExpiryMs;
+    const clampedByRoot = desiredExpiryMs > rootExpiryMs;
+    let expiryMs = Math.min(desiredExpiryMs, snapshotExpiryMs, rootExpiryMs);
+    if (currentExpiryMs !== null && expiryMs < currentExpiryMs) {
+      expiryMs = currentExpiryMs;
+    }
+    if (!Number.isFinite(expiryMs) || expiryMs <= now) {
+      throw new RegistryCoreError(
+        'TUF_TIMESTAMP_RENEWAL_BLOCKED',
+        'No future timestamp validity window remains before snapshot/root expiry.',
+      );
+    }
+    const expires = new Date(expiryMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const signed: TufTimestampSigned = {
+      _type: 'timestamp',
+      spec_version: TUF_SPEC_VERSION,
+      version: nextVersion,
+      expires,
+      meta: {
+        'snapshot.json': {
+          version: snapshot.details.version,
+          length: snapshot.details.length,
+          hashes: { sha256: snapshot.details.document_sha256 },
+        },
+      },
+      signet: {
+        profile: TUF_PROFILE,
+        repository_id: input.repository_id,
+        root_version: root.details.version,
+        root_sha256: root.details.document_sha256,
+      },
+    };
+    const signedBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+    const signedSha256 = sha256Hex(signedBytes);
+    const keyids = [...timestampRole.keyids].sort();
+    const signerRequestId = `tuf-timestamp-${sha256Hex(
+      Buffer.from(
+        canonicalJsonString({
+          protocol: TUF_SIGNER_PROTOCOL,
+          repository_id: input.repository_id,
+          role: 'timestamp',
+          signed_sha256: signedSha256,
+          expires,
+          keyids,
+        }),
+        'utf8',
+      ),
+    ).slice(0, 40)}`;
+    const signerRequest = {
+      protocol: TUF_SIGNER_PROTOCOL,
+      request_id: signerRequestId,
+      repository_id: input.repository_id,
+      role: 'timestamp' as const,
+      signed: signed as unknown as Record<string, unknown>,
+      signed_sha256: signedSha256,
+      expires,
+      keyids,
+      threshold: timestampRole.threshold,
+      require_pqc: this.deps.config.require_pqc !== false,
+    };
+    let rawResponse: TufSignerResponse;
+    try {
+      rawResponse = await signer.sign(signerRequest);
+    } catch (error) {
+      if (error instanceof RegistryCoreError) throw error;
+      throw new RegistryCoreError(
+        'TUF_SIGNER_UNAVAILABLE',
+        'TUF signer request failed.',
+      );
+    }
+    const response = parseTufSignerResponse(rawResponse, signerRequestId);
+    const signatures = [...response.signatures].sort((left, right) =>
+      left.keyid < right.keyid ? -1 : left.keyid > right.keyid ? 1 : 0,
+    );
+    const documentBytes = Buffer.from(
+      canonicalJsonString({ signed, signatures }),
+      'utf8',
+    );
+    if (documentBytes.byteLength > TUF_METADATA_LIMITS.max_document_bytes) {
+      throw new RegistryCoreError(
+        'TUF_DOCUMENT_TOO_LARGE',
+        'TUF metadata document exceeds the size limit.',
+      );
+    }
+    const accepted = await this.submitTimestamp({
+      repository_id: input.repository_id,
+      document: new Uint8Array(documentBytes),
+      actor: input.actor,
+      request_id: input.request_id,
+    });
+    return {
+      repository_id: input.repository_id,
+      renewed: true,
+      skipped: false,
+      created: accepted.created,
+      reason: accepted.created ? 'renewed' : 'replayed',
+      details: accepted.details,
+      previous_version: currentVersion > 0 ? currentVersion : null,
+      version: nextVersion,
+      expires,
+      root_version: root.details.version,
+      root_sha256: root.details.document_sha256,
+      snapshot_version: snapshot.details.version,
+      snapshot_sha256: snapshot.details.document_sha256,
+      ...(input.lifetime_seconds !== undefined
+        ? { requested_lifetime_seconds: input.lifetime_seconds }
+        : {}),
+      lifetime_seconds: lifetimeSeconds,
+      max_lifetime_seconds: this.timestampRenewalConfig.max_lifetime_seconds,
+      clamped_by_root: clampedByRoot,
+      clamped_by_snapshot: clampedBySnapshot,
+      remaining_seconds: Math.max(0, Math.floor((expiryMs - now) / 1000)),
+      signer: {
+        request_id: response.request_id,
+        key_refs: response.signer?.key_refs ?? [],
+        algorithms: response.signer?.algorithms ?? [],
+        ...(response.signer?.signed_at !== undefined
+          ? { signed_at: response.signer.signed_at }
+          : {}),
+        valid_signature_count: accepted.details.valid_signature_count,
+        threshold: accepted.details.threshold,
+      },
+    };
+  }
+
   async getStatus(repositoryId: string): Promise<TufRepositoryStatus> {
     this.assertEnabled();
     this.assertRepositoryId(repositoryId);
@@ -726,6 +1085,16 @@ export class TufMetadataService {
     const timestampClaim = await this.currentClaim(repositoryId, 'timestamp');
     const mirrorsClaim = await this.currentClaim(repositoryId, 'mirrors');
     const delegatedClaims = await this.currentDelegatedClaims(repositoryId);
+    const nowMs = this.nowMs();
+    const expiryPosture: NonNullable<TufRepositoryStatus['expiry_posture']> = {};
+    const timestampPosture = this.expiryPostureForClaim(timestampClaim, nowMs);
+    if (timestampPosture) expiryPosture.timestamp = timestampPosture;
+    const snapshotPosture = this.expiryPostureForClaim(snapshotClaim, nowMs);
+    if (snapshotPosture) expiryPosture.snapshot = snapshotPosture;
+    const expiryPostureField =
+      Object.keys(expiryPosture).length > 0
+        ? { expiry_posture: expiryPosture }
+        : {};
     let rootValid = false;
     let targetsValid = false;
     let snapshotValid = false;
@@ -832,6 +1201,7 @@ export class TufMetadataService {
         snapshot_valid: snapshotValid,
         timestamp_valid: timestampValid,
         mirrors_valid: mirrorsValid,
+        ...expiryPostureField,
       };
     }
     return {
@@ -859,6 +1229,7 @@ export class TufMetadataService {
       snapshot_valid: false,
       timestamp_valid: false,
       mirrors_valid: false,
+      ...expiryPostureField,
     };
   }
 
@@ -2498,6 +2869,29 @@ export class TufMetadataService {
 
   private assertFutureExpiry(expires: string, code: string, now = this.nowMs()): void {
     if (this.expiryMs(expires) <= now) throw new RegistryCoreError(code, 'TUF metadata is expired.');
+  }
+
+  private expiryPostureForClaim(
+    claim: GraphNode | null | undefined,
+    nowMs: number,
+  ): TufExpiryPosture | undefined {
+    if (!claim) return undefined;
+    try {
+      const expires = stringProp(claim, 'expires');
+      const remainingSeconds = Math.floor((this.expiryMs(expires) - nowMs) / 1000);
+      return {
+        expires,
+        remaining_seconds: remainingSeconds,
+        state:
+          remainingSeconds <= 0
+            ? 'expired'
+            : remainingSeconds <= this.timestampRenewalConfig.expiring_within_seconds
+              ? 'expiring'
+              : 'ok',
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   private expiryMs(value: string): number {

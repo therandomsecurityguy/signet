@@ -4162,6 +4162,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4207,6 +4217,8 @@ export interface paths {
                         ontology_format?: "owl-turtle";
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
+                        /** @enum {string} */
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2";
                         description?: string;
                     };
                 };
@@ -4229,6 +4241,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4257,6 +4279,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4366,6 +4398,16 @@ export interface paths {
                             ontology_kind: "registry_shape" | "skill_area";
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
+                            /** @enum {string} */
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                            normalized_axiom_counts: {
+                                concepts: number;
+                                subclass_relationships: number;
+                                disjoint_pairs: number;
+                                equivalences: number;
+                                subclass_expressions: number;
+                            };
+                            imports: string[];
                             canonical_rdf_sha256: string;
                             canonical_rdf_artifact_urn: string;
                             created_by: string;
@@ -4914,6 +4956,7 @@ export interface paths {
                             target_source: "explicit" | "current" | null;
                             current_declaration_sha256: string | null;
                             authoring_format_changed: boolean | null;
+                            reasoning_profile_changed?: boolean;
                             semantic_digest_changed: boolean | null;
                             drift_detected: boolean | null;
                             changes: {
@@ -4934,6 +4977,86 @@ export interface paths {
                                 }[];
                                 added_disjoint_pairs: string[][];
                                 removed_disjoint_pairs: string[][];
+                                added_equivalences?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                removed_equivalences?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                added_subclass_expressions?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                removed_subclass_expressions?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
                             } | null;
                             changes_truncated: boolean;
                             change_counts: {
@@ -4944,6 +5067,10 @@ export interface paths {
                                 removed_parent_relationships: number;
                                 added_disjoint_pairs: number;
                                 removed_disjoint_pairs: number;
+                                added_equivalences?: number;
+                                removed_equivalences?: number;
+                                added_subclass_expressions?: number;
+                                removed_subclass_expressions?: number;
                             } | null;
                             changes_sha256: string | null;
                             reason?: string;
@@ -7536,7 +7663,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7655,7 +7796,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7843,7 +7998,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7962,7 +8131,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8154,7 +8337,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8274,7 +8471,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8467,7 +8678,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8586,7 +8811,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8774,7 +9013,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8893,7 +9146,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9081,7 +9348,292 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/timestamp/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        min_remaining_seconds?: number;
+                        lifetime_seconds?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Timestamp skipped as fresh or exact identical replay */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            repository_id: string;
+                            renewed: boolean;
+                            skipped: boolean;
+                            created?: boolean;
+                            /** @enum {string} */
+                            reason: "renewed" | "replayed" | "timestamp_fresh";
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp" | "mirrors";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            previous_version: number | null;
+                            version: number;
+                            expires: string;
+                            root_version: number;
+                            root_sha256: string;
+                            snapshot_version: number;
+                            snapshot_sha256: string;
+                            requested_lifetime_seconds?: number;
+                            lifetime_seconds: number;
+                            max_lifetime_seconds: number;
+                            clamped_by_root: boolean;
+                            clamped_by_snapshot: boolean;
+                            remaining_seconds?: number;
+                            signer?: {
+                                request_id: string;
+                                key_refs: string[];
+                                algorithms: string[];
+                                signed_at?: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Online timestamp metadata renewed and accepted */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            repository_id: string;
+                            renewed: boolean;
+                            skipped: boolean;
+                            created?: boolean;
+                            /** @enum {string} */
+                            reason: "renewed" | "replayed" | "timestamp_fresh";
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp" | "mirrors";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            previous_version: number | null;
+                            version: number;
+                            expires: string;
+                            root_version: number;
+                            root_sha256: string;
+                            snapshot_version: number;
+                            snapshot_sha256: string;
+                            requested_lifetime_seconds?: number;
+                            lifetime_seconds: number;
+                            max_lifetime_seconds: number;
+                            clamped_by_root: boolean;
+                            clamped_by_snapshot: boolean;
+                            remaining_seconds?: number;
+                            signer?: {
+                                request_id: string;
+                                key_refs: string[];
+                                algorithms: string[];
+                                signed_at?: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9200,7 +9752,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9388,7 +9954,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9556,6 +10136,20 @@ export interface paths {
                             snapshot_valid: boolean;
                             timestamp_valid: boolean;
                             mirrors_valid: boolean;
+                            expiry_posture?: {
+                                timestamp?: {
+                                    expires: string;
+                                    remaining_seconds: number;
+                                    /** @enum {string} */
+                                    state: "ok" | "expiring" | "expired";
+                                };
+                                snapshot?: {
+                                    expires: string;
+                                    remaining_seconds: number;
+                                    /** @enum {string} */
+                                    state: "ok" | "expiring" | "expired";
+                                };
+                            };
                         };
                     };
                 };
@@ -9629,7 +10223,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9751,7 +10359,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9873,7 +10495,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9996,7 +10632,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10118,7 +10768,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10240,7 +10904,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10362,7 +11040,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10485,7 +11177,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10624,7 +11330,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10746,7 +11466,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10869,7 +11603,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -11939,6 +12687,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -11990,6 +12752,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -12152,6 +12928,627 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transparency-logs/gossip-peer-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    log_id?: string;
+                    active_only?: "true" | "false";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List gossip peer announcements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcements: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transparency-logs/{logId}/gossip-peer-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    active_only?: "true" | "false";
+                };
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List log gossip peer announcements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcements: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        tiles_base_url: string;
+                        witness_ids?: string[];
+                        valid_from: string;
+                        valid_until: string;
+                        sequence: number;
+                        signature: {
+                            key_ref: string;
+                            algorithm: string;
+                            signature: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Gossip peer announcement already exists (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcement: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Gossip peer announcement created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcement: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid gossip peer announcement payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transparency-logs/{logId}/witness-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current and historical witness policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            log_id: string;
+                            current_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            } | null;
+                            history: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid transparency log id */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        expected_version: number;
+                        policy: {
+                            required_quorum: number;
+                            allowed_witness_ids?: string[];
+                            allowed_witness_algorithms?: string[];
+                            max_checkpoint_age_seconds?: number;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Witness policy already exists (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            witness_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Witness policy created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            witness_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid witness policy payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transparency-logs/{logId}": {
         parameters: {
             query?: never;
@@ -12218,6 +13615,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -12462,8 +13873,22 @@ export interface paths {
                                 relayed_from_event_urn?: string;
                                 source_checkpoint_occurred_at?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                policy_artifact_urn: string;
+                                policy_sha256: string;
+                                required_quorum: number;
+                                allowed_witness_ids: string[];
+                                allowed_witness_algorithms: string[];
+                                max_checkpoint_age_seconds: number | null;
+                                eligible_witness_ids: string[];
+                                eligible_witness_count: number;
+                                checkpoint_age_seconds: number | null;
+                                satisfied: boolean;
+                                violations: string[];
+                            };
                             /** @enum {string} */
-                            verification_status: "verified" | "log_revoked" | "log_untrusted" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet";
+                            verification_status: "verified" | "log_revoked" | "log_untrusted" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet" | "witness_policy_unmet";
                         };
                     };
                 };
@@ -12777,6 +14202,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -12922,6 +14361,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -12973,6 +14426,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -13116,6 +14583,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -22766,6 +24247,7 @@ export interface paths {
                                     target_source: "explicit" | "current" | null;
                                     current_declaration_sha256: string | null;
                                     authoring_format_changed: boolean | null;
+                                    reasoning_profile_changed?: boolean;
                                     semantic_digest_changed: boolean | null;
                                     drift_detected: boolean | null;
                                     changes: {
@@ -22786,6 +24268,86 @@ export interface paths {
                                         }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
+                                        added_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        added_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -22796,6 +24358,10 @@ export interface paths {
                                         removed_parent_relationships: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
+                                        added_equivalences?: number;
+                                        removed_equivalences?: number;
+                                        added_subclass_expressions?: number;
+                                        removed_subclass_expressions?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;
@@ -23010,6 +24576,7 @@ export interface paths {
                                     target_source: "explicit" | "current" | null;
                                     current_declaration_sha256: string | null;
                                     authoring_format_changed: boolean | null;
+                                    reasoning_profile_changed?: boolean;
                                     semantic_digest_changed: boolean | null;
                                     drift_detected: boolean | null;
                                     changes: {
@@ -23030,6 +24597,86 @@ export interface paths {
                                         }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
+                                        added_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        added_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -23040,6 +24687,10 @@ export interface paths {
                                         removed_parent_relationships: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
+                                        added_equivalences?: number;
+                                        removed_equivalences?: number;
+                                        added_subclass_expressions?: number;
+                                        removed_subclass_expressions?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;

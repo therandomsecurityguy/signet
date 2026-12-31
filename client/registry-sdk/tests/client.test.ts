@@ -1691,3 +1691,98 @@ describe('RegistryClient', () => {
     });
   });
 });
+
+describe('RegistryClient TUF timestamp renewal', () => {
+  it('posts bounded renewal input and returns the accepted summary', async () => {
+    const seen: Array<{ method: string; url: string; body: unknown; auth: string | null }> = [];
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      apiToken: 'agk_renew',
+      fetch: async (input) => {
+        const request = input as Request;
+        seen.push({
+          method: request.method,
+          url: request.url,
+          body: await request.clone().json(),
+          auth: request.headers.get('authorization'),
+        });
+        return jsonResponse(
+          {
+            repository_id: 'signet-demo',
+            renewed: true,
+            skipped: false,
+            created: true,
+            reason: 'renewed',
+            details: { repository_id: 'signet-demo', role: 'timestamp', version: 2 },
+            previous_version: 1,
+            version: 2,
+            expires: '2030-01-01T01:00:00Z',
+            root_version: 1,
+            root_sha256: 'a'.repeat(64),
+            snapshot_version: 1,
+            snapshot_sha256: 'b'.repeat(64),
+            lifetime_seconds: 3600,
+            max_lifetime_seconds: 7200,
+            clamped_by_root: false,
+            clamped_by_snapshot: false,
+          },
+          201,
+        );
+      },
+    });
+    await expect(
+      client.renewTufTimestamp('signet-demo', {
+        min_remaining_seconds: 1800,
+        lifetime_seconds: 3600,
+      }),
+    ).resolves.toMatchObject({
+      repository_id: 'signet-demo',
+      renewed: true,
+      version: 2,
+    });
+    expect(seen).toEqual([
+      {
+        method: 'POST',
+        url: 'http://registry.test/v1/tuf/repositories/signet-demo/timestamp/renew',
+        body: { min_remaining_seconds: 1800, lifetime_seconds: 3600 },
+        auth: 'Bearer agk_renew',
+      },
+    ]);
+    await expect(
+      client.renewTufTimestamp('signet-demo', { min_remaining_seconds: 0 }),
+    ).resolves.toMatchObject({ repository_id: 'signet-demo' });
+    expect(seen[1]?.body).toEqual({ min_remaining_seconds: 0 });
+  });
+
+  it('validates renewal input locally and maps API conflicts', async () => {
+    let requests = 0;
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: async () => {
+        requests += 1;
+        return jsonResponse(
+          { error: { code: 'TUF_VERSION_CONFLICT', message: 'Timestamp conflict.' } },
+          409,
+        );
+      },
+    });
+    for (const [repositoryId, input] of [
+      ['Bad', {}],
+      ['signet-demo', { min_remaining_seconds: -1 }],
+      ['signet-demo', { min_remaining_seconds: 31_536_001 }],
+      ['signet-demo', { lifetime_seconds: 0 }],
+      ['signet-demo', { lifetime_seconds: 31_536_001 }],
+      ['signet-demo', { extra: true }],
+    ] as const) {
+      await expect(
+        client.renewTufTimestamp(repositoryId, input as never),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    expect(requests).toBe(0);
+    await expect(client.renewTufTimestamp('signet-demo')).rejects.toMatchObject({
+      status: 409,
+      code: 'TUF_VERSION_CONFLICT',
+    });
+    expect(requests).toBe(1);
+  });
+});

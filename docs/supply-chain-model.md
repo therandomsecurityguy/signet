@@ -405,13 +405,28 @@ Honest boundaries:
   client-state get|put|clear` / `--remote-state` on sync/fetch/refresh/update;
   revisioned CAS-backed pointer storage on the API, no cryptographic state
   authentication, snapshot bytes in the shared public-by-digest CAS so not
-  secret storage). It does not replace `PUBLIC_KEY` or existing publication
-  verification. A complete install/update protocol beyond bounded refresh +
-  target-batch update orchestration, online timestamp
-  scheduling, automatic/unattended pruning or deletion, crash-atomic
-  multi-file prune transactions, and `python-tuf`/`go-tuf` updater
-  interoperability remain proposed; see
-  `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
+  secret storage), and a bounded local staged updater (check/stage/apply/
+  status/discard with immutable content-addressed generations under
+  `.tuf-generations/`, canonical manifests/digests, exclusive local lock with
+  stale recovery, prepared/committed apply journal rollback/roll-forward,
+  re-authenticated high-water checks, preserved-target copies, and non-atomic
+  remote custody publication) with a checked-in `python-tuf 7.0.1` +
+  `securesystemslib 1.6.0` interoperability fixture corpus consumed by
+  core/API, SDK, staged updater, and CLI tests. Opt-in online timestamp renewal
+  uses an external `signet-tuf-signer-v1` signer/key-custody seam (strict
+  HTTPS/origin/token/timeout/retry bounds; signer output is untrusted input
+  re-verified against current root role keys/threshold/PQC; monotonic version
+  and snapshot/root-capped expiry; fresh skip; deterministic identical replay;
+  disabled-default Helm/Cloudflare schedulers; read-only status expiry posture;
+  loopback dev-only CLI signer helper; no private key material in
+  registry/graph/CAS). It does not replace `PUBLIC_KEY` or existing publication
+  verification. A complete external-updater-compatible install/update protocol
+  beyond this bounded staged updater, online signing of roles beyond timestamp
+  plus built-in production key custody, automatic old-generation deletion,
+  automatic/unattended pruning or deletion, crash-atomic multi-file prune
+  transactions, and `python-tuf`/`go-tuf` updater interoperability remain
+  proposed; see `docs/tuf-metadata.md`, `docs/tuf-staged-updater-design.md`,
+  and `docs/tuf-signer-custody.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).

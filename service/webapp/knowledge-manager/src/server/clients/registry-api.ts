@@ -566,6 +566,36 @@ export type TransparencyLogWitness = {
   revoked_reason?: string;
 };
 
+export type TransparencyWitnessPolicyRecord = {
+  policy_version: number;
+  artifact_urn: string;
+  sha256: string;
+  log_id: string;
+  policy: {
+    required_quorum: number;
+    allowed_witness_ids: string[];
+    allowed_witness_algorithms: string[];
+    max_checkpoint_age_seconds: number | null;
+  };
+  created_by: string;
+  created_at: string;
+};
+
+export type TransparencyWitnessPolicyEvaluation = {
+  policy_version: number;
+  policy_artifact_urn: string;
+  policy_sha256: string;
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+  eligible_witness_ids: string[];
+  eligible_witness_count: number;
+  checkpoint_age_seconds: number | null;
+  satisfied: boolean;
+  violations: string[];
+};
+
 export type TransparencyLogDetails = {
   transparency_log: {
     urn: string;
@@ -578,6 +608,7 @@ export type TransparencyLogDetails = {
   current_checkpoint?: TransparencyLogCheckpoint;
   checkpoints: TransparencyLogCheckpoint[];
   witnesses: TransparencyLogWitness[];
+  witness_policy?: TransparencyWitnessPolicyRecord;
 };
 
 export type TransparencyWitnessCheck = {
@@ -693,6 +724,7 @@ export type TransparencyLogVerification = {
   witness_quorum_required: number;
   witness_quorum_met: boolean;
   witness_checks: TransparencyWitnessCheck[];
+  witness_policy?: TransparencyWitnessPolicyEvaluation;
   checkpoint_chain: TransparencyCheckpointChain;
   checkpoint_history: TransparencyLogCheckpoint[];
   observations: Array<Record<string, unknown>>;
@@ -708,7 +740,8 @@ export type TransparencyLogVerification = {
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'
     | 'consistency_failure'
-    | 'witness_quorum_unmet';
+    | 'witness_quorum_unmet'
+    | 'witness_policy_unmet';
 };
 
 export type TransparencyTimelineEvent = {
@@ -881,6 +914,12 @@ export type TufDelegatedTargetsStatus = {
   details: TufMetadataDetails;
 };
 
+export type TufExpiryPosture = {
+  expires: string;
+  remaining_seconds: number;
+  state: 'ok' | 'expiring' | 'expired';
+};
+
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: 'signet-root-targets-v1';
@@ -896,6 +935,10 @@ export type TufRepositoryStatus = {
   snapshot_valid: boolean;
   timestamp_valid: boolean;
   mirrors_valid: boolean;
+  expiry_posture?: {
+    timestamp?: TufExpiryPosture;
+    snapshot?: TufExpiryPosture;
+  };
 };
 
 export type TufTargetVerification = {
@@ -1379,6 +1422,15 @@ export type OntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: 'legacy-json-v1' | 'owl-turtle';
+  reasoning_profile: 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
+  normalized_axiom_counts: {
+    concepts: number;
+    subclass_relationships: number;
+    disjoint_pairs: number;
+    equivalences: number;
+    subclass_expressions: number;
+  };
+  imports: string[];
   canonical_rdf_sha256: string;
   canonical_rdf_artifact_urn: string;
   created_by: string;
@@ -1389,6 +1441,7 @@ export type OntologyPackageDetails = {
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 export type OntologyFormat = 'legacy-json-v1' | 'owl-turtle';
+export type OntologyReasoningProfile = 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
@@ -1436,6 +1489,22 @@ export type OntologyDriftPackage = {
   canonical_rdf_sha256: string;
 };
 
+export type OntologyDriftClassExpression =
+  | { type: 'class'; id: string }
+  | { type: 'union'; members: string[] }
+  | { type: 'intersection'; members: string[] }
+  | { type: 'complement'; id: string };
+
+export type OntologyDriftEquivalence = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
+export type OntologyDriftSubclassExpression = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
 export type OntologyDriftChanges = {
   added_concepts: string[];
   removed_concepts: string[];
@@ -1454,6 +1523,10 @@ export type OntologyDriftChanges = {
   }>;
   added_disjoint_pairs: Array<[string, string]>;
   removed_disjoint_pairs: Array<[string, string]>;
+  added_equivalences?: OntologyDriftEquivalence[];
+  removed_equivalences?: OntologyDriftEquivalence[];
+  added_subclass_expressions?: OntologyDriftSubclassExpression[];
+  removed_subclass_expressions?: OntologyDriftSubclassExpression[];
 };
 
 export type OntologyDriftChangeCounts = {
@@ -1464,6 +1537,10 @@ export type OntologyDriftChangeCounts = {
   removed_parent_relationships: number;
   added_disjoint_pairs: number;
   removed_disjoint_pairs: number;
+  added_equivalences?: number;
+  removed_equivalences?: number;
+  added_subclass_expressions?: number;
+  removed_subclass_expressions?: number;
 };
 
 export type OntologyDriftReport = {
@@ -1476,6 +1553,7 @@ export type OntologyDriftReport = {
   target_source: 'explicit' | 'current' | null;
   current_declaration_sha256: string | null;
   authoring_format_changed: boolean | null;
+  reasoning_profile_changed?: boolean;
   semantic_digest_changed: boolean | null;
   drift_detected: boolean | null;
   changes: OntologyDriftChanges | null;

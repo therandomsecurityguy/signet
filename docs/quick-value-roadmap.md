@@ -54,7 +54,7 @@ Today the project also provides:
 - opt-in TS/Python SDK and CLI client write commands over the API-only time-aware authoring, ref move, workspace transition/draft/expiry sweep, and GC job create/execute/replan/reclamation-approval/reclaim routes (CLI `--file <json> --api-token <token>`); MCP and the webapp remain read-only
 - cross-backend persistent time-aware/reclamation validation pack (`service/api/tests/support/time-aware-backend-pack.ts`): exercises protected/candidate blobs, policy quorum approvals, immutable histories, guarded deletion, reopen persistence, and write-gate composition against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent TUF metadata/client-state validation pack (`service/api/tests/support/tuf-backend-pack.ts`): exercises consistent-snapshot bootstrap, all five top-level roles, immutable metadata versions/layout reads (including nested multi-segment target paths with hash-prefixed basenames), dual-threshold root rotation with role reissue, owner-scoped client-state custody revisions/tombstone, CAS snapshots, reopen persistence, and write-gate composition against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
-- cross-backend persistent governance/certification validation pack (`service/api/tests/support/governance-backend-pack.ts`): exercises trusted key, ontology lineage, policy gates, skill validation/publish/sign/certify, publication verification/provenance, ontology-current declaration, automatic ontology-impact revalidation execution, governance log replay, and reopen persistence against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
+- cross-backend persistent governance/certification validation pack (`service/api/tests/support/governance-backend-pack.ts`): exercises trusted key, ontology lineage, OWL profile v2 registration/persistence and unsatisfiable-ontology fail-closed rejection, policy gates, skill validation/publish/sign/certify, publication verification/provenance, ontology-current declaration, automatic ontology-impact revalidation execution, governance log replay, and reopen persistence against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent transparency/witness validation pack (`service/api/tests/support/transparency-backend-pack.ts`): exercises trusted checkpoint/witness keys, quorum log/witness setup, signed-note cosignature + attestation checkpoint growth with consistency proofs, gossip/coverage, conflicting observation disagreement evidence, API-only witness and transparency-log revocation with immediate current-trust reverification, timeline events, and reopen persistence against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent trustability/advisory validation pack (`service/api/tests/support/trustability-backend-pack.ts`): exercises ontology lineage/current declarations/drift/impact, policy-package dry-run simulation with zero side effects, de-facto vocabulary candidates/analysis plus idempotent bounded runtime observation aggregation/privacy-bucketed analysis merge, signed threat-intel advisories, aggregate usage signals, consumer reliability feedback/privacy/posture, recertification queue enrichment, fail-soft attention inbox aggregation/filtering, deterministic policy-controlled automatic recertification job creation/drain renewal, governance-log state, and reopen persistence against in-memory, JSON-file, D1/SQLite, live SPARQL, and write-gate composition
 - bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery, usage-feedback, and TUF client-state custody entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
@@ -103,7 +103,7 @@ Today the project also provides a real first transparency/governance trust layer
 - observed checkpoints, disagreement evidence, and split-view-style detection surfaces
 - read-only per-source observation provenance and split-view forensics in transparency-log verification (`observation_provenance` and `split_view`: per-source counts/tree sizes/latest root/source channels/observers/relay hops/conflicting tree sizes/equivocation/regression flags, plus split-view status, conflicting/equivocating/regressing sources, witness equivocation IDs, and disagreement kinds derived deterministically on read from registered checkpoints and observations; no writes)
 - witness gossip events and timeline-style provenance views (fail-closed: attached witnesses only, source checkpoint evidence required, verified relay chains with consistent hop depths surfaced as `relayed_from_event_urn`)
-- bounded witness-gossip monitor peer-directory discovery (`TESSERA_GOSSIP_PEER_DIRECTORY_URL`, optional bearer token; validated/deduped/merged with static peers under a 64-peer cap; Directory CronJob fails closed on fetch/validation errors)
+- bounded witness-gossip monitor peer-directory discovery (`TESSERA_GOSSIP_PEER_DIRECTORY_URL`, optional bearer token; validated/deduped/merged with static peers under a 64-peer cap; Directory CronJob fails closed on fetch/validation errors), signed `signet-peer-directory-v1` directory verification (detached Ed25519/ECDSA P-256 keys, sequence/expiry/HTTPS/private-literal URL/redirect/bounds checks, local `token_ref` resolution), and API-only signed gossip peer announcements (`POST /v1/transparency-logs/{logId}/gossip-peer-announcements` with `transparency-logs:write`, audited; monotonic per-log sequence; CAS + `GOSSIP_PEER_ANNOUNCEMENT` graph persistence; read-only global/per-log active listing, TS/Python SDK methods, and opt-in sidecar `TESSERA_GOSSIP_REGISTRY_PEER_ANNOUNCEMENTS` discovery)
 - signed-note checkpoint ingestion that preserves raw note bytes while normalizing the checkpoint, with fail-closed transparency-dev spec key-identity binding (Ed25519 name-bound key hash) alongside the legacy SPKI-hint format; the native sidecar emits spec notes in note mode (fixture-verified against golang's note library)
 - fuller multi-signature parsing plus stronger observation/gossip provenance; waxing-style witness cosignatures on signed notes are verified against attached witnesses with fail-closed handling and distinct-witness quorum counting, and the native sidecar serves the C2SP tlog-tiles read API (checkpoint, hash tiles, entry bundles, fixture-verified against transparency-dev's layout packages)
 
@@ -232,7 +232,7 @@ Certification is now operationally meaningful, not a boolean flag:
 - W3C SHACL policy validation: legacy JSON shape documents and authored SHACL Turtle policies execute as W3C SHACL Core (`rdf-validate-shacl`) with RE2-governed patterns, and authored policies may use SPARQL constraints and SPARQL-based targets (SPARQL-capable hybrid engine with the plugin always loaded; registration refuses unexecuted features); SHACL-AF rules, SPARQL functions, custom SPARQL-based constraint components, and the bounded `sh:expression` node-expression subset (including `sh:filterShape`/`sh:nodes`, bounded `sh:path` property-path expressions: sequence, inverse, alternative, zero-or-more/one-or-more/zero-or-one, and bounded SHACL 1.2 `shnex:` `exists`/`if`/`distinct`/`remove`/`count`/`pathValues` operators) execute on the optional pyshacl runtime sidecar (`service/shacl-runtime`, prepared shapes only, fail-closed without it; `sh:js` permanently refused with structured `SHACL_JS_UNSUPPORTED`; see `docs/shacl-node-expression-compatibility.md`); validation reports record the validator, engine version per layer, and per-layer shapes fingerprints
 - canonical provenance export + signatures: PROV-O export with an RDFC-1.0 canonical digest and content-addressed artifact (plus `?format=jsonld`), detached signatures with `valid`/`stale`/`invalid` verdicts re-computed on every read, and local verification via the operator CLI and the SDK
 - validation reports as standardized RDF: `sh:ValidationReport` JSON-LD with its own canonical digest and artifact; report artifacts are signable by trusted keys over that canonical RDF and re-verified (`valid`/`invalid` — reports are immutable), with provenance exports, provenance signatures, report RDF, and report signatures all covered by Tessera append intents + reconciliation
-- first-class RDF/OWL vocabularies: ontology packages can be authored as OWL Turtle (tight, totally-projected subset with registration-time refusals) alongside legacy JSON; every package carries an RDFC-1.0 format-independent canonical semantic digest + artifact recorded on details and the validation report; claim validation rejects disjoint combinations transitively through the subclass hierarchy (with the disjoint ancestor pair as evidence); bound skill-area ontologies are exposed to SHACL execution (claim concept IRIs + subclass taxonomy for `sh:class` hierarchy semantics), and de-facto promotion defaults to the source's format (authored-OWL sources keep class IRIs via a deterministic writer) with a one-way cross-format legacy JSON → authored OWL conversion (`target_ontology_format`; the reverse direction is refused)
+- first-class RDF/OWL vocabularies: ontology packages can be authored as OWL Turtle (versioned, totally-projected profiles with stable registration-time refusal codes; v1 historical subset and opt-in `signet-owl-profile-v2` named equivalences, `owl:AllDisjointClasses`, and flat union/intersection/complement class expressions with bounded normalized closure, unsatisfiable-class fail-closed registration, and normalized reasoning evidence) alongside legacy JSON; every package carries an RDFC-1.0 format-independent canonical semantic digest + artifact recorded on details and the validation report; claim validation rejects disjoint combinations transitively through the normalized subclass closure (with the disjoint ancestor pair as evidence where applicable); bound skill-area ontologies are exposed to SHACL execution (claim concept IRIs + subclass taxonomy for `sh:class` hierarchy semantics), and de-facto promotion defaults to the source's format (authored-OWL sources keep class IRIs and profile v2 axioms via a deterministic writer) with a one-way cross-format legacy JSON → authored OWL conversion (`target_ontology_format`; the reverse direction is refused); full profile matrix in `docs/owl-profiles.md`
 
 Implemented scope/environment metadata (delivered): `certification_scope`,
 `certification_environment`, `certification_trust_tier` (operator-declared
@@ -377,23 +377,46 @@ equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
 `fetch-target`/`fetch-targets`; caller-managed local state, structural
 validation only, atomic write only on success), offline client-state
 re-authentication against a pinned root (SDK `verifyTufClientState`/
-`verify_tuf_client_state`, CLI `verify tuf-client-state`), and authenticated
+`verify_tuf_client_state`, CLI `verify tuf-client-state`), authenticated
 owner-scoped client-state custody (`GET|PUT|DELETE /v1/tuf-client-state/{repositoryId}`
 plus SDK `getTufClientState`/`putTufClientState`/`deleteTufClientState` and
 Python equivalents, CLI `tuf client-state get|put|clear` and `--remote-state`
 on sync/fetch/refresh/update; revisioned CAS-backed pointer storage, 1 MiB canonical /
 2 MiB raw-body cap, clear tombstones, optimistic concurrency; not a
 cryptographic authenticator, and snapshot bytes live in the shared
-public-by-digest CAS so custody is not a secret store). TUF
-repository-metadata writes remain API-only. Raw
-reads re-hash exact bytes locally and fail closed without a matching
-`Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. A complete install/update client protocol beyond bounded
-refresh + target-batch update orchestration, online timestamp scheduling,
+public-by-digest CAS so custody is not a secret store), and a bounded local
+staged updater (SDK `checkTufStagedUpdate`/`createTufStagedUpdate`/
+`verifyTufStagedUpdate`/`parseTufGenerationManifest`/
+`validateTufStagedUpdateHighWater` and Python equivalents; CLI `tuf staged
+check|stage|apply|status|discard`; immutable content-addressed generations under
+`.tuf-generations/`, exclusive local lock with stale recovery, prepared/
+committed apply journal rollback/roll-forward, pending protection/discard,
+re-authenticated high-water checks, preserved-target self-contained copies, and
+non-atomic remote custody publication after local commit) with a checked-in
+external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
+corpus (`security/tuf-interop-vectors/`) covering root rotation, consistent
+snapshot, delegated roles/globs, nested target paths, mirrors, expiry,
+malformed/mismatch/rollback verdict tuples across core/API, SDK, staged updater,
+and CLI tests. Opt-in online timestamp renewal is delivered through an
+external `signet-tuf-signer-v1` signer seam (`POST
+/v1/tuf/repositories/{id}/timestamp/renew`, SDK `renewTufTimestamp`/
+`renew_tuf_timestamp`, CLI `tuf timestamp renew`), strict HTTPS/origin/token/
+timeout/retry bounds, untrusted signer output re-verified against current root
+role keys/threshold/PQC, monotonic version/expiry cap/fresh skip/identical
+replay semantics, disabled-default Helm and Cloudflare schedulers, read-only
+status `expiry_posture` warnings (webapp/MCP/SDK/CLI), and a loopback dev-only
+`tuf signer serve` helper; private keys stay in external custody, never the
+registry/graph/CAS (`docs/tuf-signer-custody.md`,
+`docs/runbooks/tuf-timestamp-rotation.md`). TUF repository-metadata writes
+remain API-only. Raw reads re-hash exact bytes locally and fail closed without
+a matching `Content-Digest`. Existing `PUBLIC_KEY` and publication verification
+semantics are unchanged. A complete external-updater-compatible install/update
+protocol beyond this bounded staged updater, online signing of roles beyond
+timestamp/built-in production key custody, automatic old-generation deletion,
 automatic/unattended pruning or deletion, journaled crash recovery for
 unrecorded-file/entry pruning, and full updater interoperability remain
-follow-up work.
-See `docs/tuf-metadata.md`.
+follow-up work. See `docs/tuf-metadata.md`,
+`docs/tuf-staged-updater-design.md`, and `docs/tuf-signer-custody.md`.
 
 ## Opt-in automatic recertification jobs (delivered)
 
@@ -468,6 +491,49 @@ drain of those current-head revalidate jobs are delivered above (explicit
 recertify remains opt-in); immutable supersession lineage,
 operator-approved currency declarations, and advisory drift analysis are
 delivered separately below.
+
+## OWL normalized profile v2 (delivered)
+
+Authored OWL now supports two versioned, totally-projected class-level
+profiles (`docs/owl-profiles.md`): historical `signet-owl-profile-v1` and
+opt-in `signet-owl-profile-v2` adding named `owl:equivalentClass`,
+`owl:AllDisjointClasses` (lowered pairwise), and flat
+`owl:unionOf`/`owl:intersectionOf`/`owl:complementOf` class expressions over
+declared classes. Both authoring formats share one bounded deterministic
+normalized model (equivalence groups, complement parity, union
+constraints/elimination, intersection subsumption, disjointness),
+unsatisfiable classes fail registration closed, and claim validation/search
+use the normalized subclass closure. Unsupported constructs (imports,
+property axioms/restrictions, `owl:oneOf`/`disjointUnionOf`, individuals,
+SKOS, nested expressions, expression subjects, arbitrary blank nodes) are
+refused with stable codes. Canonical RDFC-1.0 projection remains
+format-independent (v2 expressions/lists use deterministic skolem IRIs),
+the writer round-trips v2 axioms and source IRIs, and de-facto promotion
+preserves profile/axioms. Package details expose `reasoning_profile`,
+`normalized_axiom_counts`, and empty `imports`; v2 validation reports carry
+reasoning evidence; v2 drift adds equivalence/subclass-expression changes,
+counts, and `reasoning_profile_changed` without altering legacy v1 drift
+shapes. Read surfaces (API/MCP/SDK/CLI/webapp) stay read-only; package
+creation remains API-only.
+
+## Versioned transparency witness policy and witness-agent mode (delivered)
+
+Transparency logs now support API-only versioned witness policies
+(`POST|GET /v1/transparency-logs/{logId}/witness-policy`,
+`transparency-logs:write`, audited, CAS artifacts + `TRANSPARENCY_WITNESS_POLICY`
+records, optimistic `expected_version`, idempotent replay): bounded required
+quorum, optional allowed witness ids, optional allowed witness key algorithms,
+and optional max checkpoint age. Verification evaluates policies additively
+after built-in trust/revocation/distinctness/quorum checks, exposes a
+`witness_policy` block (eligible witnesses/count, checkpoint age, violations),
+and fails closed with `verification_status: "witness_policy_unmet"` when unmet;
+log details and the `/transparency` page expose the current policy, and
+TS/Python SDK reads (`getTransparencyWitnessPolicy`/`get_transparency_witness_policy`)
+plus MCP log/verification schemas carry the fields. Optional disabled-default
+sidecar witness-agent mode (`witnessAgent` chart CronJob) uses operator-secret
+env refs for witness identity/private key (never graph/CAS), verifies registry
+verification output, skips already-verified or policy-excluded witnesses, and
+submits bounded detached attestations through the API-only checkpoint route.
 
 ## Immutable ontology supersession lineage (delivered)
 

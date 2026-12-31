@@ -238,3 +238,11 @@ new value (jobs read env at start; no long-running pod to restart).
   replaced (`-replace`) — coordinate with a maintenance window.
 - `fuseki-admin-password` is similarly Terraform-owned; webapp/api/mcp read
   it from the release secret.
+
+
+## TUF signing keys and external signer token
+
+TUF role private keys are never stored in the registry or release secrets;
+follow `docs/runbooks/tuf-timestamp-rotation.md` for external signer custody,
+key rotation/compromise, and rotating `TUF_SIGNER_TOKEN` out of band with the
+external `signet-tuf-signer-v1` service.

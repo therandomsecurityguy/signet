@@ -7,7 +7,19 @@ import type {
   RegistryOntologyDriftReport,
 } from '../ports/registry-service.js';
 import { canonicalJsonString } from './canonical-json.js';
-import type { OntologyConcept, OntologyDocument } from './ontology-validator.js';
+import {
+  classExpressionKey,
+  normalizeOntologyDocument,
+  ontologyHasV2Axioms,
+} from './normalized-ontology.js';
+import type {
+  OntologyClassExpression,
+  OntologyConcept,
+  OntologyDocument,
+  OntologyEquivalence,
+  OntologyReasoningProfile,
+  OntologySubclassExpression,
+} from './ontology-validator.js';
 
 const MAX_DISPLAY_CHANGES_PER_CATEGORY = 200;
 const MAX_DISPLAY_TEXT_LENGTH = 500;
@@ -22,11 +34,21 @@ type NormalizedConcept = {
   parents: Set<string>;
 };
 
+function reasoningProfileOf(document: OntologyDocument): OntologyReasoningProfile {
+  return document.reasoning_profile === 'signet-owl-profile-v2'
+    ? 'signet-owl-profile-v2'
+    : 'signet-owl-profile-v1';
+}
+
 /**
  * Deterministic semantic difference between two normalized ontology packages.
  * Concept order, parent order/duplicates, and disjoint-pair order/direction are
  * not semantic drift. Empty labels normalize to absent because that is how the
  * canonical RDF projection already treats them.
+ *
+ * When either document uses profile v2, normalized equivalences and subclass
+ * class expressions are diffed as additional categories; legacy v1 responses
+ * keep their exact historical shape.
  */
 export function diffOntologyDocuments(
   base: OntologyDocument,
@@ -80,7 +102,7 @@ export function diffOntologyDocuments(
     .map(([, pair]) => pair)
     .sort(comparePairs);
 
-  return {
+  const changes: OntologyDriftChanges = {
     added_concepts,
     removed_concepts,
     label_changes,
@@ -89,6 +111,47 @@ export function diffOntologyDocuments(
     added_disjoint_pairs,
     removed_disjoint_pairs,
   };
+
+  if (ontologyHasV2Axioms(base) || ontologyHasV2Axioms(target)) {
+    const baseNormalized = normalizeOntologyDocument(base);
+    const targetNormalized = normalizeOntologyDocument(target);
+    const equivalenceDiff = diffEntries(
+      baseNormalized.equivalences,
+      targetNormalized.equivalences,
+      equivalenceKey,
+    );
+    const subclassExpressionDiff = diffEntries(
+      baseNormalized.subclass_expressions,
+      targetNormalized.subclass_expressions,
+      subclassExpressionKey,
+    );
+    changes.added_equivalences = equivalenceDiff.added;
+    changes.removed_equivalences = equivalenceDiff.removed;
+    changes.added_subclass_expressions = subclassExpressionDiff.added;
+    changes.removed_subclass_expressions = subclassExpressionDiff.removed;
+  }
+
+  return changes;
+}
+
+function diffEntries<T>(
+  baseEntries: readonly T[],
+  targetEntries: readonly T[],
+  keyOf: (entry: T) => string,
+): { added: T[]; removed: T[] } {
+  const baseKeys = new Set(baseEntries.map(keyOf));
+  const targetKeys = new Set(targetEntries.map(keyOf));
+  const added = targetEntries.filter((entry) => !baseKeys.has(keyOf(entry)));
+  const removed = baseEntries.filter((entry) => !targetKeys.has(keyOf(entry)));
+  return { added, removed };
+}
+
+function equivalenceKey(entry: OntologyEquivalence): string {
+  return `${entry.class_id}\u0000${classExpressionKey(entry.expression)}`;
+}
+
+function subclassExpressionKey(entry: OntologySubclassExpression): string {
+  return `${entry.class_id}\u0000${classExpressionKey(entry.expression)}`;
 }
 
 export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean {
@@ -99,7 +162,11 @@ export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean 
     changes.added_parent_relationships.length > 0 ||
     changes.removed_parent_relationships.length > 0 ||
     changes.added_disjoint_pairs.length > 0 ||
-    changes.removed_disjoint_pairs.length > 0
+    changes.removed_disjoint_pairs.length > 0 ||
+    (changes.added_equivalences?.length ?? 0) > 0 ||
+    (changes.removed_equivalences?.length ?? 0) > 0 ||
+    (changes.added_subclass_expressions?.length ?? 0) > 0 ||
+    (changes.removed_subclass_expressions?.length ?? 0) > 0
   );
 }
 
@@ -114,6 +181,8 @@ export function buildOntologyDriftReport(
   const changes = diffOntologyDocuments(base.document, target.document);
   const summary = summarizeOntologyDriftChanges(changes);
   const semanticDigestChanged = base.package.canonical_rdf_sha256 !== target.package.canonical_rdf_sha256;
+  const includeV2 =
+    ontologyHasV2Axioms(base.document) || ontologyHasV2Axioms(target.document);
   return {
     advisory: true,
     read_only: true,
@@ -124,6 +193,12 @@ export function buildOntologyDriftReport(
     target_source: context.target_source,
     current_declaration_sha256: context.current_declaration_sha256,
     authoring_format_changed: base.package.ontology_format !== target.package.ontology_format,
+    ...(includeV2
+      ? {
+          reasoning_profile_changed:
+            reasoningProfileOf(base.document) !== reasoningProfileOf(target.document),
+        }
+      : {}),
     semantic_digest_changed: semanticDigestChanged,
     drift_detected: semanticDigestChanged || hasOntologyDriftChanges(changes),
     changes: summary.changes,
@@ -157,36 +232,81 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     truncated = true;
     return values.slice(0, MAX_DISPLAY_CHANGES_PER_CATEGORY);
   };
+  const boundExpression = (expression: OntologyClassExpression): OntologyClassExpression => {
+    if (expression.type === 'class') return { type: 'class', id: text(expression.id) };
+    if (expression.type === 'complement') return { type: 'complement', id: text(expression.id) };
+    return { type: expression.type, members: slice(expression.members).map(text) };
+  };
+  const boundEquivalences = (entries: OntologyEquivalence[]): OntologyEquivalence[] =>
+    slice(entries).map((entry) => ({
+      class_id: text(entry.class_id),
+      expression: boundExpression(entry.expression),
+    }));
+  const boundSubclassExpressions = (
+    entries: OntologySubclassExpression[],
+  ): OntologySubclassExpression[] =>
+    slice(entries).map((entry) => ({
+      class_id: text(entry.class_id),
+      expression: boundExpression(entry.expression),
+    }));
+
+  const displayChanges: OntologyDriftChanges = {
+    added_concepts: slice(changes.added_concepts).map(text),
+    removed_concepts: slice(changes.removed_concepts).map(text),
+    label_changes: slice(changes.label_changes).map((change) => ({
+      concept_id: text(change.concept_id),
+      base_label: change.base_label === null ? null : text(change.base_label),
+      target_label: change.target_label === null ? null : text(change.target_label),
+    })),
+    added_parent_relationships: slice(changes.added_parent_relationships).map((relationship) => ({
+      concept_id: text(relationship.concept_id),
+      parent_id: text(relationship.parent_id),
+    })),
+    removed_parent_relationships: slice(changes.removed_parent_relationships).map((relationship) => ({
+      concept_id: text(relationship.concept_id),
+      parent_id: text(relationship.parent_id),
+    })),
+    added_disjoint_pairs: slice(changes.added_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
+    removed_disjoint_pairs: slice(changes.removed_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
+  };
+  const includeV2 =
+    changes.added_equivalences !== undefined ||
+    changes.removed_equivalences !== undefined ||
+    changes.added_subclass_expressions !== undefined ||
+    changes.removed_subclass_expressions !== undefined;
+  if (includeV2) {
+    displayChanges.added_equivalences = boundEquivalences(changes.added_equivalences ?? []);
+    displayChanges.removed_equivalences = boundEquivalences(changes.removed_equivalences ?? []);
+    displayChanges.added_subclass_expressions = boundSubclassExpressions(
+      changes.added_subclass_expressions ?? [],
+    );
+    displayChanges.removed_subclass_expressions = boundSubclassExpressions(
+      changes.removed_subclass_expressions ?? [],
+    );
+  }
+
+  const changeCounts: OntologyDriftChangeCounts = {
+    added_concepts: changes.added_concepts.length,
+    removed_concepts: changes.removed_concepts.length,
+    label_changes: changes.label_changes.length,
+    added_parent_relationships: changes.added_parent_relationships.length,
+    removed_parent_relationships: changes.removed_parent_relationships.length,
+    added_disjoint_pairs: changes.added_disjoint_pairs.length,
+    removed_disjoint_pairs: changes.removed_disjoint_pairs.length,
+    ...(includeV2
+      ? {
+          added_equivalences: changes.added_equivalences?.length ?? 0,
+          removed_equivalences: changes.removed_equivalences?.length ?? 0,
+          added_subclass_expressions: changes.added_subclass_expressions?.length ?? 0,
+          removed_subclass_expressions: changes.removed_subclass_expressions?.length ?? 0,
+        }
+      : {}),
+  };
+
   return {
-    changes: {
-      added_concepts: slice(changes.added_concepts).map(text),
-      removed_concepts: slice(changes.removed_concepts).map(text),
-      label_changes: slice(changes.label_changes).map((change) => ({
-        concept_id: text(change.concept_id),
-        base_label: change.base_label === null ? null : text(change.base_label),
-        target_label: change.target_label === null ? null : text(change.target_label),
-      })),
-      added_parent_relationships: slice(changes.added_parent_relationships).map((relationship) => ({
-        concept_id: text(relationship.concept_id),
-        parent_id: text(relationship.parent_id),
-      })),
-      removed_parent_relationships: slice(changes.removed_parent_relationships).map((relationship) => ({
-        concept_id: text(relationship.concept_id),
-        parent_id: text(relationship.parent_id),
-      })),
-      added_disjoint_pairs: slice(changes.added_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
-      removed_disjoint_pairs: slice(changes.removed_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
-    },
+    changes: displayChanges,
     changes_truncated: truncated,
-    change_counts: {
-      added_concepts: changes.added_concepts.length,
-      removed_concepts: changes.removed_concepts.length,
-      label_changes: changes.label_changes.length,
-      added_parent_relationships: changes.added_parent_relationships.length,
-      removed_parent_relationships: changes.removed_parent_relationships.length,
-      added_disjoint_pairs: changes.added_disjoint_pairs.length,
-      removed_disjoint_pairs: changes.removed_disjoint_pairs.length,
-    },
+    change_counts: changeCounts,
     changes_sha256: createHash('sha256').update(canonicalJsonString(changes), 'utf8').digest('hex'),
   };
 }

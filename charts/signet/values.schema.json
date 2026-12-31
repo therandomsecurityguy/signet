@@ -304,6 +304,28 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           }
+        },
+        "timestampRenewal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "defaultLifetimeSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 },
+            "maxLifetimeSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 },
+            "expiringWithinSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 }
+          }
+        },
+        "signer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string" },
+            "allowedOrigins": { "type": "string" },
+            "tokenSecretRef": { "type": "string" },
+            "tokenSecretKey": { "type": "string" },
+            "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 30000 },
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "allowHttp": { "type": "boolean" }
+          }
         }
       }
     },
@@ -794,6 +816,34 @@
         }
       }
     },
+    "tufTimestamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "repositories": {
+          "type": "string"
+        },
+        "minRemainingSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31536000
+        },
+        "maxRepositories": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "apiKeySecretRef": {
+          "type": "string"
+        }
+      }
+    },
     "webhookDelivery": {
       "type": "object",
       "additionalProperties": false,
@@ -837,8 +887,58 @@
           "type": "string",
           "description": "Optional release-secret key holding a bearer token for the peer directory feed (only used when peerDirectoryUrl is set)."
         },
+        "peerDirectoryTrustedKeysSecretKey": {
+          "type": "string",
+          "description": "Optional release-secret key holding the signed peer-directory trusted keys JSON map (key_id -> {algorithm, public_key_pem})."
+        },
+        "peerDirectoryTokensSecretKey": {
+          "type": "string",
+          "description": "Optional release-secret key holding the token_ref -> bearer token JSON map resolved locally for signed peer-directory entries."
+        },
+        "registryPeerAnnouncements": {
+          "type": "boolean",
+          "description": "Opt-in fetch of active signed gossip peer announcements from the registry API."
+        },
+        "allowInsecureHttp": {
+          "type": "boolean",
+          "description": "Explicit local-dev opt-in allowing HTTP peer directory and peer URLs (default HTTPS only)."
+        },
         "observerId": {
           "type": "string"
+        },
+        "apiTokenSecretKey": {
+          "type": "string"
+        }
+      }
+    },
+    "witnessAgent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "logIds": {
+          "type": "string",
+          "description": "Comma-separated transparency log ids to witness (bounded 32 logs)."
+        },
+        "witnessIdSecretKey": {
+          "type": "string"
+        },
+        "privateKeySecretKey": {
+          "type": "string"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["ed25519", "ecdsa-p256-sha256"]
+        },
+        "maxSubmissions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
         },
         "apiTokenSecretKey": {
           "type": "string"

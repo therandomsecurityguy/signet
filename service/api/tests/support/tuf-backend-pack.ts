@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { sign as signBytes } from 'node:crypto';
 
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
+import type { TufSigner } from '../../../registry/application/ports/tuf-signer.js';
 import { TufClientStateService } from '../../../registry/application/services/tuf-client-state-service.js';
 import { TufMetadataService } from '../../../registry/application/services/tuf-metadata-service.js';
 import {
@@ -190,6 +192,28 @@ export async function runTufBackendPack(
       };
     },
   } as unknown as RegistryService;
+  const timestampSigner: TufSigner = {
+    async sign(request) {
+      assert.equal(request.protocol, 'signet-tuf-signer-v1');
+      assert.equal(request.repository_id, repositoryId);
+      assert.equal(request.role, 'timestamp');
+      assert.ok(request.keyids.includes(timestampKey.keyid));
+      return {
+        protocol: 'signet-tuf-signer-v1',
+        request_id: request.request_id,
+        signatures: [
+          {
+            keyid: timestampKey.keyid,
+            sig: signBytes(
+              null,
+              Buffer.from(canonicalJsonString(request.signed), 'utf8'),
+              timestampKey.privateKey,
+            ).toString('hex'),
+          },
+        ],
+      };
+    },
+  };
   const buildTuf = (graph: GraphStore) => {
     const stores = buildStores(graph);
     return new TufMetadataService({
@@ -203,6 +227,12 @@ export async function runTufBackendPack(
           [repositoryId]: rootV1.document_sha256,
         },
         now: () => new Date(NOW),
+        signer: timestampSigner,
+        timestamp_renewal: {
+          default_lifetime_seconds: 3600,
+          max_lifetime_seconds: 7200,
+          expiring_within_seconds: 1800,
+        },
       },
     });
   };
@@ -219,6 +249,7 @@ export async function runTufBackendPack(
   };
 
   const tuf = buildTuf(options.graph);
+  let renewalTuf = tuf;
   const clientState = buildClientState(options.graph);
   const submitInput = (requestId: string, document: string) => ({
     repository_id: repositoryId,
@@ -463,6 +494,7 @@ export async function runTufBackendPack(
   if (options.reopen) {
     const reopenedGraph = await options.reopen();
     const reopenedTuf = buildTuf(reopenedGraph);
+    renewalTuf = reopenedTuf;
     const reopenedClientState = buildClientState(reopenedGraph);
 
     const persistedStatus = await reopenedTuf.getStatus(repositoryId);
@@ -541,6 +573,31 @@ export async function runTufBackendPack(
         (error as { code?: unknown }).code === 'TUF_CLIENT_STATE_CONFLICT',
     );
   }
+
+  const renewedTimestamp = await renewalTuf.renewTimestamp({
+    repository_id: repositoryId,
+    actor: 'pack-operator',
+    request_id: `pack-${suffix}-timestamp-renew`,
+  });
+  assert.equal(renewedTimestamp.renewed, true);
+  assert.equal(renewedTimestamp.previous_version, 2);
+  assert.equal(renewedTimestamp.version, 3);
+  assert.equal(renewedTimestamp.details.role, 'timestamp');
+  assert.equal(renewedTimestamp.details.actor, 'pack-operator');
+  assert.equal(renewedTimestamp.expires, TUF_TIMESTAMP_EXPIRES);
+  const renewedStatus = await renewalTuf.getStatus(repositoryId);
+  assert.equal(renewedStatus.timestamp_valid, true);
+  assert.equal(renewedStatus.timestamp?.version, 3);
+  assert.equal(renewedStatus.expiry_posture?.timestamp?.state, 'ok');
+  assert.equal(
+    (
+      await renewalTuf.getRepositoryMetadata({
+        repository_id: repositoryId,
+        filename: 'timestamp.json',
+      })
+    ).text,
+    (await renewalTuf.getMetadata({ repository_id: repositoryId, role: 'timestamp' })).text,
+  );
 
   return {
     repository_id: repositoryId,

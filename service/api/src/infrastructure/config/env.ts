@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 import { normalizeNamespaceIds } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
 import { parseTufBootstrapRoots } from '../../../../registry/application/services/tuf-metadata-service.js';
+import {
+  normalizeTufSignerAllowedOrigins,
+  validateTufSignerUrl,
+} from '../../../../registry/application/services/tuf-http-signer.js';
 import { parseGcReclamationApprovalPolicies } from '../../../../registry/application/time-aware/gc-reclamation-approval-policy.js';
 
 const EnvSchema = z.object({
@@ -110,6 +114,39 @@ const EnvSchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((value) => value !== 'false'),
+  // Optional external TUF signer seam (discrete key custody; no private key
+  // material in the registry, graph, or CAS). Disabled when URL is unset.
+  TUF_SIGNER_URL: z.string().url().optional(),
+  TUF_SIGNER_ALLOWED_ORIGINS: z.string().optional(),
+  TUF_SIGNER_TOKEN: z
+    .string()
+    .optional()
+    .transform((value) => (value === '' ? undefined : value)),
+  TUF_SIGNER_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(5_000),
+  TUF_SIGNER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
+  TUF_SIGNER_ALLOW_HTTP: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+  // Bounded online timestamp renewal validity windows.
+  TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(31_536_000)
+    .default(86_400),
+  TUF_TIMESTAMP_MAX_LIFETIME_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(31_536_000)
+    .default(604_800),
+  TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(31_536_000)
+    .default(86_400),
   // Named GC reclamation approval quorum policies as a JSON object:
   // {"<policy-id>": {"quorum": 2, "description": "optional"}}. Jobs can bind
   // a policy id to snapshot its quorum into immutable job properties.
@@ -248,6 +285,33 @@ const EnvSchema = z.object({
   } catch (err) {
     ctx.addIssue({ code: 'custom', message: err instanceof Error ? err.message : 'Invalid TUF_ROOT_BOOTSTRAP.' });
   }
+  if (env.TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS > env.TUF_TIMESTAMP_MAX_LIFETIME_SECONDS) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS cannot exceed TUF_TIMESTAMP_MAX_LIFETIME_SECONDS.',
+    });
+  }
+  if (env.TUF_SIGNER_TOKEN && !env.TUF_SIGNER_URL) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'TUF_SIGNER_TOKEN requires TUF_SIGNER_URL to be set.',
+    });
+  }
+  try {
+    const allowedOrigins = normalizeTufSignerAllowedOrigins(env.TUF_SIGNER_ALLOWED_ORIGINS);
+    if (env.TUF_SIGNER_URL) {
+      validateTufSignerUrl(env.TUF_SIGNER_URL, {
+        allow_http: env.TUF_SIGNER_ALLOW_HTTP,
+        allowed_origins: allowedOrigins,
+      });
+    }
+  } catch (err) {
+    ctx.addIssue({
+      code: 'custom',
+      message: err instanceof Error ? err.message : 'Invalid TUF signer configuration.',
+    });
+  }
   try {
     parseGcReclamationApprovalPolicies(env.GC_RECLAMATION_APPROVAL_POLICIES);
   } catch (err) {
@@ -319,6 +383,12 @@ const EnvSchema = z.object({
       ctx.addIssue({
         code: 'custom',
         message: 'WEBHOOK_ALLOW_HTTP is not allowed in production.',
+      });
+    }
+    if (env.TUF_SIGNER_ALLOW_HTTP === true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'TUF_SIGNER_ALLOW_HTTP is not allowed in production.',
       });
     }
     if (env.OKTA_MODE === 'mock') {

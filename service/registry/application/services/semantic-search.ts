@@ -102,6 +102,7 @@ export type OntologySearchContext = {
  * concept + phrase or concept + several overlapping terms is — advisory
  * only, never blocking.
  */
+import { normalizeOntologyDocument } from './normalized-ontology.js';
 import type { OntologyDocument } from './ontology-validator.js';
 
 export const DEDUPE_SIMILARITY_THRESHOLD = 10;
@@ -288,12 +289,23 @@ function expandOntologyClaims(
   ontology: OntologySearchContext,
 ): { matches: OntologyExpansionMatch[]; expandedClaims: string[]; expandedTerms: string[]; truncated: boolean } {
   const document = ontology.document!;
+  const normalized = normalizeOntologyDocument(document);
   const queryConcepts = resolveQueryConcepts(query, queryTokens, document);
-  const conceptById = new Map(document.concepts.map((concept) => [concept.id, concept]));
-  const conceptIdByLower = new Map(document.concepts.map((concept) => [concept.id.toLowerCase(), concept.id]));
+  const conceptById = new Map(
+    normalized.concepts.map((concept) => [
+      concept.id,
+      { ...concept, parents: normalized.direct_parents[concept.id] ?? [] },
+    ]),
+  );
+  const conceptIdByLower = new Map(normalized.concepts.map((concept) => [concept.id.toLowerCase(), concept.id]));
+  const equivalenceGroupOf = new Map<string, string>();
+  for (const group of normalized.equivalence_groups) {
+    const key = group[0]!;
+    for (const member of group) equivalenceGroupOf.set(member, key);
+  }
   const children = new Map<string, string[]>();
-  for (const concept of document.concepts) {
-    for (const parent of concept.parents ?? []) {
+  for (const concept of normalized.concepts) {
+    for (const parent of normalized.direct_parents[concept.id] ?? []) {
       const siblings = children.get(parent) ?? [];
       siblings.push(concept.id);
       children.set(parent, siblings);
@@ -317,7 +329,13 @@ function expandOntologyClaims(
       }
       const pairKey = `${claimConceptId}\u0000${queryConcept.id}`;
       if (seenClaimQuery.has(pairKey)) continue;
-      const relation = findClaimRelation(claimConceptId, queryConcept.id, conceptById, children);
+      const relation = findClaimRelation(
+        claimConceptId,
+        queryConcept.id,
+        conceptById,
+        children,
+        equivalenceGroupOf,
+      );
       if (!relation) continue;
       seenClaimQuery.add(pairKey);
       candidates.push({
@@ -423,9 +441,19 @@ function findClaimRelation(
   queryConceptId: string,
   conceptById: Map<string, { id: string; label?: string; parents?: string[] }>,
   children: Map<string, string[]>,
+  equivalenceGroupOf: Map<string, string>,
 ): ClaimRelation | null {
   if (claimId === queryConceptId) {
     return { relation: 'equivalent', distance: 0, path: [claimId], points: 2 };
+  }
+  const claimGroup = equivalenceGroupOf.get(claimId);
+  if (claimGroup !== undefined && claimGroup === equivalenceGroupOf.get(queryConceptId)) {
+    return {
+      relation: 'equivalent',
+      distance: 1,
+      path: [queryConceptId, claimId],
+      points: 2,
+    };
   }
   const descendant = shortestPath(
     queryConceptId,

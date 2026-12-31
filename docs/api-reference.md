@@ -226,7 +226,18 @@ once enabled, `consistent_snapshot` cannot be disabled by a later root
 rotation. Delegated targets require paired snapshot/timestamp roles and are
 resolved in TUF pre-order with bounded path scopes and terminating semantics.
 It is a bounded TUF-style subset, not a full TUF repository or automatic
-replacement for `PUBLIC_KEY`.
+replacement for `PUBLIC_KEY`. Local clients can use the bounded operator CLI
+staged updater (`registry-operator tuf staged check|stage|apply|status|discard`)
+with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
+recovery, high-water checks, and non-atomic remote client-state custody
+publication (`docs/tuf-staged-updater-design.md`); the checked-in
+`python-tuf` interoperability fixture corpus lives under
+`security/tuf-interop-vectors/`. Opt-in online timestamp renewal through an
+external `signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare
+schedulers, and read-only timestamp/snapshot `expiry_posture` warnings in
+status are documented in `docs/tuf-signer-custody.md`; private key custody
+remains external and signer output is untrusted input verified against trusted
+root role keys/threshold/PQC before acceptance.
 
 | Method | Path | Description |
 |---|---|---|
@@ -236,8 +247,9 @@ replacement for `PUBLIC_KEY`.
 | POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set (auto-revokes removed target publications) |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
+| POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through the configured external signer (`tuf:write`, audited; body optional `{min_remaining_seconds?, lifetime_seconds?}`; fresh-skip `200`, created `201`, deterministic identical replay `200`; explicit `TUF_SIGNER_*`/threshold/PQC/expiry/version errors) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture plus read-only `expiry_posture` timestamp/snapshot warnings (`ok`/`expiring`/`expired`, `remaining_seconds`) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -281,7 +293,14 @@ read-only webapp page `/tuf` (local repository/role/version/delegated-role/
 canonical target-path validation with 400 and no API call on invalid input; local
 fail-closed `Content-Digest` + JSON validation for raw reads). TUF repository
 metadata writes stay API-only and are never exposed through MCP, SDK, CLI, or
-the webapp.
+the webapp. Online timestamp renewal is the sole online signing operation:
+`POST .../timestamp/renew` requires an external signer configured via
+`TUF_SIGNER_URL` (HTTPS; optional exact-origin allowlist and bearer secret),
+bounded lifetime (`TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS`/
+`TUF_TIMESTAMP_MAX_LIFETIME_SECONDS`) and timeout/retry bounds. SDK
+(`renewTufTimestamp`/`renew_tuf_timestamp`) and CLI
+(`tuf timestamp renew`) wrap it; MCP/webapp expose no renewal writes and the
+webapp renders only status `expiry_posture`. See `docs/tuf-signer-custody.md`.
 
 Authenticated TUF client-state custody (`GET | PUT | DELETE
 /v1/tuf-client-state/{repositoryId}`; SDK `getTufClientState`/
@@ -349,8 +368,12 @@ digest-verified and carry `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (a complete
 install/update protocol beyond bounded refresh + target-batch update
-orchestration, online timestamp scheduling, and full updater compatibility
-remain follow-up; authenticated owner-scoped API/SDK/CLI
+orchestration, online signing of roles beyond timestamp, built-in production
+key custody/automatic rotation, and full updater compatibility remain
+follow-up; opt-in online timestamp renewal through an external
+`signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare schedulers, and
+read-only status `expiry_posture` warnings are available; authenticated
+owner-scoped API/SDK/CLI
 client-state custody is available;
 bounded multi-target verified fetch and atomic directory installation, bounded
 target install inventory with read-only installed-target verification and
@@ -486,6 +509,11 @@ input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs/{logId}` | Get transparency log |
 | GET | `/v1/transparency-logs/{logId}/verification` | Log verification |
 | GET | `/v1/transparency-logs/{logId}/timeline` | Log timeline |
+| GET | `/v1/transparency-logs/{logId}/witness-policy` | Current and historical witness policy |
+| POST | `/v1/transparency-logs/{logId}/witness-policy` | Create a new witness policy version (API-only write) |
+| GET | `/v1/transparency-logs/gossip-peer-announcements` | List signed gossip peer announcements (optional `log_id`, `active_only`) |
+| GET | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | List one log's signed gossip peer announcements |
+| POST | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | Record a signed gossip peer announcement (API-only write) |
 | POST | `/v1/transparency-logs` | Create transparency log |
 | POST | `/v1/transparency-logs/{logId}/revoke` | Revoke a transparency log (API-only write) |
 | POST | `/v1/transparency-logs/{logId}/witnesses` | Add witness |
@@ -587,6 +615,35 @@ enforced at attachment: a second witness id bound to the same key material
 (same key reference or identical PEM) on one log is rejected with
 `TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the same key may witness different
 logs.
+
+Versioned witness policies (`POST /v1/transparency-logs/{logId}/witness-policy`,
+`transparency-logs:write`, audited) require `expected_version` (0 for first
+policy; optimistic concurrency, exact replay idempotent, stale/different 409
+`TRANSPARENCY_WITNESS_POLICY_CONFLICT`) and a strict `policy` object: bounded
+`required_quorum` 1..1000, optional `allowed_witness_ids` (≤200), optional
+`allowed_witness_algorithms` (supported trusted-key algorithms), and optional
+`max_checkpoint_age_seconds` 1..31536000. Invalid input returns 400
+`TRANSPARENCY_WITNESS_POLICY_INVALID`. Policies are immutable CAS artifacts +
+`TRANSPARENCY_WITNESS_POLICY` graph records with monotonic versions; built-in
+witness checks are never relaxed. `GET /v1/transparency-logs/{logId}/witness-policy`
+returns `current_policy` and immutable `history`; log details expose
+`witness_policy`; `GET .../verification` adds `witness_policy`
+(`satisfied`, `eligible_witness_ids`/count, `checkpoint_age_seconds`,
+`violations`) and returns `verification_status: "witness_policy_unmet"` when
+the policy is not satisfied (after built-in trust/quorum checks).
+
+Signed gossip peer announcements (`POST /v1/transparency-logs/{logId}/gossip-peer-announcements`,
+`transparency-logs:write`, audited) require an existing trusted log, the log's
+currently-trusted checkpoint key as signer over the canonical
+`signet.gossip-peer-announcement.v1` payload (`log_id`, normalized public HTTPS
+`tiles_base_url`, sorted `witness_ids`, `valid_from`/`valid_until` ≤365 days,
+positive monotonic `sequence`), and a detached signature. They are stored as
+CAS artifacts + `GOSSIP_PEER_ANNOUNCEMENT` records; exact replay is idempotent
+(200), conflicting content conflicts (409 `GOSSIP_PEER_ANNOUNCEMENT_CONFLICT`),
+lower sequences conflict (409 `GOSSIP_PEER_ANNOUNCEMENT_SEQUENCE_CONFLICT`), and
+untrusted keys/invalid signatures/windows/URLs return 400. Read-only listing
+shows computed `active`/`pending`/`expired`/`superseded` status; announcements
+are sidecar discovery hints only and never establish trust.
 
 **Transparency-log and witness revocation** are API-only management writes
 (`transparency-logs:write`). `POST /v1/transparency-logs/{logId}/revoke` with
@@ -878,22 +935,49 @@ Ontology packages come in two authoring formats:
 
 - **Legacy JSON documents** (omit `ontology_format`): `{ kind:
   "registry_shape" | "skill_area", concepts: [{ id, label?, parents? }],
-  disjoint: [[a, b]] }` — the kind lives inside the document.
+  disjoint: [[a, b]] }` — the kind lives inside the document. Profile v2
+  legacy documents may additionally set `reasoning_profile:
+  "signet-owl-profile-v2"` with `equivalences: [{ class_id, expression }]`
+  and `subclass_expressions: [{ class_id, expression }]`.
 - **Authored OWL Turtle** (`ontology_format: "owl-turtle"`, `ontology` is
-  a Turtle string, `ontology_kind` required): a totally-projected subset —
-  `owl:Class` concepts, `rdfs:subClassOf` between declared classes,
-  `owl:disjointWith` (symmetric, normalized), `rdfs:label`, an optional
-  `urn:sg:property:concept-id` override, and an `owl:Ontology` header.
+  a Turtle string, `ontology_kind` required, optional `reasoning_profile`):
+  - `signet-owl-profile-v1` is the default and historical subset —
+    `owl:Class` concepts, `rdfs:subClassOf` between declared classes,
+    `owl:disjointWith` (symmetric, normalized), `rdfs:label`, an optional
+    `urn:sg:property:concept-id` override, and an `owl:Ontology` header;
+    historical rejections are unchanged.
+  - `signet-owl-profile-v2` adds named-class `owl:equivalentClass`,
+    `owl:AllDisjointClasses` (lowered to pairwise disjointness), and flat
+    `owl:unionOf`/`owl:intersectionOf`/`owl:complementOf` class expressions
+    over declared classes in the object position of `rdfs:subClassOf`/
+    `owl:equivalentClass`. Both profiles refuse everything outside their
+    supported subset with stable codes (`docs/owl-profiles.md` refusal
+    matrix: `owl:imports`, property axioms/restrictions, `owl:oneOf`,
+    `owl:disjointUnionOf`, individual axioms, `skos:*`, external/blank-node
+    classes, nested expressions, expression subjects, arbitrary blank-node
+    axioms); registration fails closed with `ONTOLOGY_PACKAGE_INVALID` when
+    any declared class is unsatisfiable under the bounded normalized
+    closure. `reasoning_profile` is rejected on legacy JSON registration
+    (`VALIDATION_ERROR`, 400); use the document-level field there.
   Concept ids default to class-IRI local names; ambiguous ids are refused.
-  Registration rejects everything outside the subset (`owl:equivalentClass`,
-  unions/intersections/complements/restrictions, `owl:imports`,
-  `owl:AllDisjointClasses`, `skos:*`, external or blank-node superclasses)
-  — a normative ontology is never silently narrowed.
 
-Details include `ontology_format`, `canonical_rdf_sha256` (RDFC-1.0 digest
-over the format-independent semantic projection — equivalent JSON and OWL
-documents digest identically) and `canonical_rdf_artifact_urn` (fetch via
-`GET /v1/artifacts/{sha256}`).
+Details include `ontology_format`, `reasoning_profile`,
+`normalized_axiom_counts` (`concepts`, `subclass_relationships`,
+`disjoint_pairs`, `equivalences`, `subclass_expressions`), `imports` (always
+`[]` in the bounded profiles), `canonical_rdf_sha256` (RDFC-1.0 digest over
+the format-independent semantic projection — equivalent JSON and OWL
+documents and both profiles for the same plain hierarchy digest identically;
+v2 expressions/lists use deterministic `urn:sg:class-expression:`/
+`urn:sg:rdf-list:` skolem IRIs) and `canonical_rdf_artifact_urn` (fetch via
+`GET /v1/artifacts/{sha256}`). Profile v2 validation-report ontology layers
+add `ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
+`ontology_normalized_model_sha256`. Profile v2 drift comparisons add
+`reasoning_profile_changed` and optional `added_equivalences`/
+`removed_equivalences`/`added_subclass_expressions`/
+`removed_subclass_expressions` change categories/counts; legacy v1 drift
+responses keep their exact historical shape. Full profile semantics, limits,
+refusal codes, and writer/promotion behavior are documented in
+`docs/owl-profiles.md`.
 
 The read-only policy and ontology package reads (`GET /v1/policy-packages`,
 `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and

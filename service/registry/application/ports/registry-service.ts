@@ -425,6 +425,7 @@ export type RegistryTransparencyLogDetails = {
   checkpoints: RegistryTransparencyCheckpointDetails[];
   witnesses: RegistryTransparencyWitnessSummary[];
   gossip_events: RegistryTransparencyGossipEvent[];
+  witness_policy?: RegistryTransparencyWitnessPolicy;
 };
 
 export type RegistryArtifactRetention = {
@@ -486,6 +487,92 @@ export type CreateTransparencyCheckpointObservationInput = {
   relay_from_id?: string;
   relay_hop_count?: number;
   source_checkpoint_occurred_at?: string;
+};
+
+export type GossipPeerAnnouncementSignatureInput = {
+  key_ref: string;
+  algorithm: string;
+  signature: string;
+};
+
+export type CreateGossipPeerAnnouncementInput = {
+  log_id: string;
+  tiles_base_url: string;
+  witness_ids?: string[];
+  valid_from: string;
+  valid_until: string;
+  sequence: number;
+  signature: GossipPeerAnnouncementSignatureInput;
+  recorded_by: string;
+};
+
+export type RegistryGossipPeerAnnouncement = {
+  announcement_urn: string;
+  announcement_artifact_urn: string;
+  announcement_sha256: string;
+  log_id: string;
+  tiles_base_url: string;
+  witness_ids: string[];
+  valid_from: string;
+  valid_until: string;
+  sequence: number;
+  signer_key_ref: string;
+  signature_algorithm: string;
+  signature_message_sha256: string;
+  recorded_by: string;
+  recorded_at: string;
+  status: 'active' | 'pending' | 'expired' | 'superseded';
+};
+
+export type ListGossipPeerAnnouncementsInput = {
+  log_id?: string;
+  active_only?: boolean;
+};
+
+export type TransparencyWitnessPolicyInput = {
+  required_quorum: number;
+  allowed_witness_ids?: string[];
+  allowed_witness_algorithms?: string[];
+  max_checkpoint_age_seconds?: number;
+};
+
+export type TransparencyWitnessPolicy = {
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+};
+
+export type RegistryTransparencyWitnessPolicy = {
+  policy_version: number;
+  artifact_urn: string;
+  sha256: string;
+  log_id: string;
+  policy: TransparencyWitnessPolicy;
+  created_by: string;
+  created_at: string;
+};
+
+export type CreateTransparencyWitnessPolicyInput = {
+  log_id: string;
+  expected_version: number;
+  policy: TransparencyWitnessPolicyInput;
+  created_by: string;
+};
+
+export type RegistryTransparencyWitnessPolicyEvaluation = {
+  policy_version: number;
+  policy_artifact_urn: string;
+  policy_sha256: string;
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+  eligible_witness_ids: string[];
+  eligible_witness_count: number;
+  checkpoint_age_seconds: number | null;
+  satisfied: boolean;
+  violations: string[];
 };
 
 export type CreateTransparencyGossipEventInput = {
@@ -2091,6 +2178,18 @@ export type RegistryPolicyPackageDetails = {
 
 export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
 
+export type OntologyReasoningProfile =
+  | 'signet-owl-profile-v1'
+  | 'signet-owl-profile-v2';
+
+export type OntologyNormalizedAxiomCounts = {
+  concepts: number;
+  subclass_relationships: number;
+  disjoint_pairs: number;
+  equivalences: number;
+  subclass_expressions: number;
+};
+
 export type CreateOntologyPackageInput = {
   ontology_version: string;
   supersedes_ontology_version?: string;
@@ -2101,6 +2200,8 @@ export type CreateOntologyPackageInput = {
   ontology_format?: 'owl-turtle';
   /** Required with the OWL format (the registry kind is envelope metadata there). */
   ontology_kind?: 'registry_shape' | 'skill_area';
+  /** Authored OWL profile version (only accepted with ontology_format "owl-turtle"; default v1). */
+  reasoning_profile?: OntologyReasoningProfile;
   description?: string;
 };
 
@@ -2112,6 +2213,10 @@ export type RegistryOntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: OntologyPackageFormat;
+  reasoning_profile: OntologyReasoningProfile;
+  normalized_axiom_counts: OntologyNormalizedAxiomCounts;
+  /** Local import references; profile v2 has no imports (always empty). */
+  imports: string[];
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */
   canonical_rdf_sha256: string;
   canonical_rdf_artifact_urn: string;
@@ -2180,6 +2285,22 @@ export type OntologyDriftPackage = {
   canonical_rdf_sha256: string;
 };
 
+export type OntologyDriftClassExpression =
+  | { type: 'class'; id: string }
+  | { type: 'union'; members: string[] }
+  | { type: 'intersection'; members: string[] }
+  | { type: 'complement'; id: string };
+
+export type OntologyDriftEquivalence = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
+export type OntologyDriftSubclassExpression = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
 export type OntologyDriftChanges = {
   added_concepts: string[];
   removed_concepts: string[];
@@ -2198,6 +2319,11 @@ export type OntologyDriftChanges = {
   }>;
   added_disjoint_pairs: Array<[string, string]>;
   removed_disjoint_pairs: Array<[string, string]>;
+  /** Present for profile v2 comparisons only. */
+  added_equivalences?: OntologyDriftEquivalence[];
+  removed_equivalences?: OntologyDriftEquivalence[];
+  added_subclass_expressions?: OntologyDriftSubclassExpression[];
+  removed_subclass_expressions?: OntologyDriftSubclassExpression[];
 };
 
 export type OntologyDriftChangeCounts = {
@@ -2208,6 +2334,10 @@ export type OntologyDriftChangeCounts = {
   removed_parent_relationships: number;
   added_disjoint_pairs: number;
   removed_disjoint_pairs: number;
+  added_equivalences?: number;
+  removed_equivalences?: number;
+  added_subclass_expressions?: number;
+  removed_subclass_expressions?: number;
 };
 
 export type RegistryOntologyDriftReport = {
@@ -2220,6 +2350,8 @@ export type RegistryOntologyDriftReport = {
   target_source: 'explicit' | 'current' | null;
   current_declaration_sha256: string | null;
   authoring_format_changed: boolean | null;
+  /** Present when either compared document uses profile v2. */
+  reasoning_profile_changed?: boolean;
   semantic_digest_changed: boolean | null;
   drift_detected: boolean | null;
   changes: OntologyDriftChanges | null;
@@ -2607,7 +2739,8 @@ export type RegistryTransparencyLogVerification = {
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'
     | 'consistency_failure'
-    | 'witness_quorum_unmet';
+    | 'witness_quorum_unmet'
+    | 'witness_policy_unmet';
   checkpoint_chain: RegistryTransparencyCheckpointChain;
   checkpoint_history: RegistryTransparencyCheckpointDetails[];
   observations: RegistryTransparencyCheckpointObservation[];
@@ -2615,6 +2748,7 @@ export type RegistryTransparencyLogVerification = {
   split_view: RegistryTransparencySplitViewForensics;
   disagreements: RegistryTransparencyCheckpointDisagreement[];
   gossip_events: RegistryTransparencyGossipEvent[];
+  witness_policy?: RegistryTransparencyWitnessPolicyEvaluation;
 };
 
 export type RegistryTransparencyTimelineEvent = {
@@ -2692,6 +2826,18 @@ export interface RegistryService {
   getTransparencyLogVerification(input: { log_id: string }): Promise<RegistryTransparencyLogVerification | null>;
   getTransparencyWitnessCoverage(input?: { include_scoring?: boolean }): Promise<RegistryTransparencyWitnessCoverage>;
   getTransparencyLogTimeline(input: { log_id: string }): Promise<{ events: RegistryTransparencyTimelineEvent[] } | null>;
+  createTransparencyWitnessPolicy(
+    input: CreateTransparencyWitnessPolicyInput,
+  ): Promise<CreateResult<RegistryTransparencyWitnessPolicy>>;
+  getTransparencyWitnessPolicy(input: {
+    log_id: string;
+  }): Promise<{ log_id: string; current_policy: RegistryTransparencyWitnessPolicy | null; history: RegistryTransparencyWitnessPolicy[] }>;
+  createGossipPeerAnnouncement(
+    input: CreateGossipPeerAnnouncementInput,
+  ): Promise<CreateResult<RegistryGossipPeerAnnouncement>>;
+  listGossipPeerAnnouncements(
+    input?: ListGossipPeerAnnouncementsInput,
+  ): Promise<{ announcements: RegistryGossipPeerAnnouncement[] }>;
   reconcilePublicationTransparency(input: {
     publication_urn: string;
   }): Promise<RegistryTransparencyReconciliation>;

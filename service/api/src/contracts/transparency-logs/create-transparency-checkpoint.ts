@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { TransparencyWitnessPolicyEvaluationSchema } from './witness-policy.js';
+
 export const CreateTransparencyCheckpointInputSchema = z.object({
   checkpoint_body: z.string().min(1).max(20_000).optional(),
   checkpoint_signature: z.string().min(1).max(20_000).optional(),
@@ -238,6 +240,7 @@ export const TransparencyLogVerificationSchema = z.object({
       source_checkpoint_occurred_at: z.string().optional(),
     }),
   ),
+  witness_policy: TransparencyWitnessPolicyEvaluationSchema.optional(),
   verification_status: z.enum([
     'verified',
     'log_revoked',
@@ -247,5 +250,6 @@ export const TransparencyLogVerificationSchema = z.object({
     'checkpoint_signature_invalid',
     'consistency_failure',
     'witness_quorum_unmet',
+    'witness_policy_unmet',
   ]),
 });

@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping, Optional
 from .verify import sha256_hex
 
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+_TUF_REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
 _ARTIFACT_URN_PATTERN = re.compile(r"^urn:sg:artifact:sha256:([0-9a-f]{64})$")
 # RFC 9530 Content-Digest structured field: sha-256=:BASE64:
 _CONTENT_DIGEST_PATTERN = re.compile(r"sha-256=:([^:]+):")
@@ -301,6 +302,39 @@ class RegistryClient:
 
     def get_transparency_log_timeline(self, log_id: str) -> dict[str, Any]:
         return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}/timeline")
+
+    def get_transparency_witness_policy(self, log_id: str) -> dict[str, Any]:
+        """Read-only current and historical transparency witness policy."""
+        if not isinstance(log_id, str) or len(log_id) < 1 or len(log_id) > 500:
+            raise RegistryClientError("log_id must be a string between 1 and 500.", 400)
+        return self._get_json(
+            f"/v1/transparency-logs/{_segment(log_id)}/witness-policy"
+        )
+
+    def list_gossip_peer_announcements(
+        self,
+        *,
+        log_id: Optional[str] = None,
+        active_only: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """Read-only discovery list of signed gossip peer announcements."""
+        if log_id is not None and (
+            not isinstance(log_id, str) or len(log_id) < 1 or len(log_id) > 500
+        ):
+            raise RegistryClientError("log_id must be a string between 1 and 500.", 400)
+        if active_only is not None and not isinstance(active_only, bool):
+            raise RegistryClientError("active_only must be a boolean.", 400)
+        return self._get_json(
+            "/v1/transparency-logs/gossip-peer-announcements",
+            _without_none(
+                {
+                    "log_id": log_id,
+                    "active_only": None
+                    if active_only is None
+                    else ("true" if active_only else "false"),
+                }
+            ),
+        )
 
     def get_witness_coverage(
         self, *, include_scoring: Optional[bool] = None
@@ -1470,6 +1504,52 @@ class RegistryClient:
         """Read current TUF metadata details and validity posture."""
         return self._get_json(
             f"/v1/tuf/repositories/{_segment(repository_id)}/status"
+        )
+
+    def renew_tuf_timestamp(
+        self,
+        repository_id: str,
+        *,
+        min_remaining_seconds: Optional[int] = None,
+        lifetime_seconds: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Request online timestamp renewal through the management-plane route."""
+        if not isinstance(repository_id, str) or not _TUF_REPOSITORY_ID_PATTERN.fullmatch(
+            repository_id
+        ):
+            raise RegistryClientError(
+                "TUF repository ID must be 3-63 lowercase letters, digits, or dashes "
+                "and start with a letter.",
+                400,
+            )
+        if min_remaining_seconds is not None and (
+            isinstance(min_remaining_seconds, bool)
+            or not isinstance(min_remaining_seconds, int)
+            or min_remaining_seconds < 0
+            or min_remaining_seconds > 31_536_000
+        ):
+            raise RegistryClientError(
+                "min_remaining_seconds must be an integer between 0 and 31536000.",
+                400,
+            )
+        if lifetime_seconds is not None and (
+            isinstance(lifetime_seconds, bool)
+            or not isinstance(lifetime_seconds, int)
+            or lifetime_seconds < 1
+            or lifetime_seconds > 31_536_000
+        ):
+            raise RegistryClientError(
+                "lifetime_seconds must be an integer between 1 and 31536000.",
+                400,
+            )
+        return self._post_json(
+            f"/v1/tuf/repositories/{_segment(repository_id)}/timestamp/renew",
+            _without_none(
+                {
+                    "min_remaining_seconds": min_remaining_seconds,
+                    "lifetime_seconds": lifetime_seconds,
+                }
+            ),
         )
 
     def fetch_tuf_metadata(

@@ -40,6 +40,7 @@ export const OntologyPackageSeedSpecSchema = z
     ontology_path: z.string().min(1),
     ontology_format: z.literal('owl-turtle').optional(),
     ontology_kind: z.enum(['registry_shape', 'skill_area']).optional(),
+    reasoning_profile: z.enum(['signet-owl-profile-v1', 'signet-owl-profile-v2']).optional(),
     supersedes_ontology_version: z.string().min(1).max(200).optional(),
     author: z.string().min(1).max(200).optional(),
     description: z.string().min(1).max(2_000).optional(),
@@ -53,12 +54,21 @@ export const OntologyPackageSeedSpecSchema = z
           message: 'ontology_kind is required when ontology_format is "owl-turtle".',
         });
       }
-    } else if (value.ontology_kind !== undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['ontology_kind'],
-        message: 'ontology_kind is only accepted with ontology_format "owl-turtle".',
-      });
+    } else {
+      if (value.ontology_kind !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ontology_kind'],
+          message: 'ontology_kind is only accepted with ontology_format "owl-turtle".',
+        });
+      }
+      if (value.reasoning_profile !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['reasoning_profile'],
+          message: 'reasoning_profile is only accepted with ontology_format "owl-turtle".',
+        });
+      }
     }
   });
 
@@ -242,6 +252,7 @@ export type OntologyPackageSeedPlan = {
   ontology_path: string;
   ontology_format?: 'owl-turtle';
   ontology_kind?: 'registry_shape' | 'skill_area';
+  reasoning_profile?: 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
   supersedes_ontology_version?: string;
   author: string;
   description?: string;

@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import { TransparencyWitnessPolicyRecordSchema } from './witness-policy.js';
+
+const TransparencyWitnessPolicyRecordRefSchema = TransparencyWitnessPolicyRecordSchema.optional();
+
 export const TransparencyLogSummarySchema = z.object({
   log_urn: z.string(),
   log_id: z.string(),
@@ -59,4 +63,5 @@ export const TransparencyLogDetailsSchema = z.object({
       revoked_reason: z.string().optional(),
     }),
   ),
+  witness_policy: TransparencyWitnessPolicyRecordRefSchema,
 });

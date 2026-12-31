@@ -32,21 +32,55 @@ External witness gossip transport (implemented):
 - Env: `TESSERA_GOSSIP_PEERS` (comma-separated `<logId>=<tilesBaseUrl>[#token]`,
   at most 64 peers), optional `TESSERA_GOSSIP_PEER_DIRECTORY_URL` /
   `TESSERA_GOSSIP_PEER_DIRECTORY_TOKEN` for a bounded monitor peer-directory
-  feed (`{ "peers": [{ "log_id", "tiles_base_url", "token"? }] }`; max 64
-  entries / 256 KiB / 10s), `TESSERA_GOSSIP_API_ORIGIN`,
+  feed, `TESSERA_GOSSIP_API_ORIGIN`,
   `TESSERA_GOSSIP_API_TOKEN` (transparency write scope),
-  `TESSERA_GOSSIP_OBSERVER_ID`. Directory peers are validated, deduped, and
-  merged with static peers (64 total cap); a configured directory that fails
-  to load fails the job closed. Without peers the job is a no-op success;
-  gossip is opt-in. Chart: `witnessGossip.enabled` +
+  `TESSERA_GOSSIP_OBSERVER_ID`.
+- Signed peer directory profile (`TESSERA_GOSSIP_PEER_DIRECTORY_KEYS` JSON map
+  `key_id -> { algorithm: "ed25519" | "ecdsa-p256-sha256", public_key_pem }`):
+  verifies a detached signature over the canonical JSON
+  `{ "version": "signet-peer-directory-v1", "sequence", "issued_at",
+  "expires_at", "peers": [{ "log_id", "origin?", "tiles_base_url",
+  "witness_ids"?, "token_ref"? }] }` envelope. Rejects expiry/not-yet-valid,
+  sequence downgrade (against optional
+  `TESSERA_GOSSIP_PEER_DIRECTORY_SEQUENCE_FILE` state), untrusted keys, inline
+  tokens (only local `token_ref` resolution via
+  `TESSERA_GOSSIP_PEER_DIRECTORY_TOKENS` JSON map), malformed/extra fields,
+  non-HTTPS or private/loopback/link-local literal URLs (unless explicit
+  `TESSERA_GOSSIP_ALLOW_INSECURE_HTTP=true` local-dev opt-in), and oversized
+  responses (256 KiB / 64 peers / 10s). Redirects are refused.
+- Registry peer announcements: with
+  `TESSERA_GOSSIP_REGISTRY_PEER_ANNOUNCEMENTS=true` the dialer also fetches
+  active signed announcements from
+  `GET /v1/transparency-logs/gossip-peer-announcements?active_only=true` and
+  merges them with static/directory peers under the 64-peer cap. Without peers
+  the job is a no-op success; a configured directory/announcement feed that
+  fails to load fails the job closed. Chart: `witnessGossip.enabled` +
   `witnessGossip.peers` / `peerDirectoryUrl` / optional
-  `peerDirectoryTokenSecretKey` (CronJob `witness-gossip-cronjob.yaml`).
+  `peerDirectoryTokenSecretKey` / `peerDirectoryTrustedKeysSecretKey` /
+  `peerDirectoryTokensSecretKey` / `registryPeerAnnouncements` /
+  `allowInsecureHttp` (CronJob `witness-gossip-cronjob.yaml`).
 - Tree-size dedup: a checkpoint not newer than the last observed size is
   skipped (no redundant submissions).
 
+- optional witness-agent mode (`witness-agent-main.ts`, chart `witnessAgent.enabled`
+  default false): `TESSERA_WITNESS_ID`, `TESSERA_WITNESS_PRIVATE_KEY_PEM`
+  (secret env only; never graph/CAS), `TESSERA_WITNESS_ALGORITHM`
+  (`ed25519` default or `ecdsa-p256-sha256`), `TESSERA_WITNESS_AGENT_LOG_IDS`
+  (comma-separated ≤32), `TESSERA_GOSSIP_API_ORIGIN`/`TESSERA_GOSSIP_API_TOKEN`
+  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS`
+  (1..64, default 32). Observes `GET /v1/transparency-logs/{logId}/verification`,
+  refuses untrusted/revoked/clean-checkpoint-failed logs, skips already-verified
+  or policy-excluded witness identities/algorithms, and submits detached
+  attestations through the API-only checkpoint route. Attestation only (no
+  signed-note cosignature or independent gossip).
+
 Not implemented yet:
-- witness-policy enforcement (witness roles/cosignature policy are governed by the registry; the sidecar does not enforce them)
-- open peer-to-peer gossip discovery beyond static peers and a bounded peer-directory feed
+- witness-policy storage/evaluation is owned by the registry; the sidecar only
+  reads verification output to avoid excluded submissions
+- witness-agent signed-note cosignature emission and independent gossip beyond
+  attestation submission
+- arbitrary peer-to-peer exchange or unauthenticated URL discovery beyond static
+  peers, signed directories, and registry announcements
 
 ### Why it exists
 

@@ -322,6 +322,31 @@ export class RegistryClient {
     );
   }
 
+  /** Read-only current and historical transparency witness policy. */
+  async getTransparencyWitnessPolicy(logId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/transparency-logs/{logId}/witness-policy', {
+        params: { path: { logId } },
+      }),
+    );
+  }
+
+  /** Read-only discovery list of signed gossip peer announcements. */
+  async listGossipPeerAnnouncements(input?: { log_id?: string; active_only?: boolean }) {
+    return this.unwrap(
+      await this.client.GET('/v1/transparency-logs/gossip-peer-announcements', {
+        params: {
+          query: {
+            ...(input?.log_id !== undefined ? { log_id: input.log_id } : {}),
+            ...(input?.active_only !== undefined
+              ? { active_only: input.active_only ? ('true' as const) : ('false' as const) }
+              : {}),
+          },
+        },
+      }),
+    );
+  }
+
   /**
    * Read-only cross-log witness coverage from cryptographic evidence with
    * optional advisory trust scoring (`include_scoring`); never read by gates.
@@ -1229,6 +1254,64 @@ export class RegistryClient {
   }
 
   // ---- TUF metadata (read-only) ----
+
+  /**
+   * Request an online timestamp renewal through the management-plane TUF
+   * route. The deployment must configure an external TUF signer; supplied
+   * signatures are verified against the repository's trusted role keys and
+   * PQC policy before acceptance. Returns the accepted/skipped renewal summary.
+   */
+  async renewTufTimestamp(
+    repositoryId: string,
+    input: { min_remaining_seconds?: number; lifetime_seconds?: number } = {},
+  ) {
+    if (!/^[a-z][a-z0-9-]{2,62}$/.test(repositoryId)) {
+      throw new RegistryClientError(
+        'TUF repository ID must be 3-63 lowercase letters, digits, or dashes and start with a letter.',
+        400,
+      );
+    }
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw new RegistryClientError('TUF timestamp renewal input must be an object.', 400);
+    }
+    for (const key of Object.keys(input)) {
+      if (key !== 'min_remaining_seconds' && key !== 'lifetime_seconds') {
+        throw new RegistryClientError(
+          `Unsupported TUF timestamp renewal input field: ${key}.`,
+          400,
+        );
+      }
+    }
+    const minRemaining = input.min_remaining_seconds;
+    if (
+      minRemaining !== undefined &&
+      (!Number.isSafeInteger(minRemaining) || minRemaining < 0 || minRemaining > 31_536_000)
+    ) {
+      throw new RegistryClientError(
+        'min_remaining_seconds must be an integer between 0 and 31536000.',
+        400,
+      );
+    }
+    const lifetime = input.lifetime_seconds;
+    if (
+      lifetime !== undefined &&
+      (!Number.isSafeInteger(lifetime) || lifetime < 1 || lifetime > 31_536_000)
+    ) {
+      throw new RegistryClientError(
+        'lifetime_seconds must be an integer between 1 and 31536000.',
+        400,
+      );
+    }
+    return this.unwrap(
+      await this.client.POST('/v1/tuf/repositories/{repositoryId}/timestamp/renew', {
+        params: { path: { repositoryId } },
+        body: {
+          ...(minRemaining !== undefined ? { min_remaining_seconds: minRemaining } : {}),
+          ...(lifetime !== undefined ? { lifetime_seconds: lifetime } : {}),
+        },
+      }),
+    );
+  }
 
   /**
    * Read current TUF metadata details and validity posture for one repository

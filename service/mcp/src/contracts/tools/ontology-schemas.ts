@@ -47,6 +47,23 @@ export const OntologyDriftPackageSchema = z.object({
   canonical_rdf_sha256: z.string(),
 });
 
+export const OntologyDriftClassExpressionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('class'), id: z.string() }),
+  z.object({ type: z.literal('union'), members: z.array(z.string()) }),
+  z.object({ type: z.literal('intersection'), members: z.array(z.string()) }),
+  z.object({ type: z.literal('complement'), id: z.string() }),
+]);
+
+export const OntologyDriftEquivalenceSchema = z.object({
+  class_id: z.string(),
+  expression: OntologyDriftClassExpressionSchema,
+});
+
+export const OntologyDriftSubclassExpressionSchema = z.object({
+  class_id: z.string(),
+  expression: OntologyDriftClassExpressionSchema,
+});
+
 export const OntologyDriftChangesSchema = z.object({
   added_concepts: z.array(z.string()),
   removed_concepts: z.array(z.string()),
@@ -71,6 +88,10 @@ export const OntologyDriftChangesSchema = z.object({
   ),
   added_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
   removed_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
+  added_equivalences: z.array(OntologyDriftEquivalenceSchema).optional(),
+  removed_equivalences: z.array(OntologyDriftEquivalenceSchema).optional(),
+  added_subclass_expressions: z.array(OntologyDriftSubclassExpressionSchema).optional(),
+  removed_subclass_expressions: z.array(OntologyDriftSubclassExpressionSchema).optional(),
 });
 
 export const OntologyDriftChangeCountsSchema = z.object({
@@ -81,6 +102,10 @@ export const OntologyDriftChangeCountsSchema = z.object({
   removed_parent_relationships: z.number().int().nonnegative(),
   added_disjoint_pairs: z.number().int().nonnegative(),
   removed_disjoint_pairs: z.number().int().nonnegative(),
+  added_equivalences: z.number().int().nonnegative().optional(),
+  removed_equivalences: z.number().int().nonnegative().optional(),
+  added_subclass_expressions: z.number().int().nonnegative().optional(),
+  removed_subclass_expressions: z.number().int().nonnegative().optional(),
 });
 
 export const OntologyDriftReportSchema = z.object({
@@ -93,6 +118,7 @@ export const OntologyDriftReportSchema = z.object({
   target_source: z.enum(['explicit', 'current']).nullable(),
   current_declaration_sha256: z.string().nullable(),
   authoring_format_changed: z.boolean().nullable(),
+  reasoning_profile_changed: z.boolean().optional(),
   semantic_digest_changed: z.boolean().nullable(),
   drift_detected: z.boolean().nullable(),
   changes: OntologyDriftChangesSchema.nullable(),

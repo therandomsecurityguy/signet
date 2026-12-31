@@ -229,6 +229,15 @@ export type TufDelegatedTargetsStatus = {
   details: TufMetadataDetails;
 };
 
+export type TufExpiryPostureState = 'ok' | 'expiring' | 'expired';
+
+export type TufExpiryPosture = {
+  expires: string;
+  /** Whole seconds until expiry (negative when already expired). */
+  remaining_seconds: number;
+  state: TufExpiryPostureState;
+};
+
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: typeof TUF_PROFILE;
@@ -244,6 +253,11 @@ export type TufRepositoryStatus = {
   snapshot_valid: boolean;
   timestamp_valid: boolean;
   mirrors_valid: boolean;
+  /** Read-only expiry warnings for timestamp/snapshot metadata when recorded. */
+  expiry_posture?: {
+    timestamp?: TufExpiryPosture;
+    snapshot?: TufExpiryPosture;
+  };
 };
 
 export type TufTargetVerification = {

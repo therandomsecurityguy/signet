@@ -1574,3 +1574,72 @@ def test_json_read_maps_server_errors():
     assert excinfo.value.status == 404
     assert excinfo.value.code == "NOT_FOUND"
     assert "Missing route" in str(excinfo.value)
+
+
+def test_renew_tuf_timestamp_posts_bounded_input_and_validates_locally():
+    base = "https://registry.test"
+    seen = []
+
+    def opener(request):
+        seen.append(
+            {
+                "method": request.get_method(),
+                "url": request.full_url,
+                "body": json.loads(request.data.decode("utf-8")),
+                "authorization": request.get_header("Authorization"),
+                "content_type": request.get_header("Content-type"),
+            }
+        )
+        return FakeResponse(
+            {
+                "repository_id": "signet-demo",
+                "renewed": True,
+                "skipped": False,
+                "created": True,
+                "reason": "renewed",
+                "details": {"repository_id": "signet-demo", "role": "timestamp", "version": 2},
+                "previous_version": 1,
+                "version": 2,
+                "expires": "2030-01-01T01:00:00Z",
+                "root_version": 1,
+                "root_sha256": "a" * 64,
+                "snapshot_version": 1,
+                "snapshot_sha256": "b" * 64,
+                "lifetime_seconds": 3600,
+                "max_lifetime_seconds": 7200,
+                "clamped_by_root": False,
+                "clamped_by_snapshot": False,
+            }
+        )
+
+    client = RegistryClient(base, api_token="agk_renew", opener=opener)
+    result = client.renew_tuf_timestamp(
+        "signet-demo", min_remaining_seconds=1800, lifetime_seconds=3600
+    )
+    assert result["repository_id"] == "signet-demo"
+    assert result["version"] == 2
+    assert seen == [
+        {
+            "method": "POST",
+            "url": f"{base}/v1/tuf/repositories/signet-demo/timestamp/renew",
+            "body": {"min_remaining_seconds": 1800, "lifetime_seconds": 3600},
+            "authorization": "Bearer agk_renew",
+            "content_type": "application/json",
+        }
+    ]
+    client.renew_tuf_timestamp("signet-demo", min_remaining_seconds=0)
+    assert seen[1]["body"] == {"min_remaining_seconds": 0}
+
+    count = len(seen)
+    for repository_id, kwargs in [
+        ("Bad", {}),
+        ("signet-demo", {"min_remaining_seconds": -1}),
+        ("signet-demo", {"min_remaining_seconds": 31_536_001}),
+        ("signet-demo", {"lifetime_seconds": 0}),
+        ("signet-demo", {"lifetime_seconds": True}),
+        ("signet-demo", {"lifetime_seconds": 31_536_001}),
+    ]:
+        with pytest.raises(RegistryClientError) as excinfo:
+            client.renew_tuf_timestamp(repository_id, **kwargs)
+        assert excinfo.value.status == 400
+    assert len(seen) == count

@@ -18,6 +18,17 @@ import {
 import { TransparencyTimelineOutputSchema } from '../../contracts/transparency-logs/get-transparency-timeline.js';
 import { ListTransparencyLogsInputSchema, ListTransparencyLogsOutputSchema } from '../../contracts/transparency-logs/list-transparency-logs.js';
 import { ReconcilePublicationTransparencyInputSchema, ReconcilePublicationTransparencyOutputSchema } from '../../contracts/transparency-logs/reconcile-publication-transparency.js';
+import {
+  CreateGossipPeerAnnouncementInputSchema,
+  CreateGossipPeerAnnouncementOutputSchema,
+  ListGossipPeerAnnouncementsOutputSchema,
+  ListGossipPeerAnnouncementsQuerySchema,
+} from '../../contracts/transparency-logs/gossip-peer-announcements.js';
+import {
+  CreateTransparencyWitnessPolicyInputSchema,
+  CreateTransparencyWitnessPolicyOutputSchema,
+  GetTransparencyWitnessPolicyOutputSchema,
+} from '../../contracts/transparency-logs/witness-policy.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
@@ -34,6 +45,14 @@ import type { GetTransparencyLogTimelineUseCase } from '../../application/usecas
 import type { GetTransparencyLogVerificationUseCase } from '../../application/usecases/get-transparency-log-verification.js';
 import type { ListTransparencyLogsUseCase } from '../../application/usecases/list-transparency-logs.js';
 import type { ReconcilePublicationTransparencyUseCase } from '../../application/usecases/reconcile-publication-transparency.js';
+import type {
+  CreateGossipPeerAnnouncementUseCase,
+  ListGossipPeerAnnouncementsUseCase,
+} from '../../application/usecases/gossip-peer-announcements.js';
+import type {
+  CreateTransparencyWitnessPolicyUseCase,
+  GetTransparencyWitnessPolicyUseCase,
+} from '../../application/usecases/witness-policy.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 
@@ -59,6 +78,82 @@ const getWitnessCoverageRoute = createRoute({
       description: 'Cross-log witness coverage from cryptographic evidence (advisory scoring opt-in)',
     },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
+  },
+});
+
+const listGossipPeerAnnouncementsRoute = createRoute({
+  method: 'get',
+  path: '/v1/transparency-logs/gossip-peer-announcements',
+  request: { query: ListGossipPeerAnnouncementsQuerySchema },
+  responses: {
+    200: { content: { 'application/json': { schema: ListGossipPeerAnnouncementsOutputSchema } }, description: 'List gossip peer announcements' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const listLogGossipPeerAnnouncementsRoute = createRoute({
+  method: 'get',
+  path: '/v1/transparency-logs/{logId}/gossip-peer-announcements',
+  request: {
+    params: z.object({ logId: z.string() }),
+    query: ListGossipPeerAnnouncementsQuerySchema.omit({ log_id: true }),
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: ListGossipPeerAnnouncementsOutputSchema } }, description: 'List log gossip peer announcements' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const createGossipPeerAnnouncementRoute = createRoute({
+  method: 'post',
+  path: '/v1/transparency-logs/{logId}/gossip-peer-announcements',
+  request: {
+    params: z.object({ logId: z.string() }),
+    body: { content: { 'application/json': { schema: CreateGossipPeerAnnouncementInputSchema } } },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: CreateGossipPeerAnnouncementOutputSchema } }, description: 'Gossip peer announcement already exists (idempotent)' },
+    201: { content: { 'application/json': { schema: CreateGossipPeerAnnouncementOutputSchema } }, description: 'Gossip peer announcement created' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid gossip peer announcement payload' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Transparency log not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getTransparencyWitnessPolicyRoute = createRoute({
+  method: 'get',
+  path: '/v1/transparency-logs/{logId}/witness-policy',
+  request: { params: z.object({ logId: z.string() }) },
+  responses: {
+    200: { content: { 'application/json': { schema: GetTransparencyWitnessPolicyOutputSchema } }, description: 'Current and historical witness policy' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid transparency log id' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Transparency log not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const createTransparencyWitnessPolicyRoute = createRoute({
+  method: 'post',
+  path: '/v1/transparency-logs/{logId}/witness-policy',
+  request: {
+    params: z.object({ logId: z.string() }),
+    body: { content: { 'application/json': { schema: CreateTransparencyWitnessPolicyInputSchema } } },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: CreateTransparencyWitnessPolicyOutputSchema } }, description: 'Witness policy already exists (idempotent)' },
+    201: { content: { 'application/json': { schema: CreateTransparencyWitnessPolicyOutputSchema } }, description: 'Witness policy created' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid witness policy payload' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Transparency log not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
 
@@ -232,6 +327,10 @@ export function registerTransparencyLogRoutes(
     revokeTransparencyLog: RevokeTransparencyLogUseCase;
     revokeTransparencyWitness: RevokeTransparencyWitnessUseCase;
     createTransparencyCheckpoint: CreateTransparencyCheckpointUseCase;
+    createGossipPeerAnnouncement: CreateGossipPeerAnnouncementUseCase;
+    listGossipPeerAnnouncements: ListGossipPeerAnnouncementsUseCase;
+    createTransparencyWitnessPolicy: CreateTransparencyWitnessPolicyUseCase;
+    getTransparencyWitnessPolicy: GetTransparencyWitnessPolicyUseCase;
     getTransparencyLogTimeline: GetTransparencyLogTimelineUseCase;
     getTransparencyLogVerification: GetTransparencyLogVerificationUseCase;
     reconcilePublicationTransparency: ReconcilePublicationTransparencyUseCase;
@@ -259,6 +358,63 @@ export function registerTransparencyLogRoutes(
       await deps.getTransparencyWitnessCoverage.execute(includeScoring === 'true' ? { include_scoring: true } : undefined),
       200,
     );
+  });
+
+  app.openapi(listGossipPeerAnnouncementsRoute, async (c) => {
+    const parsed = ListGossipPeerAnnouncementsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid query parameters.' } }, 400);
+    }
+    try {
+      const body = await deps.listGossipPeerAnnouncements.execute({
+        ...(parsed.data.log_id ? { log_id: parsed.data.log_id } : {}),
+        ...(parsed.data.active_only ? { active_only: parsed.data.active_only === 'true' } : {}),
+      });
+      return c.json(body, 200);
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 404 | 409 | 500,
+      );
+    }
+  });
+
+  app.openapi(listLogGossipPeerAnnouncementsRoute, async (c) => {
+    const logId = c.req.param('logId');
+    const queryParsed = ListGossipPeerAnnouncementsQuerySchema.omit({ log_id: true }).safeParse(c.req.query());
+    if (!logId || !queryParsed.success) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid query parameters.' } }, 400);
+    }
+    try {
+      const body = await deps.listGossipPeerAnnouncements.execute({
+        log_id: logId,
+        ...(queryParsed.data.active_only ? { active_only: queryParsed.data.active_only === 'true' } : {}),
+      });
+      return c.json(body, 200);
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 404 | 409 | 500,
+      );
+    }
+  });
+
+  app.openapi(getTransparencyWitnessPolicyRoute, async (c) => {
+    const logId = c.req.param('logId');
+    if (!logId) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid transparency log id.' } }, 400);
+    }
+    try {
+      return c.json(await deps.getTransparencyWitnessPolicy.execute({ log_id: logId }), 200);
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 404 | 409 | 500,
+      );
+    }
   });
 
   app.openapi(getTransparencyLogRoute, async (c) => {
@@ -616,6 +772,157 @@ export function registerTransparencyLogRoutes(
     }
   });
 
+  app.openapi(createTransparencyWitnessPolicyRoute, async (c) => {
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = CreateTransparencyWitnessPolicyInputSchema.safeParse(raw);
+    const logId = c.req.param('logId');
+    const principal = c.get('principal');
+    if (!parsed.success || !logId) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: raw,
+          policy_effect: 'deny',
+          policy_reason: 'validation_error',
+          error_code: 'VALIDATION_ERROR',
+        });
+      }
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid witness policy payload.' } }, 400);
+    }
+    try {
+      const result = await deps.createTransparencyWitnessPolicy.execute(
+        {
+          log_id: logId,
+          expected_version: parsed.data.expected_version,
+          policy: {
+            required_quorum: parsed.data.policy.required_quorum,
+            ...(parsed.data.policy.allowed_witness_ids
+              ? { allowed_witness_ids: parsed.data.policy.allowed_witness_ids }
+              : {}),
+            ...(parsed.data.policy.allowed_witness_algorithms
+              ? { allowed_witness_algorithms: parsed.data.policy.allowed_witness_algorithms }
+              : {}),
+            ...(parsed.data.policy.max_checkpoint_age_seconds !== undefined
+              ? { max_checkpoint_age_seconds: parsed.data.policy.max_checkpoint_age_seconds }
+              : {}),
+          },
+        },
+        principal?.id ?? 'unknown',
+      );
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
+          policy_effect: 'allow',
+          policy_reason: result.created ? 'created' : 'idempotent',
+        });
+      }
+      return c.json(
+        { witness_policy: result.value, created: result.created },
+        result.created ? 201 : 200,
+      );
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
+          policy_effect: 'deny',
+          policy_reason: mapped.code,
+          error_code: mapped.code,
+        });
+      }
+      return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.httpStatus as 400 | 404 | 409 | 500);
+    }
+  });
+
+  app.openapi(createGossipPeerAnnouncementRoute, async (c) => {
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = CreateGossipPeerAnnouncementInputSchema.safeParse(raw);
+    const logId = c.req.param('logId');
+    const principal = c.get('principal');
+    if (!parsed.success || !logId) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: raw,
+          policy_effect: 'deny',
+          policy_reason: 'validation_error',
+          error_code: 'VALIDATION_ERROR',
+        });
+      }
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid gossip peer announcement payload.' } }, 400);
+    }
+    try {
+      const result = await deps.createGossipPeerAnnouncement.execute(
+        {
+          log_id: logId,
+          tiles_base_url: parsed.data.tiles_base_url,
+          ...(parsed.data.witness_ids ? { witness_ids: parsed.data.witness_ids } : {}),
+          valid_from: parsed.data.valid_from,
+          valid_until: parsed.data.valid_until,
+          sequence: parsed.data.sequence,
+          signature: parsed.data.signature,
+        },
+        principal?.id ?? 'unknown',
+      );
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
+          policy_effect: 'allow',
+          policy_reason: result.created ? 'created' : 'idempotent',
+        });
+      }
+      return c.json(
+        { announcement: result.value, created: result.created },
+        result.created ? 201 : 200,
+      );
+    } catch (err) {
+      const mapped = mapTransparencyLogError(err);
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: { log_id: logId, ...parsed.data },
+          policy_effect: 'deny',
+          policy_reason: mapped.code,
+          error_code: mapped.code,
+        });
+      }
+      return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.httpStatus as 400 | 404 | 409 | 500);
+    }
+  });
+
   app.openapi(createTransparencyCheckpointRoute, async (c) => {
     const raw = await c.req.json().catch(() => undefined);
     const parsed = CreateTransparencyCheckpointInputSchema.safeParse(raw);
@@ -848,7 +1155,17 @@ function mapTransparencyLogError(err: unknown) {
       case 'PUBLICATION_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
       case 'TRANSPARENCY_WINDOW_INVALID':
+      case 'GOSSIP_PEER_ANNOUNCEMENT_INVALID':
+      case 'GOSSIP_PEER_ANNOUNCEMENT_KEY_UNTRUSTED':
+      case 'GOSSIP_PEER_ANNOUNCEMENT_SIGNATURE_INVALID':
         return new ApiError(err.code, 400, err.message);
+      case 'GOSSIP_PEER_ANNOUNCEMENT_CONFLICT':
+      case 'GOSSIP_PEER_ANNOUNCEMENT_SEQUENCE_CONFLICT':
+        return new ApiError(err.code, 409, err.message);
+      case 'TRANSPARENCY_WITNESS_POLICY_INVALID':
+        return new ApiError(err.code, 400, err.message);
+      case 'TRANSPARENCY_WITNESS_POLICY_CONFLICT':
+        return new ApiError(err.code, 409, err.message);
       case 'TRANSPARENCY_WITNESS_INVALID_KEY':
       case 'TRANSPARENCY_WITNESS_CREATE_CONFLICT':
       case 'TRANSPARENCY_WITNESS_DUPLICATE_KEY':
