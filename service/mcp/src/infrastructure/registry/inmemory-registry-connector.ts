@@ -248,10 +248,6 @@ import { publicKeyNotFoundError } from './public-key-error-mapping.js';
 import { graphRootNotFoundError } from './graph-subgraph-error-mapping.js';
 import { artifactNotFoundError, resolveArtifactSha256 } from './artifact-retention.js';
 import {
-  agentActiveVersionNotFoundError,
-  skillActiveVersionNotFoundError,
-} from './version-error-mapping.js';
-import {
   artifactManifestNotFoundError,
   commitNotFoundError,
   gcJobNotFoundError,
@@ -263,6 +259,7 @@ import {
 import { temporalQuery } from './time-aware-reads.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
+import { RegistryServiceConnector } from './registry-service-connector.js';
 import type { RegistryReadGate } from './read-gate.js';
 import { artifactUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import type {
@@ -419,6 +416,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   // them (and drifting), this double runs the real service over its own
   // graph/CAS, which is exactly what production wiring uses.
   private readonly verifier: DefaultRegistryService;
+  private readonly gatedReads: RegistryServiceConnector;
   private readonly tuf: TufMetadataService;
   private readonly timeAware: TimeAwareRegistry;
 
@@ -430,6 +428,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     private readonly readGate: RegistryReadGate,
   ) {
     this.verifier = new DefaultRegistryService({ graph: deps.graph, cas: deps.cas });
+    this.gatedReads = new RegistryServiceConnector(this.verifier, readGate);
     this.timeAware = new DefaultTimeAwareRegistry({
       graph: deps.graph,
       cas: deps.cas,
@@ -1465,6 +1464,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   }
 
   async listAgents(input: RegistryListAgentsInput, _ctx: ExecutionContext): Promise<RegistryListAgentsOutput> {
+    if (this.readGate.enabled) return this.gatedReads.listAgents(input, _ctx);
     const allNodes = await this.deps.graph.listNodesByType('AGENT');
     const filtered = allNodes.filter((n) =>
       (!input.namespace_id || effectiveNamespaceId(n.properties) === input.namespace_id) &&
@@ -1580,16 +1580,11 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     input: RegistryGetActiveAgentVersionInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetActiveAgentVersionOutput> {
-    const got = await this.verifier.getActiveAgentVersion({ agent_key: input.agent_key });
-    if (!got) throw agentActiveVersionNotFoundError();
-    await this.readGate.assertPublicationReadable({
-      publication_urn: got.agent_version.urn,
-      properties: got.agent_version.properties,
-    });
-    return got;
+    return this.gatedReads.getActiveAgentVersion(input, _ctx);
   }
 
   async listSkills(input: RegistryListSkillsInput, _ctx: ExecutionContext): Promise<RegistryListSkillsOutput> {
+    if (this.readGate.enabled) return this.gatedReads.listSkills(input, _ctx);
     const allNodes = await this.deps.graph.listNodesByType('SKILL');
     const filtered = allNodes.filter((n) =>
       !input.namespace_id || effectiveNamespaceId(n.properties) === input.namespace_id,
@@ -1716,13 +1711,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     input: RegistryGetActiveSkillVersionInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetActiveSkillVersionOutput> {
-    const got = await this.verifier.getActiveSkillVersion({ skill_key: input.skill_key });
-    if (!got) throw skillActiveVersionNotFoundError();
-    await this.readGate.assertPublicationReadable({
-      publication_urn: got.skill_version.urn,
-      properties: got.skill_version.properties,
-    });
-    return got;
+    return this.gatedReads.getActiveSkillVersion(input, _ctx);
   }
 
   async getProvenance(
@@ -1839,7 +1828,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       return { sha256, size_bytes: 0, content: '', content_truncated: false, digest_verified: false };
     }
 
-    await this.readGate.assertArtifactReadable({ artifact_urn: artifactUrn(sha256) });
+    await this.readGate.assertArtifactReadable({ artifact_urn: artifactUrn(sha256), digest_verified: got.digest_verified });
 
     // Aggregate artifact-fetch signal (build plan 3.1). Best-effort.
     try {
@@ -1885,6 +1874,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   }
 
   async search(input: RegistrySearchInput, _ctx: ExecutionContext): Promise<RegistrySearchOutput> {
+    if (this.readGate.enabled) return this.gatedReads.search(input, _ctx);
     // The verifier is a real DefaultRegistryService over this connector's
     // graph/CAS, so search semantics (keyword/semantic modes, trust
     // ranking, match components) live in exactly one place.

@@ -154,6 +154,11 @@ async function seedRegistry(deps: AppDependencies): Promise<SeededRegistry> {
     predicate: 'sg:implementedBy',
     properties: {},
   });
+  const draft = skillVersionUrn('skill:gated-revoked', 2);
+  await graph.upsertNode({ urn: draft, entity_type: 'SKILL_VERSION', properties: { lifecycle_status: 'draft' } });
+  await graph.upsertEdge({
+    from_urn: draft, to_urn: artifactUrn(revokedArtifact.sha256), predicate: 'sg:implementedBy', properties: {},
+  });
 
   return {
     cleanArtifactSha: cleanArtifact.sha256,
@@ -202,9 +207,9 @@ async function callTool(
 }
 
 describe('MCP registry read gates', () => {
-  it('fails closed with ARTIFACT_DIGEST_MISMATCH in enforce mode', async () => {
+  it.each(['warn', 'enforce'])('denies bytes with an invalid digest in %s mode', async (mode) => {
     const { baseUrl, token, seeded, tmp } = await buildGatedApp({
-      REGISTRY_ARTIFACT_INTEGRITY_MODE: 'enforce',
+      REGISTRY_ARTIFACT_INTEGRITY_MODE: mode,
     });
     try {
       const clean = await callTool(baseUrl, token, 'registry.get_artifact', {

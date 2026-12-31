@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
+import { skillVersionUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 
 const tempDirs: string[] = [];
 
@@ -79,6 +80,41 @@ function expectedContentDigest(sha256: string) {
 }
 
 describe('artifact byte endpoint', () => {
+  it('requires a live publication even for conditional reads of bytes shared with a draft', async () => {
+    const { app, token } = await buildTestApp();
+    const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+    const content = '# shared implementation';
+    const digest = await publishSkillWithArtifact(app, token, { skillKey: 'skill:first', artifactContent: content });
+    const draft = await app.request('/v1/skills/skill:second/drafts', {
+      method: 'POST', headers,
+      body: JSON.stringify({ author: 'pablo', artifact: { content, original_path: 'second.md' } }),
+    });
+    expect(draft.status).toBe(200);
+    const url = `/v1/artifacts/${digest}`;
+    expect((await app.request(url)).status).toBe(200);
+    const transition = (key: string, action: string) => app.request(`/v1/skills/skill:${key}/versions/1/${action}`, {
+      method: 'POST', headers, body: JSON.stringify({ author: 'pablo' }),
+    });
+    expect((await transition('first', 'revoke')).status).toBe(200);
+    expect((await app.request(url, { headers: { 'if-none-match': '*' } })).status).toBe(404);
+    expect((await app.request(url, { method: 'HEAD' })).status).toBe(404);
+    expect((await transition('second', 'publish')).status).toBe(200);
+    expect((await app.request(url)).status).toBe(200);
+  });
+
+  it('honors legacy revocation markers on otherwise published implementations', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const skillKey = 'skill:legacy';
+    const sha = await publishSkillWithArtifact(app, token, { skillKey, artifactContent: '# legacy' });
+    const node = await deps.graph.getNode(skillVersionUrn(skillKey, 1));
+    if (!node) throw new Error('Missing published skill.');
+    await deps.graph.upsertNode({ ...node, properties: { ...node.properties, lifecycle_state: 'revoked' } });
+    expect(await deps.registryCore.getActiveSkillVersion({ skill_key: skillKey })).toBeNull();
+    const url = `/v1/artifacts/${sha}`;
+    expect((await app.request(url)).status).toBe(404);
+    expect((await app.request(url, { headers: { 'if-none-match': '*' } })).status).toBe(404);
+  });
+
   it('serves content-addressed bytes with digest headers', async () => {
     const { app, token } = await buildTestApp();
     const content = '# Artifact endpoint demo\n';
@@ -95,7 +131,7 @@ describe('artifact byte endpoint', () => {
     expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
     expect(response.headers.get('x-artifact-digest-verified')).toBe('true');
     expect(response.headers.get('etag')).toBe(`"sha256:${sha256}"`);
-    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(response.headers.get('cache-control')).toBe('private, no-cache, must-revalidate');
     await expect(response.text()).resolves.toBe(content);
   });
 
@@ -112,7 +148,7 @@ describe('artifact byte endpoint', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
     expect(response.headers.get('etag')).toBe(`"sha256:${sha256}"`);
-    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(response.headers.get('cache-control')).toBe('private, no-cache, must-revalidate');
     expect(response.headers.get('content-length')).toBe(String(Buffer.byteLength(content, 'utf8')));
     await expect(response.text()).resolves.toBe('');
   });
@@ -133,7 +169,7 @@ describe('artifact byte endpoint', () => {
       });
       expect(response.status).toBe(304);
       expect(response.headers.get('etag')).toBe(etag);
-      expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(response.headers.get('cache-control')).toBe('private, no-cache, must-revalidate');
       expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
       expect(response.headers.get('x-artifact-digest-verified')).toBe('true');
       expect(response.headers.get('content-type')).toBeNull();

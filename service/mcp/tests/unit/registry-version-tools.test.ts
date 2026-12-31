@@ -571,6 +571,11 @@ describe('InMemoryRegistryConnector version reads', () => {
       properties: {},
     });
 
+    expect((await connector.listAgents({}, ctx)).agents).toEqual([]);
+    const matches = await connector.search({ query: 'demo', type: 'all', mode: 'keyword', sort: 'trust' }, ctx);
+    expect(matches.agents).toEqual([]);
+    expect(matches.skills.map((match) => match.skill_urn)).toEqual([skill]);
+
     const listed = await connector.listSkillVersions({ skill_key: SKILL_KEY }, ctx);
     expect(listed.versions.map((version) => version.skill_version.urn)).toEqual([SKILL_V2]);
     await expect(connector.listAgentVersions({ agent_key: AGENT_KEY }, ctx)).resolves.toEqual({

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import { artifactUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import type { AppEnv } from '../server.js';
 
@@ -63,19 +64,21 @@ export function registerArtifactRoutes(
       return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid artifact digest.' } }, 400);
     }
 
+    const linked = await deps.registry.getArtifactReferences({ artifact_urn: artifactUrn(sha256) });
+    const publications = linked?.references.filter((reference) => reference.implementation) ?? [];
+    if (publications.length && !publications.some((reference) => reference.eligible)) {
+      return c.json({ error: { code: 'ARTIFACT_NOT_FOUND', message: 'Artifact not found.' } }, 404);
+    }
     const artifact = await loadVerifiedArtifact(c, deps, sha256);
     if (!('bytes' in artifact)) {
       return artifact.response;
     }
 
-    // Content-addressed bytes are immutable: advertise a strong validator and
-    // immutable caching. Conditional 304 is evaluated only AFTER digest
-    // verification, so a corrupt object can never be reported as unchanged.
     const etag = artifactEtag(sha256);
     c.header('content-digest', contentDigestHeader(sha256));
     c.header('x-artifact-digest-verified', 'true');
     c.header('etag', etag);
-    c.header('cache-control', IMMUTABLE_CACHE_CONTROL);
+    c.header('cache-control', publications.length ? 'private, no-cache, must-revalidate' : IMMUTABLE_CACHE_CONTROL);
     if (ifNoneMatchMatches(c.req.header('if-none-match'), etag)) {
       return c.body(null, 304);
     }
