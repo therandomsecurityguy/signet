@@ -1430,7 +1430,8 @@ export type OntologyPackageDetails = {
     | 'signet-owl-profile-v5'
     | 'signet-owl-profile-v6'
     | 'signet-owl-profile-v7'
-    | 'signet-owl-profile-v8';
+    | 'signet-owl-profile-v8'
+    | 'signet-owl-profile-v9';
   normalized_axiom_counts: {
     concepts: number;
     subclass_relationships: number;
@@ -1459,7 +1460,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v5'
   | 'signet-owl-profile-v6'
   | 'signet-owl-profile-v7'
-  | 'signet-owl-profile-v8';
+  | 'signet-owl-profile-v8'
+  | 'signet-owl-profile-v9';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
@@ -1543,6 +1545,8 @@ export type OntologyDriftPropertyDefinition = {
     | 'reflexive'
     | 'irreflexive'
   >;
+  disjoint_properties?: string[];
+  property_chains?: string[][];
   domain: string[];
   range: string[];
 };

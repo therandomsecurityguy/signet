@@ -72,6 +72,8 @@ export const OntologyDriftPropertyDefinitionSchema = z.object({
   equivalent_properties: z.array(z.string()).optional(),
   inverse_of: z.string().optional(),
   characteristics: z.array(OntologyDriftPropertyCharacteristicSchema).optional(),
+  disjoint_properties: z.array(z.string()).optional(),
+  property_chains: z.array(z.array(z.string())).optional(),
   domain: z.array(z.string()),
   range: z.array(z.string()),
 });

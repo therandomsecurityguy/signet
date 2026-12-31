@@ -280,6 +280,28 @@ ex:q a owl:ObjectProperty .
   assert.equal(profileV8.value.reasoning_profile, 'signet-owl-profile-v8');
   assert.equal(profileV8.value.normalized_axiom_counts.properties, 2);
   assert.match(profileV8.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV9Version = `pack-ontology-${suffix}-owl-v9/v1`;
+  await service.createOntologyPackage({
+    ontology_version: profileV9Version,
+    author,
+    description: 'Governance backend pack profile v9 property disjointness/chain ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v9',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix ex: <urn:example:pack-v9:> .
+ex:ontology a owl:Ontology .
+ex:a a owl:Class .
+ex:p a owl:ObjectProperty ; owl:propertyDisjointWith ex:q .
+ex:q a owl:ObjectProperty .
+ex:g a owl:ObjectProperty ; owl:propertyChainAxiom ( ex:p ex:p ) .
+`,
+  });
+  const profileV9 = await service.getOntologyPackage({ ontology_version: profileV9Version });
+  assert.ok(profileV9);
+  assert.equal(profileV9.reasoning_profile, 'signet-owl-profile-v9');
+  assert.equal(profileV9.normalized_axiom_counts.properties, 3);
+  assert.match(profileV9.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -606,6 +628,19 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV8.canonical_rdf_sha256,
       profileV8.value.canonical_rdf_sha256,
+    );
+    const persistedProfileV9 = await reopened.getOntologyPackage({
+      ontology_version: profileV9Version,
+    });
+    assert.ok(persistedProfileV9);
+    assert.equal(persistedProfileV9.reasoning_profile, 'signet-owl-profile-v9');
+    assert.deepEqual(
+      persistedProfileV9.normalized_axiom_counts,
+      profileV9.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV9.canonical_rdf_sha256,
+      profileV9.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

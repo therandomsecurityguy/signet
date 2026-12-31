@@ -14,7 +14,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v5'
   | 'signet-owl-profile-v6'
   | 'signet-owl-profile-v7'
-  | 'signet-owl-profile-v8';
+  | 'signet-owl-profile-v8'
+  | 'signet-owl-profile-v9';
 
 export const ONTOLOGY_REASONING_PROFILES: readonly OntologyReasoningProfile[] = [
   'signet-owl-profile-v1',
@@ -25,6 +26,7 @@ export const ONTOLOGY_REASONING_PROFILES: readonly OntologyReasoningProfile[] = 
   'signet-owl-profile-v6',
   'signet-owl-profile-v7',
   'signet-owl-profile-v8',
+  'signet-owl-profile-v9',
 ];
 
 const PROFILE_RANK = new Map<OntologyReasoningProfile, number>([
@@ -36,6 +38,7 @@ const PROFILE_RANK = new Map<OntologyReasoningProfile, number>([
   ['signet-owl-profile-v6', 6],
   ['signet-owl-profile-v7', 7],
   ['signet-owl-profile-v8', 8],
+  ['signet-owl-profile-v9', 9],
 ]);
 
 export function ontologyProfileRank(profile: OntologyReasoningProfile): number {
@@ -97,4 +100,16 @@ export function ontologyProfileSupportsInverseOf(
   profile: OntologyReasoningProfile,
 ): boolean {
   return ontologyProfileRank(profile) >= 8;
+}
+
+export function ontologyProfileSupportsPropertyDisjointWith(
+  profile: OntologyReasoningProfile,
+): boolean {
+  return ontologyProfileRank(profile) >= 9;
+}
+
+export function ontologyProfileSupportsPropertyChains(
+  profile: OntologyReasoningProfile,
+): boolean {
+  return ontologyProfileRank(profile) >= 9;
 }

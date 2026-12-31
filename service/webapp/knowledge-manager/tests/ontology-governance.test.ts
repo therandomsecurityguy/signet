@@ -164,6 +164,8 @@ const driftFixture: OntologyDriftReport = {
           equivalent_properties: ['<i>equiv</i>'],
           inverse_of: '<em>inv</em>',
           characteristics: ['functional'],
+          disjoint_properties: ['<strong>disjoint</strong>'],
+          property_chains: [['<span>chain</span>', 'q']],
           domain: ['<u>domain</u>'],
           range: ['<s>range</s>'],
         },
@@ -640,6 +642,10 @@ describe('GET /ontology-governance', () => {
     expect(html).not.toContain('<em>inv</em>');
     expect(html).toContain('&quot;characteristics&quot;:[&quot;functional&quot;]');
     expect(html).toContain('&lt;em&gt;inv&lt;/em&gt;');
+    expect(html).not.toContain('<strong>disjoint</strong>');
+    expect(html).not.toContain('<span>chain</span>');
+    expect(html).toContain('&lt;strong&gt;disjoint&lt;/strong&gt;');
+    expect(html).toContain('&lt;span&gt;chain&lt;/span&gt;');
     expect(html.indexOf('alpha') < html.indexOf('zeta')).toBe(true);
     expect(html).toContain('value="skill-area/v1"');
     expect(html).toContain('value="skill-area/v2"');

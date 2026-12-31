@@ -10536,7 +10536,8 @@
                               "signet-owl-profile-v5",
                               "signet-owl-profile-v6",
                               "signet-owl-profile-v7",
-                              "signet-owl-profile-v8"
+                              "signet-owl-profile-v8",
+                              "signet-owl-profile-v9"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10709,7 +10710,8 @@
                       "signet-owl-profile-v5",
                       "signet-owl-profile-v6",
                       "signet-owl-profile-v7",
-                      "signet-owl-profile-v8"
+                      "signet-owl-profile-v8",
+                      "signet-owl-profile-v9"
                     ]
                   },
                   "description": {
@@ -10779,7 +10781,8 @@
                             "signet-owl-profile-v5",
                             "signet-owl-profile-v6",
                             "signet-owl-profile-v7",
-                            "signet-owl-profile-v8"
+                            "signet-owl-profile-v8",
+                            "signet-owl-profile-v9"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10927,7 +10930,8 @@
                             "signet-owl-profile-v5",
                             "signet-owl-profile-v6",
                             "signet-owl-profile-v7",
-                            "signet-owl-profile-v8"
+                            "signet-owl-profile-v8",
+                            "signet-owl-profile-v9"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11208,7 +11212,8 @@
                         "signet-owl-profile-v5",
                         "signet-owl-profile-v6",
                         "signet-owl-profile-v7",
-                        "signet-owl-profile-v8"
+                        "signet-owl-profile-v8",
+                        "signet-owl-profile-v9"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -14049,6 +14054,21 @@
                                   ]
                                 }
                               },
+                              "disjoint_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "property_chains": {
+                                "type": "array",
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
                               "domain": {
                                 "type": "array",
                                 "items": {
@@ -14111,6 +14131,21 @@
                                     "reflexive",
                                     "irreflexive"
                                   ]
+                                }
+                              },
+                              "disjoint_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "property_chains": {
+                                "type": "array",
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
                                 }
                               },
                               "domain": {
@@ -14183,6 +14218,21 @@
                                       ]
                                     }
                                   },
+                                  "disjoint_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "property_chains": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
                                   "domain": {
                                     "type": "array",
                                     "items": {
@@ -14242,6 +14292,21 @@
                                         "reflexive",
                                         "irreflexive"
                                       ]
+                                    }
+                                  },
+                                  "disjoint_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "property_chains": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
                                     }
                                   },
                                   "domain": {
@@ -60796,6 +60861,21 @@
                                             ]
                                           }
                                         },
+                                        "disjoint_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "property_chains": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
                                         "domain": {
                                           "type": "array",
                                           "items": {
@@ -60858,6 +60938,21 @@
                                               "reflexive",
                                               "irreflexive"
                                             ]
+                                          }
+                                        },
+                                        "disjoint_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "property_chains": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
                                           }
                                         },
                                         "domain": {
@@ -60930,6 +61025,21 @@
                                                 ]
                                               }
                                             },
+                                            "disjoint_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "property_chains": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -60989,6 +61099,21 @@
                                                   "reflexive",
                                                   "irreflexive"
                                                 ]
+                                              }
+                                            },
+                                            "disjoint_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "property_chains": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
                                               }
                                             },
                                             "domain": {
@@ -62813,6 +62938,21 @@
                                             ]
                                           }
                                         },
+                                        "disjoint_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "property_chains": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
                                         "domain": {
                                           "type": "array",
                                           "items": {
@@ -62875,6 +63015,21 @@
                                               "reflexive",
                                               "irreflexive"
                                             ]
+                                          }
+                                        },
+                                        "disjoint_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "property_chains": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
                                           }
                                         },
                                         "domain": {
@@ -62947,6 +63102,21 @@
                                                 ]
                                               }
                                             },
+                                            "disjoint_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "property_chains": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -63006,6 +63176,21 @@
                                                   "reflexive",
                                                   "irreflexive"
                                                 ]
+                                              }
+                                            },
+                                            "disjoint_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "property_chains": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
                                               }
                                             },
                                             "domain": {

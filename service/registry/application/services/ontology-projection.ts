@@ -82,6 +82,33 @@ function listIriForJoined(joined: string): string {
   return `urn:sg:rdf-list:${digest}`;
 }
 
+function pushIriListTriples(memberIris: readonly string[], triples: RdfTriple[]): string {
+  const suffixIris: string[] = new Array(memberIris.length);
+  let suffixJoined = '';
+  for (let index = memberIris.length - 1; index >= 0; index -= 1) {
+    suffixJoined =
+      suffixJoined === '' ? memberIris[index]! : `${memberIris[index]!}\n${suffixJoined}`;
+    suffixIris[index] = listIriForJoined(suffixJoined);
+  }
+  for (let index = 0; index < memberIris.length; index += 1) {
+    const headIri = suffixIris[index]!;
+    triples.push({
+      subject: headIri,
+      predicate: RDF_FIRST,
+      object: { kind: 'iri', value: memberIris[index]! },
+    });
+    triples.push({
+      subject: headIri,
+      predicate: RDF_REST,
+      object: {
+        kind: 'iri',
+        value: index + 1 < memberIris.length ? suffixIris[index + 1]! : RDF_NIL,
+      },
+    });
+  }
+  return suffixIris[0]!;
+}
+
 function pushExpressionTriples(
   expression: OntologyClassExpression,
   triples: RdfTriple[],
@@ -273,6 +300,30 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
         predicate: `${OWL_NS}inverseOf`,
         object: { kind: 'iri', value: ontologyPropertyIri(property.inverse_of) },
       });
+    }
+    for (const disjoint of [...(property.disjoint_properties ?? [])].sort()) {
+      if (property.id <= disjoint) {
+        triples.push({
+          subject: iri,
+          predicate: `${OWL_NS}propertyDisjointWith`,
+          object: { kind: 'iri', value: ontologyPropertyIri(disjoint) },
+        });
+      }
+    }
+    const canonicalGroupMember = [property.id, ...(property.equivalent_properties ?? [])].every(
+      (member) => property.id <= member,
+    );
+    if (canonicalGroupMember) {
+      for (const chain of property.property_chains ?? []) {
+        if (chain.length === 0) continue;
+        const memberIris = chain.map((member) => ontologyPropertyIri(member));
+        const headIri = pushIriListTriples(memberIris, triples);
+        triples.push({
+          subject: iri,
+          predicate: `${OWL_NS}propertyChainAxiom`,
+          object: { kind: 'iri', value: headIri },
+        });
+      }
     }
     for (const target of property.domain) {
       triples.push({

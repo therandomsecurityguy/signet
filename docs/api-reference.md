@@ -936,11 +936,11 @@ Ontology packages come in two authoring formats:
 - **Legacy JSON documents** (omit `ontology_format`): `{ kind:
   "registry_shape" | "skill_area", concepts: [{ id, label?, parents? }],
   disjoint: [[a, b]] }` — the kind lives inside the document. Profiles
-  v2–v8 legacy documents may set `reasoning_profile` with
+  v2–v9 legacy documents may set `reasoning_profile` with
   `equivalences: [{ class_id, expression }]` and
   `subclass_expressions: [{ class_id, expression }]`; v3+ add
   `imports: [{ ontology_version, sha256 }]`; v4+ add
-  `properties: [{ id, label?, super_properties?, equivalent_properties?, inverse_of?, characteristics?, domain?, range? }]`
+  `properties: [{ id, label?, super_properties?, equivalent_properties?, inverse_of?, characteristics?, disjoint_properties?, property_chains?, domain?, range? }]`
   and restriction expressions
   `{ type: "restriction", property, quantifier: "some" | "all", target }`;
   v5 adds concept `aliases: string[]`; v6 adds property
@@ -950,7 +950,8 @@ Ontology packages come in two authoring formats:
   `{ type: "restriction", property, quantifier, operand: expression }`;
   v8 adds property `inverse_of: string` and `characteristics: string[]`
   (`functional`, `inverse_functional`, `transitive`, `symmetric`,
-  `asymmetric`, `reflexive`, `irreflexive`).
+  `asymmetric`, `reflexive`, `irreflexive`); v9 adds property
+  `disjoint_properties: string[]` and `property_chains: string[][]`.
 - **Authored OWL Turtle** (`ontology_format: "owl-turtle"`, `ontology` is
   a Turtle string, `ontology_kind` required, optional `reasoning_profile`):
   - `signet-owl-profile-v1` is the default and historical subset —
@@ -1017,13 +1018,20 @@ Ontology packages come in two authoring formats:
     domain/range constraints, and empty/inconsistent role detection
     (`OWL_PROPERTY_INVERSE_CONFLICT` for conflicting inverses; bounded
     consequences are detailed in `docs/owl-profiles.md`).
+  - `signet-owl-profile-v9` adds bounded property disjointness and chains:
+    `owl:propertyDisjointWith` (symmetric/equivalence/inverse/asymmetric role
+    disjointness with empty-role and subrole consequences) and
+    `owl:propertyChainAxiom` RDF lists (length 1–8, max 256 chain axioms;
+    length-1 subproperty edges, length 2–8 bounded existential chain
+    propagation including inverse mirrors; caps of 4096 derived facts and
+    50,000 disjoint pairs; `OWL_PROPERTY_CHAIN_INVALID` for malformed chains).
   All profiles refuse everything outside their subset (`docs/owl-profiles.md`
   refusal matrix); imports may only target packages whose profile rank is ≤
   the root (`ONTOLOGY_IMPORT_PROFILE_MISMATCH` otherwise). Registration fails
   closed with `ONTOLOGY_PACKAGE_INVALID` when any declared class is
   unsatisfiable under the bounded normalized closure (or merged imported
-  semantics). Property disjoint/chain/key axioms, datatype properties/datatype
-  ranges, cardinalities/hasValue/hasSelf, `owl:oneOf`/`owl:disjointUnionOf`,
+  semantics). Property key axioms, datatype properties/datatype ranges,
+  cardinalities/hasValue/hasSelf, `owl:oneOf`/`owl:disjointUnionOf`,
   individuals, SKOS terms outside the bounded mapping, nested expressions
   beyond v7 bounds, incomplete role interactions outside the v8 bounded rules,
   and network imports remain refused with stable codes.
@@ -1038,21 +1046,23 @@ Details include `ontology_format`, `reasoning_profile`,
 `version@sha256:<hex>` refs for v3+; empty for v1/v2),
 `canonical_rdf_sha256` (RDFC-1.0 digest over the format-independent semantic
 projection — equivalent JSON and OWL documents and profiles for the same
-semantics digest identically; v2–v8 expressions/lists use deterministic
+semantics digest identically; v2–v9 expressions/lists use deterministic
 `urn:sg:class-expression:`/`urn:sg:rdf-list:` skolem IRIs, v4+ properties
 use `urn:sg:property-definition:` IRIs, v5 aliases project as `skos:altLabel`,
 v6 equivalent properties as `owl:equivalentProperty`, v7 nested
-expressions project recursively, and v8 projects characteristic classes and
-`owl:inverseOf` pairs) and `canonical_rdf_artifact_urn`
-(fetch via `GET /v1/artifacts/{sha256}`). Profile v2–v8 validation-report
+expressions project recursively, v8 projects characteristic classes and
+`owl:inverseOf` pairs, and v9 projects `owl:propertyDisjointWith` pairs and
+`owl:propertyChainAxiom` RDF lists) and `canonical_rdf_artifact_urn`
+(fetch via `GET /v1/artifacts/{sha256}`). Profile v2–v9 validation-report
 ontology layers add `ontology_reasoning_profile`,
 `ontology_normalized_axiom_counts`, and `ontology_normalized_model_sha256`.
-Profile v2–v8 drift comparisons add `reasoning_profile_changed`, optional
+Profile v2–v9 drift comparisons add `reasoning_profile_changed`, optional
 `added_equivalences`/`removed_equivalences`/
 `added_subclass_expressions`/`removed_subclass_expressions`, v5+
 `alias_changes`, and v4+ `added_properties`/`removed_properties`/
 `changed_properties` (including equivalent property lists and v8
-`inverse_of`/`characteristics` fields) change categories/counts; nested v7
+`inverse_of`/`characteristics`/`disjoint_properties`/`property_chains`
+fields) change categories/counts; nested v7
 expressions in drift responses are recursive; legacy v1 drift responses keep their exact historical shape. Full profile semantics, limits,
 refusal codes, and writer/promotion behavior are documented in
 `docs/owl-profiles.md`.

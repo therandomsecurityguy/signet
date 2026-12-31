@@ -165,6 +165,22 @@ export function serializeOwlOntologyTurtle(
       if (property.inverse_of && property.id < property.inverse_of) {
         statements.push(`    owl:inverseOf <${propertyIriFor(property.inverse_of)}>`);
       }
+      for (const disjoint of [...(property.disjoint_properties ?? [])].sort()) {
+        if (property.id <= disjoint) {
+          statements.push(`    owl:propertyDisjointWith <${propertyIriFor(disjoint)}>`);
+        }
+      }
+      const canonicalGroupMember = [property.id, ...(property.equivalent_properties ?? [])].every(
+        (member) => property.id <= member,
+      );
+      if (canonicalGroupMember) {
+        for (const chain of property.property_chains ?? []) {
+          if (chain.length === 0) continue;
+          statements.push(
+            `    owl:propertyChainAxiom ( ${chain.map((member) => `<${propertyIriFor(member)}>`).join(' ')} )`,
+          );
+        }
+      }
       for (const characteristic of property.characteristics ?? []) {
         const characteristicClass = PROPERTY_CHARACTERISTIC_CLASSES[characteristic];
         if (characteristicClass) statements.push(`    a ${characteristicClass}`);
