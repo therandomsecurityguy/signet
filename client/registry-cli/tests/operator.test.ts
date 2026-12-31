@@ -319,12 +319,12 @@ describe('registry operator parsing and planning', () => {
           ontology_path: 'ontologies/skill-area-v4.ttl',
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
-          reasoning_profile: 'signet-owl-profile-v7',
+          reasoning_profile: 'signet-owl-profile-v8',
         }),
         '/repo/pack',
       ),
     ).toMatchObject({
-      reasoning_profile: 'signet-owl-profile-v7',
+      reasoning_profile: 'signet-owl-profile-v8',
       ontology_format: 'owl-turtle',
       ontology_kind: 'skill_area',
     });

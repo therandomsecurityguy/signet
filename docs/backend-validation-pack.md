@@ -90,10 +90,11 @@ The governance scenario covers:
    a `signet-owl-profile-v4` package exercising object-property axioms and a
    simple `someValuesFrom` restriction, `signet-owl-profile-v5` SKOS package
    with aliases/hierarchy, `signet-owl-profile-v6` package importing v4/v5
-   packages by IRI with `equivalentProperty`, and `signet-owl-profile-v7`
-   nested-expression package (exposed profiles/counts/imports and canonical
-   digests, re-read after reopen), and fail-closed rejection of an
-   unsatisfiable profile v2 ontology
+   packages by IRI with `equivalentProperty`, `signet-owl-profile-v7`
+   nested-expression package, and `signet-owl-profile-v8`
+   property-characteristics/`owl:inverseOf` package (exposed
+   profiles/counts/imports and canonical digests, re-read after reopen), and
+   fail-closed rejection of an unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates
 4. skill draft creation with capability claims and bound governance metadata,

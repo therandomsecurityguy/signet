@@ -102,11 +102,23 @@ export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExp
     ]),
   );
 
+export const OntologyPropertyCharacteristicSchema = z.enum([
+  'functional',
+  'inverse_functional',
+  'transitive',
+  'symmetric',
+  'asymmetric',
+  'reflexive',
+  'irreflexive',
+]);
+
 export const OntologyDriftPropertyDefinitionSchema = z.object({
   id: z.string(),
   label: z.string().nullable(),
   super_properties: z.array(z.string()),
   equivalent_properties: z.array(z.string()).optional(),
+  inverse_of: z.string().optional(),
+  characteristics: z.array(OntologyPropertyCharacteristicSchema).optional(),
   domain: z.array(z.string()),
   range: z.array(z.string()),
 });

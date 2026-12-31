@@ -10535,7 +10535,8 @@
                               "signet-owl-profile-v4",
                               "signet-owl-profile-v5",
                               "signet-owl-profile-v6",
-                              "signet-owl-profile-v7"
+                              "signet-owl-profile-v7",
+                              "signet-owl-profile-v8"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10707,7 +10708,8 @@
                       "signet-owl-profile-v4",
                       "signet-owl-profile-v5",
                       "signet-owl-profile-v6",
-                      "signet-owl-profile-v7"
+                      "signet-owl-profile-v7",
+                      "signet-owl-profile-v8"
                     ]
                   },
                   "description": {
@@ -10776,7 +10778,8 @@
                             "signet-owl-profile-v4",
                             "signet-owl-profile-v5",
                             "signet-owl-profile-v6",
-                            "signet-owl-profile-v7"
+                            "signet-owl-profile-v7",
+                            "signet-owl-profile-v8"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10923,7 +10926,8 @@
                             "signet-owl-profile-v4",
                             "signet-owl-profile-v5",
                             "signet-owl-profile-v6",
-                            "signet-owl-profile-v7"
+                            "signet-owl-profile-v7",
+                            "signet-owl-profile-v8"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11203,7 +11207,8 @@
                         "signet-owl-profile-v4",
                         "signet-owl-profile-v5",
                         "signet-owl-profile-v6",
-                        "signet-owl-profile-v7"
+                        "signet-owl-profile-v7",
+                        "signet-owl-profile-v8"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -14026,6 +14031,24 @@
                                   "type": "string"
                                 }
                               },
+                              "inverse_of": {
+                                "type": "string"
+                              },
+                              "characteristics": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "functional",
+                                    "inverse_functional",
+                                    "transitive",
+                                    "symmetric",
+                                    "asymmetric",
+                                    "reflexive",
+                                    "irreflexive"
+                                  ]
+                                }
+                              },
                               "domain": {
                                 "type": "array",
                                 "items": {
@@ -14070,6 +14093,24 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string"
+                                }
+                              },
+                              "inverse_of": {
+                                "type": "string"
+                              },
+                              "characteristics": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "functional",
+                                    "inverse_functional",
+                                    "transitive",
+                                    "symmetric",
+                                    "asymmetric",
+                                    "reflexive",
+                                    "irreflexive"
+                                  ]
                                 }
                               },
                               "domain": {
@@ -14124,6 +14165,24 @@
                                       "type": "string"
                                     }
                                   },
+                                  "inverse_of": {
+                                    "type": "string"
+                                  },
+                                  "characteristics": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "functional",
+                                        "inverse_functional",
+                                        "transitive",
+                                        "symmetric",
+                                        "asymmetric",
+                                        "reflexive",
+                                        "irreflexive"
+                                      ]
+                                    }
+                                  },
                                   "domain": {
                                     "type": "array",
                                     "items": {
@@ -14165,6 +14224,24 @@
                                     "type": "array",
                                     "items": {
                                       "type": "string"
+                                    }
+                                  },
+                                  "inverse_of": {
+                                    "type": "string"
+                                  },
+                                  "characteristics": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "functional",
+                                        "inverse_functional",
+                                        "transitive",
+                                        "symmetric",
+                                        "asymmetric",
+                                        "reflexive",
+                                        "irreflexive"
+                                      ]
                                     }
                                   },
                                   "domain": {
@@ -60701,6 +60778,24 @@
                                             "type": "string"
                                           }
                                         },
+                                        "inverse_of": {
+                                          "type": "string"
+                                        },
+                                        "characteristics": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "functional",
+                                              "inverse_functional",
+                                              "transitive",
+                                              "symmetric",
+                                              "asymmetric",
+                                              "reflexive",
+                                              "irreflexive"
+                                            ]
+                                          }
+                                        },
                                         "domain": {
                                           "type": "array",
                                           "items": {
@@ -60745,6 +60840,24 @@
                                           "type": "array",
                                           "items": {
                                             "type": "string"
+                                          }
+                                        },
+                                        "inverse_of": {
+                                          "type": "string"
+                                        },
+                                        "characteristics": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "functional",
+                                              "inverse_functional",
+                                              "transitive",
+                                              "symmetric",
+                                              "asymmetric",
+                                              "reflexive",
+                                              "irreflexive"
+                                            ]
                                           }
                                         },
                                         "domain": {
@@ -60799,6 +60912,24 @@
                                                 "type": "string"
                                               }
                                             },
+                                            "inverse_of": {
+                                              "type": "string"
+                                            },
+                                            "characteristics": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "functional",
+                                                  "inverse_functional",
+                                                  "transitive",
+                                                  "symmetric",
+                                                  "asymmetric",
+                                                  "reflexive",
+                                                  "irreflexive"
+                                                ]
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -60840,6 +60971,24 @@
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
+                                              }
+                                            },
+                                            "inverse_of": {
+                                              "type": "string"
+                                            },
+                                            "characteristics": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "functional",
+                                                  "inverse_functional",
+                                                  "transitive",
+                                                  "symmetric",
+                                                  "asymmetric",
+                                                  "reflexive",
+                                                  "irreflexive"
+                                                ]
                                               }
                                             },
                                             "domain": {
@@ -62646,6 +62795,24 @@
                                             "type": "string"
                                           }
                                         },
+                                        "inverse_of": {
+                                          "type": "string"
+                                        },
+                                        "characteristics": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "functional",
+                                              "inverse_functional",
+                                              "transitive",
+                                              "symmetric",
+                                              "asymmetric",
+                                              "reflexive",
+                                              "irreflexive"
+                                            ]
+                                          }
+                                        },
                                         "domain": {
                                           "type": "array",
                                           "items": {
@@ -62690,6 +62857,24 @@
                                           "type": "array",
                                           "items": {
                                             "type": "string"
+                                          }
+                                        },
+                                        "inverse_of": {
+                                          "type": "string"
+                                        },
+                                        "characteristics": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "functional",
+                                              "inverse_functional",
+                                              "transitive",
+                                              "symmetric",
+                                              "asymmetric",
+                                              "reflexive",
+                                              "irreflexive"
+                                            ]
                                           }
                                         },
                                         "domain": {
@@ -62744,6 +62929,24 @@
                                                 "type": "string"
                                               }
                                             },
+                                            "inverse_of": {
+                                              "type": "string"
+                                            },
+                                            "characteristics": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "functional",
+                                                  "inverse_functional",
+                                                  "transitive",
+                                                  "symmetric",
+                                                  "asymmetric",
+                                                  "reflexive",
+                                                  "irreflexive"
+                                                ]
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -62785,6 +62988,24 @@
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
+                                              }
+                                            },
+                                            "inverse_of": {
+                                              "type": "string"
+                                            },
+                                            "characteristics": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "functional",
+                                                  "inverse_functional",
+                                                  "transitive",
+                                                  "symmetric",
+                                                  "asymmetric",
+                                                  "reflexive",
+                                                  "irreflexive"
+                                                ]
                                               }
                                             },
                                             "domain": {

@@ -259,6 +259,27 @@ ex:d a owl:Class ; rdfs:subClassOf [ owl:complementOf [ owl:unionOf ( ex:b ex:c 
   assert.equal(profileV7.value.normalized_axiom_counts.concepts, 4);
   assert.equal(profileV7.value.normalized_axiom_counts.subclass_expressions, 1);
   assert.match(profileV7.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV8Version = `pack-ontology-${suffix}-owl-v8/v1`;
+  const profileV8 = await service.createOntologyPackage({
+    ontology_version: profileV8Version,
+    author,
+    description: 'Governance backend pack profile v8 property characteristics ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v8',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v8:> .
+ex:ontology a owl:Ontology .
+ex:a a owl:Class . ex:b a owl:Class .
+ex:p a owl:ObjectProperty, owl:FunctionalProperty, owl:TransitiveProperty ;
+  rdfs:domain ex:a ; rdfs:range ex:b ; owl:inverseOf ex:q .
+ex:q a owl:ObjectProperty .
+`,
+  });
+  assert.equal(profileV8.value.reasoning_profile, 'signet-owl-profile-v8');
+  assert.equal(profileV8.value.normalized_axiom_counts.properties, 2);
+  assert.match(profileV8.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -572,6 +593,19 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV7.canonical_rdf_sha256,
       profileV7.value.canonical_rdf_sha256,
+    );
+    const persistedProfileV8 = await reopened.getOntologyPackage({
+      ontology_version: profileV8Version,
+    });
+    assert.ok(persistedProfileV8);
+    assert.equal(persistedProfileV8.reasoning_profile, 'signet-owl-profile-v8');
+    assert.deepEqual(
+      persistedProfileV8.normalized_axiom_counts,
+      profileV8.value.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV8.canonical_rdf_sha256,
+      profileV8.value.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

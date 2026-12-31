@@ -30,18 +30,22 @@ import { canonicalJsonString } from './canonical-json.js';
 import { formatOntologyImportRef } from './ontology-imports.js';
 import {
   ontologyProfileSupportsEquivalentProperty,
+  ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsPropertyCharacteristics,
   ontologyProfileSupportsSkosMapping,
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
-import type {
-  OntologyClassExpression,
-  OntologyConcept,
-  OntologyDocument,
-  OntologyEquivalence,
-  OntologyPropertyDefinition,
-  OntologySubclassExpression,
+import {
+  ONTOLOGY_PROPERTY_CHARACTERISTICS,
+  type OntologyClassExpression,
+  type OntologyConcept,
+  type OntologyDocument,
+  type OntologyEquivalence,
+  type OntologyPropertyCharacteristic,
+  type OntologyPropertyDefinition,
+  type OntologySubclassExpression,
 } from './ontology-validator.js';
 
 export const ONTOLOGY_MAX_CONCEPTS = 4096;
@@ -51,6 +55,7 @@ export const ONTOLOGY_MAX_ALIASES = 64;
 export const ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH = 4;
 export const ONTOLOGY_MAX_NESTED_EXPRESSION_NODES = 4096;
 export const ONTOLOGY_MAX_DISJOINT_PAIRS = 100_000;
+export const ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS = 4_096;
 export const ONTOLOGY_MAX_FIXPOINT_ROUNDS = 512;
 export const ONTOLOGY_MAX_REASONING_STEPS = 2_000_000;
 
@@ -69,6 +74,8 @@ export type NormalizedOntologyProperty = {
   label?: string;
   super_properties: string[];
   equivalent_properties?: string[];
+  inverse_of?: string;
+  characteristics?: OntologyPropertyCharacteristic[];
   domain: string[];
   range: string[];
 };
@@ -428,6 +435,19 @@ function comparePairs(left: [string, string], right: [string, string]): number {
   return compareText(left[0], right[0]) || compareText(left[1], right[1]);
 }
 
+
+function transformInverseCharacteristic(
+  characteristic: OntologyPropertyCharacteristic,
+): OntologyPropertyCharacteristic {
+  if (characteristic === 'functional') return 'inverse_functional';
+  if (characteristic === 'inverse_functional') return 'functional';
+  return characteristic;
+}
+
+function roleDisplayName(role: string): string {
+  return role.startsWith('~') ? `inverse of ${role.slice(1)}` : role;
+}
+
 function canonicalPair(left: string, right: string): [string, string] {
   return left <= right ? [left, right] : [right, left];
 }
@@ -737,6 +757,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       'Ontology properties require reasoning_profile "signet-owl-profile-v4" or later.',
     );
   }
+  const supportsPropertyCharacteristics =
+    ontologyProfileSupportsPropertyCharacteristics(reasoningProfile);
+  const supportsInverseOf = ontologyProfileSupportsInverseOf(reasoningProfile);
   const propertyById = new Map<string, OntologyPropertyDefinition>();
   for (const property of rawProperties) {
     if (!property || typeof property.id !== 'string' || property.id.length === 0 || /[\x00-\x1f\x7f]/.test(property.id)) {
@@ -785,8 +808,32 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     members.push(id);
     propertyGroupMembers.set(root, members);
   }
-  for (const members of propertyGroupMembers.values()) members.sort(compareText);
-  const normalizedProperties: NormalizedOntologyProperty[] = propertyIds.map((id) => {
+  const groups = new Map<string, string[]>();
+  const propertyGroupKeyOf = new Map<string, string>();
+  for (const members of propertyGroupMembers.values()) {
+    members.sort(compareText);
+    const canonical = members[0]!;
+    groups.set(canonical, members);
+    for (const member of members) propertyGroupKeyOf.set(member, canonical);
+  }
+  const groupKeys = [...groups.keys()].sort(compareText);
+
+  // Validate per-property fields and collect normalized declared definitions.
+  const propertyBase = new Map<
+    string,
+    {
+      label?: string;
+      superProperties: string[];
+      domain: string[];
+      range: string[];
+      equivalentProperties: string[];
+    }
+  >();
+  const rawGroupCharacteristics = new Map<string, Set<OntologyPropertyCharacteristic>>();
+  for (const groupKey of groupKeys) rawGroupCharacteristics.set(groupKey, new Set());
+  const inverseGroupRequest = new Map<string, string>();
+  const selfInverseGroups = new Set<string>();
+  for (const id of propertyIds) {
     const property = propertyById.get(id)!;
     const superProperties = dedupePreserve(property.super_properties ?? []);
     for (const superProperty of superProperties) {
@@ -815,59 +862,331 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         );
       }
     }
-    const equivalentProperties = (propertyGroupMembers.get(propertyEquivalence.find(id)) ?? [id])
-      .filter((member) => member !== id)
-      .sort(compareText);
-    return {
-      id,
-      ...(property.label !== undefined ? { label: property.label } : {}),
-      super_properties: superProperties.sort(compareText),
-      ...(equivalentProperties.length > 0
-        ? { equivalent_properties: equivalentProperties }
-        : {}),
-      domain: domain.sort(compareText),
-      range: range.sort(compareText),
-    };
-  });
-
-  const normalizedPropertyById = new Map(normalizedProperties.map((property) => [property.id, property]));
-  const propertySuperRoots = new Map<string, Set<string>>();
-  for (const propertyId of propertyIds) {
-    const property = normalizedPropertyById.get(propertyId);
-    const fromRoot = propertyEquivalence.find(propertyId);
-    for (const superProperty of property?.super_properties ?? []) {
-      if (superProperty === propertyId) {
+    const rawCharacteristics = property.characteristics ?? [];
+    if (rawCharacteristics.length > 0 && !supportsPropertyCharacteristics) {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        'Property characteristics require reasoning_profile "signet-owl-profile-v8" or later.',
+      );
+    }
+    const groupKey = propertyGroupKeyOf.get(id)!;
+    for (const characteristic of rawCharacteristics) {
+      if (!(ONTOLOGY_PROPERTY_CHARACTERISTICS as readonly string[]).includes(characteristic)) {
         throw new OntologyNormalizationError(
-          'OWL_PROPERTY_CYCLE',
-          `Property ${propertyId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          `Unknown property characteristic: ${String(characteristic)}`,
         );
       }
-      const toRoot = propertyEquivalence.find(superProperty);
-      if (fromRoot === toRoot) continue;
-      const edges = propertySuperRoots.get(fromRoot) ?? new Set<string>();
-      edges.add(toRoot);
-      propertySuperRoots.set(fromRoot, edges);
+      rawGroupCharacteristics.get(groupKey)!.add(characteristic);
+    }
+    if (property.inverse_of !== undefined) {
+      if (!supportsInverseOf) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          'Property inverse_of requires reasoning_profile "signet-owl-profile-v8" or later.',
+        );
+      }
+      if (!knownProperties.has(property.inverse_of)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Property ${id} inverse_of references unknown property: ${property.inverse_of}`,
+        );
+      }
+      const inverseGroup = propertyGroupKeyOf.get(property.inverse_of)!;
+      if (inverseGroup === groupKey) {
+        selfInverseGroups.add(groupKey);
+      } else {
+        const existing = inverseGroupRequest.get(groupKey);
+        if (existing !== undefined && existing !== inverseGroup) {
+          throw new OntologyNormalizationError(
+            'OWL_PROPERTY_INVERSE_CONFLICT',
+            `Property ${id} maps to conflicting inverse property groups ${existing} and ${inverseGroup}.`,
+          );
+        }
+        const existingInverse = inverseGroupRequest.get(inverseGroup);
+        if (existingInverse !== undefined && existingInverse !== groupKey) {
+          throw new OntologyNormalizationError(
+            'OWL_PROPERTY_INVERSE_CONFLICT',
+            `Inverse property group ${inverseGroup} maps to conflicting properties ${existingInverse} and ${groupKey}.`,
+          );
+        }
+        inverseGroupRequest.set(groupKey, inverseGroup);
+        inverseGroupRequest.set(inverseGroup, groupKey);
+      }
+    }
+    propertyBase.set(id, {
+      ...(property.label !== undefined ? { label: property.label } : {}),
+      superProperties: superProperties.sort(compareText),
+      domain: domain.sort(compareText),
+      range: range.sort(compareText),
+      equivalentProperties: groups
+        .get(groupKey)!
+        .filter((member) => member !== id)
+        .sort(compareText),
+    });
+  }
+
+  // Inverse role graph: every named equivalence group has a role key; inverse
+  // groups are named groups when declared or deterministic synthetic keys.
+  const invRole = new Map<string, string>();
+  const namedRoleKeys = new Set(groupKeys);
+  for (const groupKey of groupKeys) {
+    const rawChars = rawGroupCharacteristics.get(groupKey)!;
+    const requested = inverseGroupRequest.get(groupKey);
+    if (rawChars.has('symmetric') && requested !== undefined && requested !== groupKey) {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_INVERSE_CONFLICT',
+        `Symmetric property group ${groupKey} cannot also declare a distinct inverse property group ${requested}.`,
+      );
+    }
+    if (requested !== undefined && requested !== groupKey) {
+      invRole.set(groupKey, requested);
+      continue;
+    }
+    if (requested === groupKey || selfInverseGroups.has(groupKey) || rawChars.has('symmetric')) {
+      invRole.set(groupKey, groupKey);
+      continue;
+    }
+    const synthetic = `~${groupKey}`;
+    invRole.set(groupKey, synthetic);
+    invRole.set(synthetic, groupKey);
+  }
+  const allRoles = [...invRole.keys()].sort(compareText);
+  const rawRoleCharacteristics = new Map<string, Set<OntologyPropertyCharacteristic>>();
+  for (const role of allRoles) rawRoleCharacteristics.set(role, new Set());
+  for (const groupKey of groupKeys) {
+    rawRoleCharacteristics.set(groupKey, new Set(rawGroupCharacteristics.get(groupKey)!));
+  }
+  const effectiveRoleCharacteristics = new Map<string, Set<OntologyPropertyCharacteristic>>();
+  for (const role of allRoles) {
+    const own = rawRoleCharacteristics.get(role)!;
+    const inverseOwn = rawRoleCharacteristics.get(invRole.get(role)!)!;
+    const chars = new Set<OntologyPropertyCharacteristic>(own);
+    for (const characteristic of inverseOwn) {
+      chars.add(transformInverseCharacteristic(characteristic));
+    }
+    if (invRole.get(role) === role) {
+      chars.add('symmetric');
+    }
+    effectiveRoleCharacteristics.set(role, chars);
+  }
+
+  // Role superproperty graph, including inverse-of-subproperty edges.
+  const roleSuperAdjacency = new Map<string, Set<string>>();
+  for (const role of allRoles) roleSuperAdjacency.set(role, new Set());
+  for (const id of propertyIds) {
+    const property = propertyById.get(id)!;
+    const fromRole = propertyGroupKeyOf.get(id)!;
+    for (const superProperty of property.super_properties ?? []) {
+      if (superProperty === id) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_CYCLE',
+          `Property ${id} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+        );
+      }
+      const toRole = propertyGroupKeyOf.get(superProperty)!;
+      if (fromRole === toRole) continue;
+      roleSuperAdjacency.get(fromRole)!.add(toRole);
+      const inverseFrom = invRole.get(fromRole)!;
+      const inverseTo = invRole.get(toRole)!;
+      if (inverseFrom !== inverseTo) {
+        roleSuperAdjacency.get(inverseFrom)!.add(inverseTo);
+      }
     }
   }
-  const propertyVisitState = new Map<string, 'visiting' | 'visited'>();
-  const visitPropertyRoot = (rootId: string): void => {
-    const state = propertyVisitState.get(rootId);
+  const roleVisitState = new Map<string, 'visiting' | 'visited'>();
+  const visitRole = (role: string): void => {
+    const state = roleVisitState.get(role);
     if (state === 'visited') return;
     if (state === 'visiting') {
       throw new OntologyNormalizationError(
         'OWL_PROPERTY_CYCLE',
-        `Property ${rootId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+        `Property ${role} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
       );
     }
-    propertyVisitState.set(rootId, 'visiting');
-    for (const next of [...(propertySuperRoots.get(rootId) ?? [])].sort(compareText)) {
-      visitPropertyRoot(next);
+    roleVisitState.set(role, 'visiting');
+    for (const next of [...(roleSuperAdjacency.get(role) ?? [])].sort(compareText)) {
+      visitRole(next);
     }
-    propertyVisitState.set(rootId, 'visited');
+    roleVisitState.set(role, 'visited');
   };
-  for (const rootId of [...new Set(propertyIds.map((id) => propertyEquivalence.find(id)))].sort(compareText)) {
-    visitPropertyRoot(rootId);
+  for (const role of allRoles) visitRole(role);
+
+  const roleSuperClosure = new Map<string, Set<string>>();
+  for (const role of allRoles) {
+    const seen = new Set<string>([role]);
+    const queue = [role];
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index]!;
+      for (const parent of [...(roleSuperAdjacency.get(current) ?? [])].sort(compareText)) {
+        if (seen.has(parent)) continue;
+        seen.add(parent);
+        queue.push(parent);
+      }
+    }
+    roleSuperClosure.set(role, seen);
   }
+  const roleSubRolesOf = new Map<string, string[]>();
+  for (const role of allRoles) {
+    for (const superRole of roleSuperClosure.get(role) ?? [role]) {
+      const subs = roleSubRolesOf.get(superRole) ?? [];
+      subs.push(role);
+      roleSubRolesOf.set(superRole, subs);
+    }
+  }
+  for (const subs of roleSubRolesOf.values()) subs.sort(compareText);
+
+  // Characteristic inheritance: functional/inverse-functional/asymmetric/
+  // irreflexive pass to subproperties; reflexive passes to superproperties.
+  const characteristicsBeforeInheritance = new Map(
+    [...effectiveRoleCharacteristics.entries()].map(([role, chars]) => [role, new Set(chars)]),
+  );
+  for (const role of allRoles) {
+    const chars = effectiveRoleCharacteristics.get(role)!;
+    for (const superRole of roleSuperClosure.get(role) ?? [role]) {
+      const superChars = characteristicsBeforeInheritance.get(superRole)!;
+      for (const inherited of [
+        'functional',
+        'inverse_functional',
+        'asymmetric',
+        'irreflexive',
+      ] as const) {
+        if (superChars.has(inherited)) chars.add(inherited);
+      }
+    }
+    for (const subRole of roleSubRolesOf.get(role) ?? [role]) {
+      if (characteristicsBeforeInheritance.get(subRole)!.has('reflexive')) {
+        chars.add('reflexive');
+      }
+    }
+  }
+
+  // Empty-role analysis: symmetric+asymmetric relations (and subrelations)
+  // are empty; reflexive+asymmetric/irreflexive is an ontology inconsistency.
+  const emptyRoles = new Set<string>();
+  const propertyGlobalConflictReasons: string[] = [];
+  for (const role of allRoles) {
+    const chars = effectiveRoleCharacteristics.get(role)!;
+    if (chars.has('asymmetric') && chars.has('symmetric')) emptyRoles.add(role);
+    if (chars.has('reflexive') && (chars.has('asymmetric') || chars.has('irreflexive'))) {
+      emptyRoles.add(role);
+      propertyGlobalConflictReasons.push(
+        `reflexive property role ${roleDisplayName(role)} cannot be asymmetric/irreflexive`,
+      );
+    }
+  }
+  for (const role of allRoles) {
+    const inverse = invRole.get(role)!;
+    if (emptyRoles.has(role) || emptyRoles.has(inverse)) emptyRoles.add(role);
+  }
+  for (const role of allRoles) {
+    for (const superRole of roleSuperClosure.get(role) ?? [role]) {
+      if (emptyRoles.has(superRole)) {
+        emptyRoles.add(role);
+        break;
+      }
+    }
+  }
+  for (const role of allRoles) {
+    if (emptyRoles.has(role) && effectiveRoleCharacteristics.get(role)!.has('reflexive')) {
+      const reason = `reflexive property role ${roleDisplayName(role)} is forced empty by conflicting property characteristics`;
+      if (!propertyGlobalConflictReasons.includes(reason)) {
+        propertyGlobalConflictReasons.push(reason);
+      }
+    }
+  }
+  const propertyGlobalConflictReason =
+    propertyGlobalConflictReasons.length > 0
+      ? `ontology property axioms are inconsistent: ${propertyGlobalConflictReasons.sort(compareText).join('; ')}`
+      : null;
+
+  // Declared/effective property domains and ranges on role keys. Inverse pairs
+  // swap domains and ranges; symmetric roles receive both directions.
+  const groupDeclaredDomains = new Map<string, Set<string>>();
+  const groupDeclaredRanges = new Map<string, Set<string>>();
+  for (const groupKey of groupKeys) {
+    groupDeclaredDomains.set(groupKey, new Set());
+    groupDeclaredRanges.set(groupKey, new Set());
+  }
+  for (const id of propertyIds) {
+    const base = propertyBase.get(id)!;
+    const groupKey = propertyGroupKeyOf.get(id)!;
+    for (const target of base.domain) groupDeclaredDomains.get(groupKey)!.add(target);
+    for (const target of base.range) groupDeclaredRanges.get(groupKey)!.add(target);
+  }
+  const rawRoleDomains = new Map<string, Set<string>>();
+  const rawRoleRanges = new Map<string, Set<string>>();
+  for (const role of allRoles) {
+    const rawDomains = new Set<string>();
+    const rawRanges = new Set<string>();
+    if (namedRoleKeys.has(role)) {
+      for (const target of groupDeclaredDomains.get(role) ?? []) rawDomains.add(target);
+      for (const target of groupDeclaredRanges.get(role) ?? []) rawRanges.add(target);
+      const inverse = invRole.get(role)!;
+      if (namedRoleKeys.has(inverse)) {
+        for (const target of groupDeclaredRanges.get(inverse) ?? []) rawDomains.add(target);
+        for (const target of groupDeclaredDomains.get(inverse) ?? []) rawRanges.add(target);
+      }
+    } else {
+      const baseGroup = role.slice(1);
+      for (const target of groupDeclaredRanges.get(baseGroup) ?? []) rawDomains.add(target);
+      for (const target of groupDeclaredDomains.get(baseGroup) ?? []) rawRanges.add(target);
+    }
+    rawRoleDomains.set(role, rawDomains);
+    rawRoleRanges.set(role, rawRanges);
+  }
+  const roleEffectiveDomains = new Map<string, string[]>();
+  const roleEffectiveRanges = new Map<string, string[]>();
+  for (const role of allRoles) {
+    const domains = new Set<string>();
+    const ranges = new Set<string>();
+    for (const superRole of roleSuperClosure.get(role) ?? [role]) {
+      for (const target of rawRoleDomains.get(superRole) ?? []) domains.add(target);
+      for (const target of rawRoleRanges.get(superRole) ?? []) ranges.add(target);
+    }
+    roleEffectiveDomains.set(role, [...domains].sort(compareText));
+    roleEffectiveRanges.set(role, [...ranges].sort(compareText));
+  }
+  const reflexiveRoleConstraints = new Set<string>();
+  for (const role of allRoles) {
+    if (!effectiveRoleCharacteristics.get(role)!.has('reflexive')) continue;
+    for (const target of roleEffectiveDomains.get(role) ?? []) reflexiveRoleConstraints.add(target);
+    for (const target of roleEffectiveRanges.get(role) ?? []) reflexiveRoleConstraints.add(target);
+  }
+
+  const normalizedProperties: NormalizedOntologyProperty[] = propertyIds.map((id) => {
+    const base = propertyBase.get(id)!;
+    const groupKey = propertyGroupKeyOf.get(id)!;
+    const inverse = invRole.get(groupKey)!;
+    const inverseOf =
+      inverse !== groupKey && namedRoleKeys.has(inverse) ? inverse : undefined;
+    const characteristics = [...effectiveRoleCharacteristics.get(groupKey)!].sort(compareText);
+    return {
+      id,
+      ...(base.label !== undefined ? { label: base.label } : {}),
+      super_properties: base.superProperties,
+      ...(base.equivalentProperties.length > 0
+        ? { equivalent_properties: base.equivalentProperties }
+        : {}),
+      ...(inverseOf !== undefined ? { inverse_of: inverseOf } : {}),
+      ...(characteristics.length > 0
+        ? { characteristics: characteristics as OntologyPropertyCharacteristic[] }
+        : {}),
+      domain: base.domain,
+      range: base.range,
+    };
+  });
+
+  const propertyRoleKeyOf = (propertyId: string): string => {
+    const role = propertyGroupKeyOf.get(propertyId);
+    if (!role) {
+      throw new OntologyNormalizationError(
+        'OWL_UNKNOWN_PROPERTY',
+        `Unknown property: ${propertyId}`,
+      );
+    }
+    return role;
+  };
 
   const hasNestedExpressions =
     rawEquivalences.some(
@@ -1234,6 +1553,17 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       }
     }
   }
+  if (ids.length * reflexiveRoleConstraints.size > ONTOLOGY_MAX_REASONING_STEPS) {
+    throw new OntologyNormalizationError(
+      'OWL_REASONING_BUDGET_EXCEEDED',
+      'Reflexive property domain/range constraints exceed the bounded ontology reasoning budget.',
+    );
+  }
+  for (const target of [...reflexiveRoleConstraints].sort(compareText)) {
+    for (const id of ids) {
+      if (id !== target) addParent(directParents, id, target);
+    }
+  }
 
   const unionConstraintMap = new Map<string, { owner: string; members: string[] }>();
   const pushUnionConstraint = (owner: string, members: string[]): void => {
@@ -1280,7 +1610,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     if (entry.expression.type !== 'restriction' || !('target' in entry.expression)) continue;
     const fact: RestrictionAxiomFact = {
       owner: entry.class_id,
-      property: entry.expression.property,
+      property: propertyRoleKeyOf(entry.expression.property),
       quantifier: entry.expression.quantifier,
       target: entry.expression.target,
     };
@@ -1291,52 +1621,18 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     if (entry.expression.type !== 'restriction' || !('target' in entry.expression)) continue;
     restrictionFacts.push({
       owner: entry.class_id,
-      property: entry.expression.property,
+      property: propertyRoleKeyOf(entry.expression.property),
       quantifier: entry.expression.quantifier,
       target: entry.expression.target,
     });
   }
-  const superPropertyClosure = new Map<string, Set<string>>();
-  for (const propertyId of propertyIds) {
-    const seen = new Set<string>([propertyId]);
-    const queue = [propertyId];
-    for (let index = 0; index < queue.length; index += 1) {
-      const current = queue[index]!;
-      const definition = normalizedPropertyById.get(current);
-      const forward = [
-        ...(definition?.super_properties ?? []),
-        ...(definition?.equivalent_properties ?? []),
-      ];
-      for (const parent of forward) {
-        if (seen.has(parent)) continue;
-        seen.add(parent);
-        queue.push(parent);
-      }
-    }
-    superPropertyClosure.set(propertyId, seen);
-  }
-  const subPropertiesOf = new Map<string, string[]>();
-  for (const propertyId of propertyIds) {
-    for (const superProperty of superPropertyClosure.get(propertyId) ?? []) {
-      const subs = subPropertiesOf.get(superProperty) ?? [];
-      subs.push(propertyId);
-      subPropertiesOf.set(superProperty, subs);
-    }
-  }
-  for (const subs of subPropertiesOf.values()) subs.sort(compareText);
-  const effectiveDomains = new Map<string, string[]>();
-  const effectiveRanges = new Map<string, string[]>();
-  for (const propertyId of propertyIds) {
-    const domains = new Set<string>();
-    const ranges = new Set<string>();
-    for (const superProperty of superPropertyClosure.get(propertyId) ?? [propertyId]) {
-      const definition = normalizedPropertyById.get(superProperty);
-      for (const domain of definition?.domain ?? []) domains.add(domain);
-      for (const range of definition?.range ?? []) ranges.add(range);
-    }
-    effectiveDomains.set(propertyId, [...domains].sort(compareText));
-    effectiveRanges.set(propertyId, [...ranges].sort(compareText));
-  }
+  type DerivedExistentialFact = {
+    owner: string;
+    role: string;
+    target: string;
+  };
+  const derivedExistentialFacts: DerivedExistentialFact[] = [];
+  const derivedExistentialKeys = new Set<string>();
   const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
     const existential = new Map<string, Array<{ property: string; target: string }>>();
     const universal = new Map<string, Array<{ property: string; target: string }>>();
@@ -1352,18 +1648,36 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         map.set(id, entries);
       }
     };
+    const derivedByOwner = new Map<string, DerivedExistentialFact[]>();
+    for (const fact of derivedExistentialFacts) {
+      const entries = derivedByOwner.get(fact.owner) ?? [];
+      entries.push(fact);
+      derivedByOwner.set(fact.owner, entries);
+    }
     for (const id of ids) {
       chargeStep();
       const classAncestors = ancestorMap.get(id)!;
       for (const fact of restrictionFacts) {
         if (!classAncestors.has(fact.owner)) continue;
         if (fact.quantifier === 'some') {
-          for (const propagated of superPropertyClosure.get(fact.property) ?? [fact.property]) {
+          for (const propagated of roleSuperClosure.get(fact.property) ?? [fact.property]) {
             addFact(existential, id, propagated, fact.target);
           }
         } else {
-          for (const propagated of subPropertiesOf.get(fact.property) ?? [fact.property]) {
+          for (const propagated of roleSubRolesOf.get(fact.property) ?? [fact.property]) {
             addFact(universal, id, propagated, fact.target);
+          }
+        }
+      }
+      if (derivedByOwner.size > 0) {
+        for (const owner of classAncestors) {
+          const entries = derivedByOwner.get(owner);
+          if (!entries) continue;
+          for (const fact of entries) {
+            chargeStep();
+            for (const propagated of roleSuperClosure.get(fact.role) ?? [fact.role]) {
+              addFact(existential, id, propagated, fact.target);
+            }
           }
         }
       }
@@ -1522,7 +1836,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           chargeStep();
           const ancestors = ancestorSets.get(id)!;
           for (const fact of facts.existential.get(id) ?? []) {
-            for (const domain of effectiveDomains.get(fact.property) ?? []) {
+            for (const domain of roleEffectiveDomains.get(fact.property) ?? []) {
               if (id === domain || ancestors.has(domain)) continue;
               addParent(directParents, id, domain);
               changed = true;
@@ -1549,6 +1863,90 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 addParent(directParents, id, equivalence.owner);
                 changed = true;
               }
+            }
+          }
+        }
+        if (!changed) {
+          // Inverse universal propagation: C <= exists S.T and T <= forall
+          // inv(S).U implies C <= U (subrole/universe propagation includes
+          // inverse roles and symmetric properties).
+          for (const id of ids) {
+            const ancestors = ancestorSets.get(id)!;
+            for (const fact of facts.existential.get(id) ?? []) {
+              const inverse = invRole.get(fact.property)!;
+              for (const universal of facts.universal.get(fact.target) ?? []) {
+                if (universal.property !== inverse) continue;
+                chargeStep();
+                if (ancestors.has(universal.target)) continue;
+                addParent(directParents, id, universal.target);
+                changed = true;
+              }
+            }
+          }
+        }
+        if (!changed) {
+          // Functional inverse-role witness propagation: if R is functional,
+          // C <= exists inv(R).T and T <= exists R.U imply C <= U (the
+          // inverse-role edge back to C and T's R-witness must coincide).
+          for (const id of ids) {
+            const ancestors = ancestorSets.get(id)!;
+            for (const fact of facts.existential.get(id) ?? []) {
+              const inverse = invRole.get(fact.property)!;
+              if (!effectiveRoleCharacteristics.get(inverse)?.has('functional')) continue;
+              for (const targetFact of facts.existential.get(fact.target) ?? []) {
+                if (targetFact.property !== inverse) continue;
+                chargeStep();
+                if (ancestors.has(targetFact.target)) continue;
+                addParent(directParents, id, targetFact.target);
+                changed = true;
+              }
+            }
+          }
+        }
+        if (!changed) {
+          // Transitive property propagation: C <= exists R.T and
+          // T <= exists R.U derive C <= exists R.U for transitive role R.
+          for (const id of ids) {
+            for (const fact of facts.existential.get(id) ?? []) {
+              if (!effectiveRoleCharacteristics.get(fact.property)?.has('transitive')) continue;
+              for (const targetFact of facts.existential.get(fact.target) ?? []) {
+                if (targetFact.property !== fact.property) continue;
+                chargeStep();
+                const key = `${id}\u0000${fact.property}\u0000${targetFact.target}`;
+                if (derivedExistentialKeys.has(key)) continue;
+                if (derivedExistentialFacts.length >= ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS) {
+                  throw new OntologyNormalizationError(
+                    'OWL_REASONING_BUDGET_EXCEEDED',
+                    `Ontology property reasoning exceeded ${ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS} derived existential facts.`,
+                  );
+                }
+                const alreadyKnown = (facts.existential.get(id) ?? []).some(
+                  (entry) =>
+                    entry.property === fact.property && entry.target === targetFact.target,
+                );
+                if (alreadyKnown) continue;
+                derivedExistentialFacts.push({
+                  owner: id,
+                  role: fact.property,
+                  target: targetFact.target,
+                });
+                derivedExistentialKeys.add(key);
+                changed = true;
+              }
+            }
+          }
+        }
+        if (!changed) {
+          // Reflexive universal restrictions: C <= forall R.T with reflexive
+          // R implies C <= T (every individual has an R self-edge).
+          for (const id of ids) {
+            const ancestors = ancestorSets.get(id)!;
+            for (const universal of facts.universal.get(id) ?? []) {
+              if (!effectiveRoleCharacteristics.get(universal.property)?.has('reflexive')) continue;
+              chargeStep();
+              if (ancestors.has(universal.target)) continue;
+              addParent(directParents, id, universal.target);
+              changed = true;
             }
           }
         }
@@ -1654,6 +2052,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
     if (reason) unsatisfiableReasons.set(id, reason);
   }
+  if (propertyGlobalConflictReason) {
+    for (const id of ids) {
+      if (!unsatisfiableReasons.has(id)) {
+        unsatisfiableReasons.set(id, propertyGlobalConflictReason);
+      }
+    }
+  }
   if (restrictionFacts.length > 0) {
     const finalFacts = collectPropertyFacts(ancestorSets);
     let propertyChanged = true;
@@ -1670,34 +2075,61 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           universalByProperty.set(fact.property, targets);
         }
         let reason: string | null = null;
+        const targetConflict = (target: string): boolean =>
+          unsatisfiableReasons.has(target) ||
+          baseConflictWith(ancestorSets, target, target) ||
+          unionConflict(target, target, new Set<string>(), new Map<string, boolean>()).conflict;
+        const targetsConflict = (targets: string[]): boolean =>
+          targets.some((target) => targetConflict(target)) ||
+          targets.some((left, index) =>
+            targets
+              .slice(index + 1)
+              .some(
+                (right) =>
+                  baseConflictWith(ancestorSets, left, right) ||
+                  unionConflict(left, right, new Set<string>(), new Map<string, boolean>()).conflict,
+              ),
+          );
         for (const existential of existentialFacts) {
           chargeStep();
+          if (emptyRoles.has(existential.property)) {
+            reason = `class ${id} has an existential restriction on empty property role ${roleDisplayName(existential.property)}`;
+            break;
+          }
           const targets = [
             ...new Set([
               existential.target,
-              ...(effectiveRanges.get(existential.property) ?? []),
+              ...(roleEffectiveRanges.get(existential.property) ?? []),
               ...(universalByProperty.get(existential.property) ?? []),
             ]),
           ].sort(compareText);
-          const targetConflict = (target: string): boolean =>
-            unsatisfiableReasons.has(target) ||
-            baseConflictWith(ancestorSets, target, target) ||
-            unionConflict(target, target, new Set<string>(), new Map<string, boolean>()).conflict;
-          const conflict =
-            targets.some((target) => targetConflict(target)) ||
-            targets.some((left, index) =>
-              targets
-                .slice(index + 1)
-                .some(
-                  (right) =>
-                    baseConflictWith(ancestorSets, left, right) ||
-                    unionConflict(left, right, new Set<string>(), new Map<string, boolean>())
-                      .conflict,
-                ),
-            );
-          if (conflict) {
+          if (targetsConflict(targets)) {
             reason = `class ${id} has incompatible property restriction/range targets for property ${existential.property} (${targets.join(', ')})`;
             break;
+          }
+        }
+        if (!reason) {
+          // Functional property roles share one witness across every
+          // existential restriction of the same class/role, so all targets
+          // plus ranges/universal restrictions must be jointly compatible.
+          const targetsByRole = new Map<string, Set<string>>();
+          for (const existential of existentialFacts) {
+            if (!effectiveRoleCharacteristics.get(existential.property)?.has('functional')) continue;
+            const roleTargets = targetsByRole.get(existential.property) ?? new Set<string>();
+            roleTargets.add(existential.target);
+            targetsByRole.set(existential.property, roleTargets);
+          }
+          for (const [role, roleTargets] of [...targetsByRole.entries()].sort((left, right) =>
+            compareText(left[0], right[0]),
+          )) {
+            chargeStep();
+            for (const target of roleEffectiveRanges.get(role) ?? []) roleTargets.add(target);
+            for (const target of universalByProperty.get(role) ?? []) roleTargets.add(target);
+            const combined = [...roleTargets].sort(compareText);
+            if (targetsConflict(combined)) {
+              reason = `class ${id} has incompatible functional property targets for property ${role} (${combined.join(', ')})`;
+              break;
+            }
           }
         }
         if (reason) {

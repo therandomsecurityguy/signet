@@ -204,6 +204,10 @@ function propertyDriftView(property: NormalizedOntologyProperty): OntologyDriftP
     ...(property.equivalent_properties && property.equivalent_properties.length > 0
       ? { equivalent_properties: [...property.equivalent_properties] }
       : {}),
+    ...(property.inverse_of ? { inverse_of: property.inverse_of } : {}),
+    ...(property.characteristics && property.characteristics.length > 0
+      ? { characteristics: [...property.characteristics] }
+      : {}),
     domain: [...property.domain],
     range: [...property.range],
   };

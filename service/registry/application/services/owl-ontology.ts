@@ -41,7 +41,8 @@
  * `skos:prefLabel`, `skos:altLabel` aliases, `skos:broader`/`skos:narrower`);
  * `signet-owl-profile-v6` adds imported-closure IRI resolution and
  * `owl:equivalentProperty`; `signet-owl-profile-v7` adds bounded recursive
- * nested class expressions (depth 4 / 4096 nodes).
+ * nested class expressions (depth 4 / 4096 nodes); `signet-owl-profile-v8`
+ * adds bounded property characteristics and `owl:inverseOf`.
  *
  * Profiles refuse every construct whose semantics they do not execute, with a
  * stable error code. Nothing outside the selected profile is silently narrowed.
@@ -67,8 +68,10 @@ import {
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsImportedIriResolution,
   ontologyProfileSupportsImports,
+  ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsPropertyCharacteristics,
   ontologyProfileSupportsSkosMapping,
   ontologyProfileRank,
   type OntologyReasoningProfile,
@@ -86,6 +89,7 @@ import {
   type OntologyDocument,
   type OntologyEquivalence,
   type OntologyKind,
+  type OntologyPropertyCharacteristic,
   type OntologyPropertyDefinition,
   type OntologySubclassExpression,
 } from './ontology-validator.js';
@@ -186,6 +190,17 @@ const OWL_PROPERTY_PREDICATES = new Set(
   ].map((name) => `${OWL_NS}${name}`),
 );
 
+const OWL_INVERSE_OF = `${OWL_NS}inverseOf`;
+const OWL_CHARACTERISTIC_TYPE_TO_NAME = new Map<string, OntologyPropertyCharacteristic>([
+  [`${OWL_NS}FunctionalProperty`, 'functional'],
+  [`${OWL_NS}InverseFunctionalProperty`, 'inverse_functional'],
+  [`${OWL_NS}TransitiveProperty`, 'transitive'],
+  [`${OWL_NS}SymmetricProperty`, 'symmetric'],
+  [`${OWL_NS}AsymmetricProperty`, 'asymmetric'],
+  [`${OWL_NS}ReflexiveProperty`, 'reflexive'],
+  [`${OWL_NS}IrreflexiveProperty`, 'irreflexive'],
+]);
+
 const OWL_INDIVIDUAL_PREDICATES = new Set(
   ['sameAs', 'differentFrom', 'distinctMembers'].map((name) => `${OWL_NS}${name}`),
 );
@@ -242,7 +257,7 @@ export function owlReasoningProfileFromValue(value: unknown): OntologyReasoningP
   }
   throw v2Error(
     'OWL_PROFILE_UNKNOWN',
-    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected "signet-owl-profile-v1", "signet-owl-profile-v2", "signet-owl-profile-v3", "signet-owl-profile-v4", "signet-owl-profile-v5", "signet-owl-profile-v6", or "signet-owl-profile-v7".`,
+    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected "signet-owl-profile-v1", "signet-owl-profile-v2", "signet-owl-profile-v3", "signet-owl-profile-v4", "signet-owl-profile-v5", "signet-owl-profile-v6", "signet-owl-profile-v7", or "signet-owl-profile-v8".`,
   );
 }
 
@@ -1241,6 +1256,8 @@ function parseOwlOntologyTurtleV2(
   const supportsSkos = ontologyProfileSupportsSkosMapping(profile);
   const supportsExternalResolution = ontologyProfileSupportsImportedIriResolution(profile);
   const supportsEquivalentProperty = ontologyProfileSupportsEquivalentProperty(profile);
+  const supportsPropertyCharacteristics = ontologyProfileSupportsPropertyCharacteristics(profile);
+  const supportsInverseOf = ontologyProfileSupportsInverseOf(profile);
   const isNestedExpressionsSupported = ontologyProfileSupportsNestedExpressions(profile);
   const importedClassIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_class_iris ?? new Map<string, string>())
@@ -1298,7 +1315,10 @@ function parseOwlOntologyTurtleV2(
       }
     }
     if (OWL_PROPERTY_PREDICATES.has(predicate)) {
-      if (!(supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY)) {
+      const allowed =
+        (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY) ||
+        (supportsInverseOf && predicate === OWL_INVERSE_OF);
+      if (!allowed) {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
           `Object/datatype property axioms (${predicate.replace(OWL_NS, 'owl:')}) are not supported in signet-owl-profile-v2.`,
@@ -1362,6 +1382,13 @@ function parseOwlOntologyTurtleV2(
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
               'owl:ObjectProperty declarations must be named IRIs in signet-owl-profile-v4.',
+            );
+          }
+        } else if (supportsPropertyCharacteristics && OWL_CHARACTERISTIC_TYPE_TO_NAME.get(type)) {
+          if (quad.subject.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `Property characteristic ${type.replace(OWL_NS, 'owl:')} must apply to a named owl:ObjectProperty IRI.`,
             );
           }
         } else {
@@ -1432,7 +1459,12 @@ function parseOwlOntologyTurtleV2(
         predicate === RDFS_SUBPROPERTY_OF ||
         predicate === RDFS_DOMAIN ||
         predicate === RDFS_RANGE ||
-        (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY);
+        (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY) ||
+        (supportsInverseOf && predicate === OWL_INVERSE_OF) ||
+        (supportsPropertyCharacteristics &&
+          predicate === RDF_TYPE &&
+          quad.object.termType === 'NamedNode' &&
+          OWL_CHARACTERISTIC_TYPE_TO_NAME.get(quad.object.value) !== undefined);
       if (propertyAxiom) {
         const id = importedPropertyIriMap.get(iri);
         if (id) externalPropertySubjects.set(iri, id);
@@ -1459,6 +1491,42 @@ function parseOwlOntologyTurtleV2(
         throw v2Error(
           'OWL_AXIOM_UNSUPPORTED',
           `Local property IRI ${iri} conflicts with an imported concept IRI.`,
+        );
+      }
+    }
+  }
+  if (supportsPropertyCharacteristics) {
+    for (const quad of allQuads) {
+      if (
+        quad.predicate.value !== RDF_TYPE ||
+        quad.object.termType !== 'NamedNode' ||
+        OWL_CHARACTERISTIC_TYPE_TO_NAME.get(quad.object.value) === undefined
+      ) {
+        continue;
+      }
+      if (
+        quad.subject.termType !== 'NamedNode' ||
+        (!propertySubjects.has(quad.subject.value) &&
+          !externalPropertySubjects.has(quad.subject.value))
+      ) {
+        throw v2Error(
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          `Property characteristic ${quad.object.value.replace(OWL_NS, 'owl:')} requires a declared or resolved owl:ObjectProperty IRI.`,
+        );
+      }
+    }
+  }
+  if (supportsInverseOf) {
+    for (const quad of allQuads) {
+      if (quad.predicate.value !== OWL_INVERSE_OF) continue;
+      if (
+        quad.subject.termType !== 'NamedNode' ||
+        (!propertySubjects.has(quad.subject.value) &&
+          !externalPropertySubjects.has(quad.subject.value))
+      ) {
+        throw v2Error(
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          'owl:inverseOf requires a declared or resolved owl:ObjectProperty subject IRI.',
         );
       }
     }
@@ -1960,6 +2028,8 @@ function parseOwlOntologyTurtleV2(
       equivalentProperties: Set<string>;
       domain: Set<string>;
       range: Set<string>;
+      characteristics: Set<OntologyPropertyCharacteristic>;
+      inverseOf?: string;
     }
   >();
   if (isV4) {
@@ -1980,6 +2050,7 @@ function parseOwlOntologyTurtleV2(
           equivalentProperties: new Set<string>(),
           domain: new Set<string>(),
           range: new Set<string>(),
+          characteristics: new Set<OntologyPropertyCharacteristic>(),
         };
         propertyEntries.set(id, entry);
       }
@@ -1994,6 +2065,21 @@ function parseOwlOntologyTurtleV2(
       for (const quad of quads) {
         const predicate = quad.predicate.value;
         if (predicate === RDF_TYPE) {
+          const characteristic =
+            quad.object.termType === 'NamedNode'
+              ? OWL_CHARACTERISTIC_TYPE_TO_NAME.get(quad.object.value)
+              : undefined;
+          if (characteristic) {
+            if (!supportsPropertyCharacteristics) {
+              throw v2Error(
+                'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+                `Property characteristic ${quad.object.value.replace(OWL_NS, 'owl:')} requires signet-owl-profile-v8 or later.`,
+              );
+            }
+            entry.characteristics.add(characteristic);
+            ctx.consume(quad);
+            continue;
+          }
           if (!local) {
             throw v2Error(
               'OWL_AXIOM_UNSUPPORTED',
@@ -2003,7 +2089,7 @@ function parseOwlOntologyTurtleV2(
           if (quad.object.termType !== 'NamedNode' || quad.object.value !== OWL_OBJECT_PROPERTY) {
             throw v2Error(
               'OWL_AXIOM_UNSUPPORTED',
-              `Object property ${iri} must not declare type ${quad.object.value}; only owl:ObjectProperty is supported.`,
+              `Object property ${iri} must not declare type ${quad.object.value}; only owl:ObjectProperty${supportsPropertyCharacteristics ? ' and v8 property characteristics' : ''} are supported.`,
             );
           }
           ctx.consume(quad);
@@ -2044,6 +2130,28 @@ function parseOwlOntologyTurtleV2(
             );
           }
           entry.equivalentProperties.add(equivalentId);
+          ctx.consume(quad);
+        } else if (predicate === OWL_INVERSE_OF) {
+          if (!supportsInverseOf) {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              'owl:inverseOf is not supported in this profile; use signet-owl-profile-v8 or later.',
+            );
+          }
+          if (quad.object.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:inverseOf target on ${iri} must be a declared owl:ObjectProperty IRI.`,
+            );
+          }
+          const inverseId = ctx.declaredPropertyId(quad.object, `owl:inverseOf target on ${iri}`)!;
+          if (entry.inverseOf !== undefined && entry.inverseOf !== inverseId) {
+            throw v2Error(
+              'OWL_PROPERTY_INVERSE_CONFLICT',
+              `Property ${id} declares multiple conflicting owl:inverseOf values.`,
+            );
+          }
+          entry.inverseOf = inverseId;
           ctx.consume(quad);
         } else if (predicate === RDFS_DOMAIN || predicate === RDFS_RANGE) {
           if (quad.object.termType !== 'NamedNode') {
@@ -2227,11 +2335,15 @@ function parseOwlOntologyTurtleV2(
         return {
           id,
           ...(entry.label !== undefined ? { label: entry.label } : {}),
+          ...(entry.inverseOf !== undefined ? { inverse_of: entry.inverseOf } : {}),
           ...(entry.superProperties.size > 0
             ? { super_properties: [...entry.superProperties].sort(compareText) }
             : {}),
           ...(entry.equivalentProperties.size > 0
             ? { equivalent_properties: [...entry.equivalentProperties].sort(compareText) }
+            : {}),
+          ...(entry.characteristics.size > 0
+            ? { characteristics: [...entry.characteristics].sort(compareText) }
             : {}),
           ...(entry.domain.size > 0 ? { domain: [...entry.domain].sort(compareText) } : {}),
           ...(entry.range.size > 0 ? { range: [...entry.range].sort(compareText) } : {}),

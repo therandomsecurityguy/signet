@@ -40,6 +40,15 @@ const OWL_NS = 'http://www.w3.org/2002/07/owl#';
 const CONCEPT_ID_PREDICATE = 'urn:sg:property:concept-id';
 const PROPERTY_ID_PREDICATE = 'urn:sg:property:property-id';
 const SG_ONTOLOGY_IRI = 'urn:sg:ontology';
+const PROPERTY_CHARACTERISTIC_CLASSES: Record<string, string> = {
+  functional: 'owl:FunctionalProperty',
+  inverse_functional: 'owl:InverseFunctionalProperty',
+  transitive: 'owl:TransitiveProperty',
+  symmetric: 'owl:SymmetricProperty',
+  asymmetric: 'owl:AsymmetricProperty',
+  reflexive: 'owl:ReflexiveProperty',
+  irreflexive: 'owl:IrreflexiveProperty',
+};
 
 export function owlClassIriForConceptId(id: string): string {
   return `urn:sg:concept:${encodeURIComponent(id)}`;
@@ -152,6 +161,13 @@ export function serializeOwlOntologyTurtle(
         if (property.id < equivalent) {
           statements.push(`    owl:equivalentProperty <${propertyIriFor(equivalent)}>`);
         }
+      }
+      if (property.inverse_of && property.id < property.inverse_of) {
+        statements.push(`    owl:inverseOf <${propertyIriFor(property.inverse_of)}>`);
+      }
+      for (const characteristic of property.characteristics ?? []) {
+        const characteristicClass = PROPERTY_CHARACTERISTIC_CLASSES[characteristic];
+        if (characteristicClass) statements.push(`    a ${characteristicClass}`);
       }
       for (const domain of property.domain) {
         statements.push(`    rdfs:domain <${iriFor(domain)}>`);

@@ -40,6 +40,15 @@ const OWL_NS = 'http://www.w3.org/2002/07/owl#';
 const RDFS_NS = 'http://www.w3.org/2000/01/rdf-schema#';
 const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const SKOS_NS = 'http://www.w3.org/2004/02/skos/core#';
+const PROPERTY_CHARACTERISTIC_IRIS: Record<string, string> = {
+  functional: `${OWL_NS}FunctionalProperty`,
+  inverse_functional: `${OWL_NS}InverseFunctionalProperty`,
+  transitive: `${OWL_NS}TransitiveProperty`,
+  symmetric: `${OWL_NS}SymmetricProperty`,
+  asymmetric: `${OWL_NS}AsymmetricProperty`,
+  reflexive: `${OWL_NS}ReflexiveProperty`,
+  irreflexive: `${OWL_NS}IrreflexiveProperty`,
+};
 const SG_ONTOLOGY_IRI = 'urn:sg:ontology';
 const SG_KIND_PREDICATE = 'urn:sg:property:kind';
 const RDF_FIRST = `${RDF_NS}first`;
@@ -248,6 +257,22 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
           object: { kind: 'iri', value: ontologyPropertyIri(equivalent) },
         });
       }
+    }
+    for (const characteristic of property.characteristics ?? []) {
+      const characteristicIri = PROPERTY_CHARACTERISTIC_IRIS[characteristic];
+      if (!characteristicIri) continue;
+      triples.push({
+        subject: iri,
+        predicate: RDF_TYPE_IRI,
+        object: { kind: 'iri', value: characteristicIri },
+      });
+    }
+    if (property.inverse_of && property.id < property.inverse_of) {
+      triples.push({
+        subject: iri,
+        predicate: `${OWL_NS}inverseOf`,
+        object: { kind: 'iri', value: ontologyPropertyIri(property.inverse_of) },
+      });
     }
     for (const target of property.domain) {
       triples.push({

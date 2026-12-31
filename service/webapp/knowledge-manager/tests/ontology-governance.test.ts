@@ -162,6 +162,8 @@ const driftFixture: OntologyDriftReport = {
           label: '<img src=x onerror=alert(1)>',
           super_properties: ['<b>super</b>'],
           equivalent_properties: ['<i>equiv</i>'],
+          inverse_of: '<em>inv</em>',
+          characteristics: ['functional'],
           domain: ['<u>domain</u>'],
           range: ['<s>range</s>'],
         },
@@ -635,6 +637,9 @@ describe('GET /ontology-governance', () => {
     expect(html).toContain('&lt;i&gt;equiv&lt;/i&gt;');
     expect(html).not.toContain('<u>domain</u>');
     expect(html).toContain('&lt;u&gt;domain&lt;/u&gt;');
+    expect(html).not.toContain('<em>inv</em>');
+    expect(html).toContain('&quot;characteristics&quot;:[&quot;functional&quot;]');
+    expect(html).toContain('&lt;em&gt;inv&lt;/em&gt;');
     expect(html.indexOf('alpha') < html.indexOf('zeta')).toBe(true);
     expect(html).toContain('value="skill-area/v1"');
     expect(html).toContain('value="skill-area/v2"');
