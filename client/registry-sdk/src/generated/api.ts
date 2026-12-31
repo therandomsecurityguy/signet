@@ -12687,6 +12687,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -12738,6 +12752,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -13268,6 +13296,259 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transparency-logs/{logId}/witness-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Current and historical witness policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            log_id: string;
+                            current_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            } | null;
+                            history: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid transparency log id */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        expected_version: number;
+                        policy: {
+                            required_quorum: number;
+                            allowed_witness_ids?: string[];
+                            allowed_witness_algorithms?: string[];
+                            max_checkpoint_age_seconds?: number;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Witness policy already exists (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            witness_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Witness policy created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            witness_policy: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid witness policy payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transparency-logs/{logId}": {
         parameters: {
             query?: never;
@@ -13334,6 +13615,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -13578,8 +13873,22 @@ export interface paths {
                                 relayed_from_event_urn?: string;
                                 source_checkpoint_occurred_at?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                policy_artifact_urn: string;
+                                policy_sha256: string;
+                                required_quorum: number;
+                                allowed_witness_ids: string[];
+                                allowed_witness_algorithms: string[];
+                                max_checkpoint_age_seconds: number | null;
+                                eligible_witness_ids: string[];
+                                eligible_witness_count: number;
+                                checkpoint_age_seconds: number | null;
+                                satisfied: boolean;
+                                violations: string[];
+                            };
                             /** @enum {string} */
-                            verification_status: "verified" | "log_revoked" | "log_untrusted" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet";
+                            verification_status: "verified" | "log_revoked" | "log_untrusted" | "missing_checkpoint" | "missing_checkpoint_key" | "checkpoint_signature_invalid" | "consistency_failure" | "witness_quorum_unmet" | "witness_policy_unmet";
                         };
                     };
                 };
@@ -13893,6 +14202,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -14038,6 +14361,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -14089,6 +14426,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };
@@ -14232,6 +14583,20 @@ export interface paths {
                                 revoked_by?: string;
                                 revoked_reason?: string;
                             }[];
+                            witness_policy?: {
+                                policy_version: number;
+                                artifact_urn: string;
+                                sha256: string;
+                                log_id: string;
+                                policy: {
+                                    required_quorum: number;
+                                    allowed_witness_ids: string[];
+                                    allowed_witness_algorithms: string[];
+                                    max_checkpoint_age_seconds: number | null;
+                                };
+                                created_by: string;
+                                created_at: string;
+                            };
                         };
                     };
                 };

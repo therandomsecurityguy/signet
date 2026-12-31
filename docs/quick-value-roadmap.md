@@ -516,6 +516,25 @@ counts, and `reasoning_profile_changed` without altering legacy v1 drift
 shapes. Read surfaces (API/MCP/SDK/CLI/webapp) stay read-only; package
 creation remains API-only.
 
+## Versioned transparency witness policy and witness-agent mode (delivered)
+
+Transparency logs now support API-only versioned witness policies
+(`POST|GET /v1/transparency-logs/{logId}/witness-policy`,
+`transparency-logs:write`, audited, CAS artifacts + `TRANSPARENCY_WITNESS_POLICY`
+records, optimistic `expected_version`, idempotent replay): bounded required
+quorum, optional allowed witness ids, optional allowed witness key algorithms,
+and optional max checkpoint age. Verification evaluates policies additively
+after built-in trust/revocation/distinctness/quorum checks, exposes a
+`witness_policy` block (eligible witnesses/count, checkpoint age, violations),
+and fails closed with `verification_status: "witness_policy_unmet"` when unmet;
+log details and the `/transparency` page expose the current policy, and
+TS/Python SDK reads (`getTransparencyWitnessPolicy`/`get_transparency_witness_policy`)
+plus MCP log/verification schemas carry the fields. Optional disabled-default
+sidecar witness-agent mode (`witnessAgent` chart CronJob) uses operator-secret
+env refs for witness identity/private key (never graph/CAS), verifies registry
+verification output, skips already-verified or policy-excluded witnesses, and
+submits bounded detached attestations through the API-only checkpoint route.
+
 ## Immutable ontology supersession lineage (delivered)
 
 New ontology packages may declare `supersedes_ontology_version`. The package

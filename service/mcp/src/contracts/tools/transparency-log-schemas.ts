@@ -84,6 +84,38 @@ export const TransparencyWitnessSummarySchema = z.object({
   revoked_reason: z.string().optional(),
 });
 
+export const TransparencyWitnessPolicySchema = z.object({
+  required_quorum: z.number().int().positive(),
+  allowed_witness_ids: z.array(z.string()),
+  allowed_witness_algorithms: z.array(z.string()),
+  max_checkpoint_age_seconds: z.number().int().positive().nullable(),
+});
+
+export const TransparencyWitnessPolicyRecordSchema = z.object({
+  policy_version: z.number().int().positive(),
+  artifact_urn: z.string(),
+  sha256: z.string(),
+  log_id: z.string(),
+  policy: TransparencyWitnessPolicySchema,
+  created_by: z.string(),
+  created_at: z.string(),
+});
+
+export const TransparencyWitnessPolicyEvaluationSchema = z.object({
+  policy_version: z.number().int().positive(),
+  policy_artifact_urn: z.string(),
+  policy_sha256: z.string(),
+  required_quorum: z.number().int().positive(),
+  allowed_witness_ids: z.array(z.string()),
+  allowed_witness_algorithms: z.array(z.string()),
+  max_checkpoint_age_seconds: z.number().int().positive().nullable(),
+  eligible_witness_ids: z.array(z.string()),
+  eligible_witness_count: z.number().int().nonnegative(),
+  checkpoint_age_seconds: z.number().int().nonnegative().nullable(),
+  satisfied: z.boolean(),
+  violations: z.array(z.string()),
+});
+
 export const TransparencyLogDetailsSchema = z.object({
   transparency_log: z.object({
     urn: z.string(),
@@ -99,6 +131,7 @@ export const TransparencyLogDetailsSchema = z.object({
   checkpoints: z.array(TransparencyCheckpointDetailsSchema),
   witnesses: z.array(TransparencyWitnessSummarySchema),
   gossip_events: z.array(TransparencyGossipEventSchema),
+  witness_policy: TransparencyWitnessPolicyRecordSchema.optional(),
 });
 
 export const TransparencyCheckpointObservationSchema = z.object({
@@ -243,6 +276,7 @@ export const TransparencyLogVerificationStatusSchema = z.enum([
   'checkpoint_signature_invalid',
   'consistency_failure',
   'witness_quorum_unmet',
+  'witness_policy_unmet',
 ]);
 
 export const TransparencyLogVerificationSchema = z.object({
@@ -253,6 +287,7 @@ export const TransparencyLogVerificationSchema = z.object({
   witness_quorum_required: z.number().int().nonnegative(),
   witness_quorum_met: z.boolean(),
   witness_checks: z.array(TransparencyWitnessCheckSchema),
+  witness_policy: TransparencyWitnessPolicyEvaluationSchema.optional(),
   checkpoint_chain: TransparencyCheckpointChainSchema,
   verification_status: TransparencyLogVerificationStatusSchema,
   checkpoint_history: z.array(TransparencyCheckpointDetailsSchema),

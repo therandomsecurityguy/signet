@@ -62,9 +62,25 @@ External witness gossip transport (implemented):
 - Tree-size dedup: a checkpoint not newer than the last observed size is
   skipped (no redundant submissions).
 
+- optional witness-agent mode (`witness-agent-main.ts`, chart `witnessAgent.enabled`
+  default false): `TESSERA_WITNESS_ID`, `TESSERA_WITNESS_PRIVATE_KEY_PEM`
+  (secret env only; never graph/CAS), `TESSERA_WITNESS_ALGORITHM`
+  (`ed25519` default or `ecdsa-p256-sha256`), `TESSERA_WITNESS_AGENT_LOG_IDS`
+  (comma-separated ≤32), `TESSERA_GOSSIP_API_ORIGIN`/`TESSERA_GOSSIP_API_TOKEN`
+  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS`
+  (1..64, default 32). Observes `GET /v1/transparency-logs/{logId}/verification`,
+  refuses untrusted/revoked/clean-checkpoint-failed logs, skips already-verified
+  or policy-excluded witness identities/algorithms, and submits detached
+  attestations through the API-only checkpoint route. Attestation only (no
+  signed-note cosignature or independent gossip).
+
 Not implemented yet:
-- witness-policy enforcement and witness-agent signing mode (witness roles/cosignature policy are governed by the registry; the sidecar does not enforce them or hold witness keys)
-- arbitrary peer-to-peer exchange or unauthenticated URL discovery beyond static peers, signed directories, and registry announcements
+- witness-policy storage/evaluation is owned by the registry; the sidecar only
+  reads verification output to avoid excluded submissions
+- witness-agent signed-note cosignature emission and independent gossip beyond
+  attestation submission
+- arbitrary peer-to-peer exchange or unauthenticated URL discovery beyond static
+  peers, signed directories, and registry announcements
 
 ### Why it exists
 

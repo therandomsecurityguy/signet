@@ -566,6 +566,36 @@ export type TransparencyLogWitness = {
   revoked_reason?: string;
 };
 
+export type TransparencyWitnessPolicyRecord = {
+  policy_version: number;
+  artifact_urn: string;
+  sha256: string;
+  log_id: string;
+  policy: {
+    required_quorum: number;
+    allowed_witness_ids: string[];
+    allowed_witness_algorithms: string[];
+    max_checkpoint_age_seconds: number | null;
+  };
+  created_by: string;
+  created_at: string;
+};
+
+export type TransparencyWitnessPolicyEvaluation = {
+  policy_version: number;
+  policy_artifact_urn: string;
+  policy_sha256: string;
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+  eligible_witness_ids: string[];
+  eligible_witness_count: number;
+  checkpoint_age_seconds: number | null;
+  satisfied: boolean;
+  violations: string[];
+};
+
 export type TransparencyLogDetails = {
   transparency_log: {
     urn: string;
@@ -578,6 +608,7 @@ export type TransparencyLogDetails = {
   current_checkpoint?: TransparencyLogCheckpoint;
   checkpoints: TransparencyLogCheckpoint[];
   witnesses: TransparencyLogWitness[];
+  witness_policy?: TransparencyWitnessPolicyRecord;
 };
 
 export type TransparencyWitnessCheck = {
@@ -693,6 +724,7 @@ export type TransparencyLogVerification = {
   witness_quorum_required: number;
   witness_quorum_met: boolean;
   witness_checks: TransparencyWitnessCheck[];
+  witness_policy?: TransparencyWitnessPolicyEvaluation;
   checkpoint_chain: TransparencyCheckpointChain;
   checkpoint_history: TransparencyLogCheckpoint[];
   observations: Array<Record<string, unknown>>;
@@ -708,7 +740,8 @@ export type TransparencyLogVerification = {
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'
     | 'consistency_failure'
-    | 'witness_quorum_unmet';
+    | 'witness_quorum_unmet'
+    | 'witness_policy_unmet';
 };
 
 export type TransparencyTimelineEvent = {

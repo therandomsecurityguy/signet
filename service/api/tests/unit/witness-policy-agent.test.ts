@@ -1,0 +1,411 @@
+import {
+  createHash,
+  generateKeyPairSync,
+  sign as signBytes,
+  verify as verifyBytes,
+  type KeyObject,
+} from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildAppDependencies } from '../../src/app/dependencies.js';
+import { buildApp } from '../../src/app/server.js';
+import { loadEnv } from '../../src/infrastructure/config/env.js';
+import {
+  runWitnessAgent,
+  type WitnessAgentResult,
+} from '../../../tessera-sidecar/src/witness-agent.js';
+
+async function buildTestApp() {
+  const env = loadEnv({
+    NODE_ENV: 'test',
+    LOG_LEVEL: 'silent',
+    DATABASE_URL: ':memory:',
+    REGISTRY_GRAPH_BACKEND: 'memory',
+  });
+  const deps = buildAppDependencies(env);
+  await deps.ready();
+  const { token } = await deps.apiKeys.create({ owner_label: 'Witness Policy Writer' });
+  return { app: buildApp(deps), token };
+}
+
+function authHeaders(token: string) {
+  return { 'content-type': 'application/json', Authorization: `Bearer ${token}` };
+}
+
+async function setupTransparentLog() {
+  const { app, token } = await buildTestApp();
+  const checkpointPair = generateKeyPairSync('ed25519');
+  const witnessPair = generateKeyPairSync('ed25519');
+  const otherWitnessPair = generateKeyPairSync('ed25519');
+  const registerKey = async (keyRef: string, publicKey: KeyObject) => {
+    const response = await app.request('/v1/public-keys', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        key_ref: keyRef,
+        algorithm: 'ed25519',
+        public_key_pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+        owner: 'operator',
+      }),
+    });
+    expect(response.status).toBe(201);
+  };
+  await registerKey('kms://test/checkpoint', checkpointPair.publicKey);
+  await registerKey('kms://test/witness-a', witnessPair.publicKey);
+  await registerKey('kms://test/witness-b', otherWitnessPair.publicKey);
+  const logResponse = await app.request('/v1/transparency-logs', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      log_id: 'policy-log',
+      origin: 'policy-log',
+      checkpoint_key_ref: 'kms://test/checkpoint',
+      witness_quorum: 1,
+    }),
+  });
+  expect(logResponse.status).toBe(201);
+  const attach = await app.request('/v1/transparency-logs/policy-log/witnesses', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      witness_id: 'witness-a',
+      key_ref: 'kms://test/witness-a',
+      witness_type: 'witness',
+    }),
+  });
+  expect(attach.status).toBe(201);
+  const leaf = createHash('sha256')
+    .update(Buffer.concat([Buffer.from([0x00]), Buffer.from('policy-entry', 'utf8')]))
+    .digest();
+  const root = `base64:${leaf.toString('base64')}`;
+  const body = `policy-log\n1\n${root}\n`;
+  const checkpointSig = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointPair.privateKey).toString('base64')}`;
+  const witnessSig = `base64:${signBytes(null, Buffer.from(body, 'utf8'), witnessPair.privateKey).toString('base64')}`;
+  const checkpoint = await app.request('/v1/transparency-logs/policy-log/checkpoints', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      checkpoint_body: body,
+      checkpoint_signature: checkpointSig,
+      witness_attestations: [{ witness_id: 'witness-a', signature: witnessSig }],
+    }),
+  });
+  expect(checkpoint.status).toBe(200);
+  return {
+    app,
+    token,
+    checkpointPair,
+    witnessPair,
+    witnessKeyPem: witnessPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  };
+}
+
+describe('transparency witness policy', () => {
+  it('stores monotonic immutable policy versions and evaluates verification policy blocks', async () => {
+    const { app, token } = await setupTransparentLog();
+
+    const empty = await app.request('/v1/transparency-logs/policy-log/witness-policy');
+    expect(empty.status).toBe(200);
+    await expect(empty.json()).resolves.toEqual({
+      log_id: 'policy-log',
+      current_policy: null,
+      history: [],
+    });
+
+    const first = await app.request('/v1/transparency-logs/policy-log/witness-policy', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        expected_version: 0,
+        policy: {
+          required_quorum: 1,
+          allowed_witness_ids: ['witness-a'],
+          allowed_witness_algorithms: ['ed25519'],
+          max_checkpoint_age_seconds: 3600,
+        },
+      }),
+    });
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as {
+      witness_policy: { policy_version: number; sha256: string; policy: Record<string, unknown> };
+      created: boolean;
+    };
+    expect(firstBody.created).toBe(true);
+    expect(firstBody.witness_policy).toMatchObject({
+      policy_version: 1,
+      log_id: 'policy-log',
+      policy: {
+        required_quorum: 1,
+        allowed_witness_ids: ['witness-a'],
+        allowed_witness_algorithms: ['ed25519'],
+        max_checkpoint_age_seconds: 3600,
+      },
+    });
+    expect(firstBody.witness_policy.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    // Exact replay with the original expected_version is idempotent.
+    const replay = await app.request('/v1/transparency-logs/policy-log/witness-policy', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        expected_version: 0,
+        policy: {
+          required_quorum: 1,
+          max_checkpoint_age_seconds: 3600,
+          allowed_witness_algorithms: ['ed25519'],
+          allowed_witness_ids: ['witness-a'],
+        },
+      }),
+    });
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toMatchObject({ created: false, witness_policy: { policy_version: 1 } });
+
+    // Stale/different update conflicts.
+    const conflict = await app.request('/v1/transparency-logs/policy-log/witness-policy', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        expected_version: 0,
+        policy: { required_quorum: 2 },
+      }),
+    });
+    expect(conflict.status).toBe(409);
+    await expect(conflict.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_WITNESS_POLICY_CONFLICT' },
+    });
+
+    const verification = await app.request('/v1/transparency-logs/policy-log/verification');
+    expect(verification.status).toBe(200);
+    const verified = (await verification.json()) as {
+      verification_status: string;
+      witness_policy: {
+        policy_version: number;
+        eligible_witness_ids: string[];
+        eligible_witness_count: number;
+        satisfied: boolean;
+        violations: string[];
+      };
+    };
+    expect(verified.verification_status).toBe('verified');
+    expect(verified.witness_policy).toMatchObject({
+      policy_version: 1,
+      eligible_witness_ids: ['witness-a'],
+      eligible_witness_count: 1,
+      satisfied: true,
+      violations: [],
+    });
+
+    // A stricter policy excludes the only verified witness and fails closed.
+    const second = await app.request('/v1/transparency-logs/policy-log/witness-policy', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        expected_version: 1,
+        policy: {
+          required_quorum: 1,
+          allowed_witness_ids: ['witness-b'],
+        },
+      }),
+    });
+    expect(second.status).toBe(201);
+    const stricter = await app.request('/v1/transparency-logs/policy-log/verification');
+    const stricterBody = (await stricter.json()) as {
+      verification_status: string;
+      witness_policy: {
+        policy_version: number;
+        eligible_witness_ids: string[];
+        satisfied: boolean;
+        violations: string[];
+      };
+    };
+    expect(stricterBody.verification_status).toBe('witness_policy_unmet');
+    expect(stricterBody.witness_policy).toMatchObject({
+      policy_version: 2,
+      eligible_witness_ids: [],
+      satisfied: false,
+      violations: ['witness_policy_quorum_unmet'],
+    });
+
+    const details = await app.request('/v1/transparency-logs/policy-log');
+    const detailsBody = (await details.json()) as {
+      witness_policy: { policy_version: number };
+    };
+    expect(detailsBody.witness_policy.policy_version).toBe(2);
+    const historyResponse = await app.request('/v1/transparency-logs/policy-log/witness-policy');
+    const historyBody = (await historyResponse.json()) as {
+      current_policy: { policy_version: number };
+      history: Array<{ policy_version: number }>;
+    };
+    expect(historyBody.current_policy.policy_version).toBe(2);
+    expect(historyBody.history.map((entry) => entry.policy_version)).toEqual([1, 2]);
+
+    // Invalid policy payloads and missing logs fail closed.
+    for (const policy of [
+      { required_quorum: 0 },
+      { required_quorum: 1, allowed_witness_algorithms: ['bogus-algorithm'] },
+      { required_quorum: 1, max_checkpoint_age_seconds: 0 },
+      { required_quorum: 1, extra: true },
+    ]) {
+      const invalid = await app.request('/v1/transparency-logs/policy-log/witness-policy', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ expected_version: 2, policy }),
+      });
+      expect(invalid.status).toBe(400);
+    }
+    const missing = await app.request('/v1/transparency-logs/missing-log/witness-policy');
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({
+      error: { code: 'TRANSPARENCY_LOG_NOT_FOUND' },
+    });
+  });
+});
+
+describe('sidecar witness agent', () => {
+  const pair = generateKeyPairSync('ed25519');
+  const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const body = 'policy-log\n7\nbase64:root\n';
+  const verificationPayload = (overrides: Record<string, unknown> = {}) => ({
+    verification_status: 'witness_quorum_unmet',
+    checkpoint_signature_valid: true,
+    checkpoint_consistency_verified: true,
+    trusted_checkpoint_key_resolved: true,
+    witness_checks: [],
+    transparency_log: {
+      transparency_log: {
+        urn: 'urn:sg:transparency-log:policy-log',
+        properties: { trust_status: 'trusted' },
+      },
+      current_checkpoint: {
+        checkpoint_body: body,
+        checkpoint_signature: 'base64:sig',
+        tree_size: 7,
+      },
+    },
+    ...overrides,
+  });
+
+  it('submits a verifiable witness attestation and skips already-witnessed logs', async () => {
+    const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({
+        url,
+        method: init?.method ?? 'GET',
+        ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
+      });
+      if (url.endsWith('/verification')) {
+        return new Response(JSON.stringify(verificationPayload()), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ checkpoint: { tree_size: 7 } }), { status: 200 });
+    }) as typeof fetch;
+
+    const results = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      fetchImpl,
+    });
+    expect(results).toEqual([
+      { logId: 'policy-log', status: 'attested', detail: 'attested checkpoint at tree size 7', treeSize: 7 },
+    ]);
+    expect(requests[0]).toMatchObject({
+      url: 'https://registry.example/v1/transparency-logs/policy-log/verification',
+      method: 'GET',
+    });
+    expect(requests[1]).toMatchObject({
+      url: 'https://registry.example/v1/transparency-logs/policy-log/checkpoints',
+      method: 'POST',
+    });
+    const attestations = requests[1]?.body?.['witness_attestations'] as Array<{ witness_id: string; signature: string }>;
+    expect(attestations[0]?.witness_id).toBe('witness-agent');
+    const signature = Buffer.from(attestations[0]!.signature.replace(/^base64:/, ''), 'base64');
+    expect(verifyBytes(null, Buffer.from(body, 'utf8'), publicKeyPem, signature)).toBe(true);
+
+    const already = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify(
+            verificationPayload({
+              witness_checks: [
+                { witness_id: 'witness-agent', verification_status: 'verified' },
+              ],
+            }),
+          ),
+          { status: 200 },
+        )) as typeof fetch,
+    });
+    expect(already[0]?.status).toBe('already_witnessed');
+  });
+
+  it('fails closed on untrusted/revoked logs and policy exclusion', async () => {
+    const makeFetch = (payload: Record<string, unknown>) =>
+      (async () =>
+        new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    const run = async (payload: Record<string, unknown>): Promise<WitnessAgentResult[]> =>
+      await runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem,
+        logIds: ['policy-log'],
+        fetchImpl: makeFetch(payload),
+      });
+    expect((await run(verificationPayload({ verification_status: 'log_revoked' })))[0]).toMatchObject({
+      status: 'failed',
+    });
+    expect(
+      (
+        await run(
+          verificationPayload({
+            transparency_log: {
+              transparency_log: { urn: 'urn:sg:transparency-log:policy-log', properties: { trust_status: 'revoked' } },
+              current_checkpoint: { checkpoint_body: body, checkpoint_signature: 'base64:sig', tree_size: 7 },
+            },
+          }),
+        )
+      )[0],
+    ).toMatchObject({ status: 'failed' });
+    const policyExcluded = await run(
+      verificationPayload({
+        witness_policy: {
+          allowed_witness_ids: ['other-witness'],
+          allowed_witness_algorithms: [],
+        },
+      }),
+    );
+    expect(policyExcluded[0]).toMatchObject({ status: 'skipped' });
+    const algorithmExcluded = await run(
+      verificationPayload({
+        witness_policy: {
+          allowed_witness_ids: [],
+          allowed_witness_algorithms: ['ml-dsa-65'],
+        },
+      }),
+    );
+    expect(algorithmExcluded[0]).toMatchObject({ status: 'skipped' });
+
+    await expect(
+      runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem: 'not a key',
+        logIds: ['policy-log'],
+        fetchImpl: makeFetch(verificationPayload()),
+      }),
+    ).rejects.toThrow(/private key/);
+  });
+});

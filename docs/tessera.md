@@ -168,12 +168,39 @@ Implemented since (gossip transport):
   announcements are candidate hints only — the registry remains the fail-closed
   checkpoint/cosignature verifier. Chart `witnessGossip.registryPeerAnnouncements`.
 
+- versioned API-only witness policies (`POST /v1/transparency-logs/{logId}/witness-policy`,
+  `transparency-logs:write`, audited; optimistic `expected_version` with
+  idempotent replay; CAS artifact + `TRANSPARENCY_WITNESS_POLICY` graph record
+  with monotonic versions): bounded required quorum (1..1000), optional allowed
+  witness ids (≤200), optional allowed witness key algorithms (trusted-key
+  algorithm strings), and optional max checkpoint age (1..365 days). Built-in
+  witness trust/revocation/distinctness/key-window/quorum checks are never
+  relaxed; policy evaluation is additive. `GET .../witness-policy` returns
+  current + immutable history; log details include the current policy;
+  verification includes an optional `witness_policy` block (`satisfied`,
+  `eligible_witness_ids`/count, checkpoint age, violations) and fails closed
+  with `verification_status: "witness_policy_unmet"` when unmet. Read-only
+  verification/log types are exposed through API/OpenAPI, MCP log/verification
+  tools, TS/Python SDK (`getTransparencyWitnessPolicy`/`get_transparency_witness_policy`),
+  and the webapp `/transparency` panels.
+- optional sidecar witness-agent mode (`witness-agent-main.ts`, disabled
+  default via chart `witnessAgent.enabled`): operator-provided witness id and
+  private key from deployment secret env refs only (never persisted to
+  graph/CAS), observes configured logs (≤32) through the registry verification
+  endpoint, fails closed on untrusted/revoked/invalid checkpoints, skips
+  witness identities/algorithms excluded by the active policy or already
+  verified, submits detached witness attestations (ed25519 or ecdsa-p256-sha256)
+  through the API-only checkpoint route with a bounded per-run submission cap;
+  registry still verifies attachment/trust/policy/signature fail-closed. This
+  bounded mode submits attestations only (no signed-note cosignature or
+  independent gossip).
+
 Not implemented yet:
 - open peer-to-peer gossip discovery beyond static peers, signed directories,
   and registry-hosted signed announcements (no arbitrary unauthenticated peer
   exchange)
-- first-class external Tessera witness policy integration and sidecar
-  witness-agent signing mode
+- witness-agent signed-note cosignature emission and independent witness gossip
+  beyond bounded attestation submission
 - split-view forensics beyond the registered checkpoint/observation evidence
   set (per-log deterministic observation provenance and split-view summary are
   implemented; cross-network discovery/monitoring remains proposed)

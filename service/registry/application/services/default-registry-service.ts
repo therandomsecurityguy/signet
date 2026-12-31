@@ -115,6 +115,12 @@ import {
   normalizeGossipPeerWitnessIds,
 } from './gossip-peer-announcements.js';
 import {
+  normalizeTransparencyWitnessPolicy,
+  WitnessPolicyError,
+  witnessPolicyCanonicalString,
+  witnessPolicyEnvelope,
+} from './witness-policy.js';
+import {
   canonicalizeValidationReport,
   projectValidationReportToJsonLd,
   type ValidationReportLayer,
@@ -2435,6 +2441,8 @@ export class DefaultRegistryService implements RegistryService {
         })
       : null;
     const gossipEvents = await this.listTransparencyGossipEvents(node.urn);
+    const witnessPolicyHistory = await this.readTransparencyWitnessPolicyHistory(node.urn);
+    const witnessPolicy = witnessPolicyHistory[witnessPolicyHistory.length - 1];
     const checkpointEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:hasCheckpoint');
     const checkpoints = (
       await Promise.all(
@@ -2488,6 +2496,290 @@ export class DefaultRegistryService implements RegistryService {
         )
       ).filter((value): value is import('../ports/registry-service.js').RegistryTransparencyWitnessSummary => Boolean(value)),
       gossip_events: gossipEvents,
+      ...(witnessPolicy ? { witness_policy: witnessPolicy } : {}),
+    };
+  }
+
+  async createTransparencyWitnessPolicy(
+    input: import('../ports/registry-service.js').CreateTransparencyWitnessPolicyInput,
+  ): Promise<CreateResult<import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy>> {
+    if (
+      typeof input.expected_version !== 'number' ||
+      !Number.isSafeInteger(input.expected_version) ||
+      input.expected_version < 0 ||
+      input.expected_version > 1_000_000
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_INVALID',
+        'expected_version must be a non-negative integer.',
+      );
+    }
+    let policy;
+    try {
+      policy = normalizeTransparencyWitnessPolicy(input.policy);
+    } catch (err) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_INVALID',
+        err instanceof WitnessPolicyError ? err.message : 'Invalid witness policy.',
+      );
+    }
+    let logId: string;
+    try {
+      logId = normalizeGossipPeerLogId(input.log_id);
+    } catch {
+      throw new RegistryCoreError('TRANSPARENCY_WITNESS_POLICY_INVALID', 'Invalid transparency log id.');
+    }
+    const log = await this.getTransparencyLog({ log_id: logId });
+    if (!log) {
+      throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    }
+    this.assertTransparencyLogTrusted(log);
+    const history = await this.readTransparencyWitnessPolicyHistory(log.transparency_log.urn);
+    const current = history[history.length - 1];
+    const currentVersion = current?.policy_version ?? 0;
+    if (currentVersion !== input.expected_version) {
+      if (
+        current &&
+        current.policy_version === input.expected_version + 1 &&
+        witnessPolicyCanonicalString(current.policy) === witnessPolicyCanonicalString(policy)
+      ) {
+        return { value: current, created: false };
+      }
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_CONFLICT',
+        `Witness policy version conflict: expected ${input.expected_version}, current ${currentVersion}.`,
+      );
+    }
+    const policyVersion = input.expected_version + 1;
+    const createdAt = nowIso();
+    const content = witnessPolicyEnvelope({
+      log_id: logId,
+      policy_version: policyVersion,
+      policy,
+      created_by: input.created_by,
+      created_at: createdAt,
+    });
+    const sha256 = sha256Hex(Buffer.from(content, 'utf8'));
+    const artifact = await this.deps.cas.put({
+      bytes: Buffer.from(content, 'utf8'),
+      media_type: 'application/json',
+      original_path: `transparency/witness-policies/${sanitizePathSegment(logId)}/${policyVersion}.json`,
+    });
+    if (artifact.sha256 !== sha256) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_CONFLICT',
+        'Witness policy CAS returned an unexpected digest.',
+      );
+    }
+    const urn = `urn:sg:transparency-witness-policy:${encodeURIComponent(logId)}:${policyVersion}`;
+    const proposed: GraphNode = {
+      urn,
+      entity_type: 'TRANSPARENCY_WITNESS_POLICY',
+      properties: {
+        log_id: logId,
+        policy_version: policyVersion,
+        required_quorum: policy.required_quorum,
+        allowed_witness_ids: policy.allowed_witness_ids,
+        allowed_witness_algorithms: policy.allowed_witness_algorithms,
+        ...(policy.max_checkpoint_age_seconds !== null
+          ? { max_checkpoint_age_seconds: policy.max_checkpoint_age_seconds }
+          : {}),
+        artifact_urn: artifactUrn(sha256),
+        sha256,
+        created_by: input.created_by,
+        created_at: createdAt,
+      },
+    };
+    const inserted = await this.deps.graph.insertNodeIfAbsent(proposed);
+    if (
+      !inserted.created ||
+      inserted.node.entity_type !== 'TRANSPARENCY_WITNESS_POLICY' ||
+      stringOrUndefined(inserted.node.properties['sha256']) !== sha256
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_CONFLICT',
+        `Witness policy version raced with different content for ${logId}.`,
+      );
+    }
+    await this.deps.graph.upsertEdge({
+      from_urn: log.transparency_log.urn,
+      to_urn: urn,
+      predicate: 'sg:hasWitnessPolicy',
+      properties: { policy_version: policyVersion },
+    });
+    const record = await this.toTransparencyWitnessPolicyRecord(inserted.node);
+    return { value: record, created: true };
+  }
+
+  async getTransparencyWitnessPolicy(input: {
+    log_id: string;
+  }): Promise<{ log_id: string; current_policy: import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy | null; history: import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy[] }> {
+    let logId: string;
+    try {
+      logId = normalizeGossipPeerLogId(input.log_id);
+    } catch {
+      throw new RegistryCoreError('TRANSPARENCY_WITNESS_POLICY_INVALID', 'Invalid transparency log id.');
+    }
+    const log = await this.getTransparencyLog({ log_id: logId });
+    if (!log) {
+      throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    }
+    const history = await this.readTransparencyWitnessPolicyHistory(log.transparency_log.urn);
+    return {
+      log_id: logId,
+      current_policy: history[history.length - 1] ?? null,
+      history,
+    };
+  }
+
+  private async readTransparencyWitnessPolicyHistory(
+    logUrn: string,
+  ): Promise<import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy[]> {
+    const edges = await this.deps.graph.listEdgesFrom(logUrn, 'sg:hasWitnessPolicy');
+    const records: import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy[] = [];
+    for (const edge of edges) {
+      const node = await this.deps.graph.getNode(edge.to_urn);
+      if (!node || node.entity_type !== 'TRANSPARENCY_WITNESS_POLICY') {
+        throw new RegistryCoreError(
+          'TRANSPARENCY_WITNESS_POLICY_INVALID',
+          'Stored witness policy record is missing or corrupt.',
+        );
+      }
+      records.push(await this.toTransparencyWitnessPolicyRecord(node));
+    }
+    records.sort((left, right) => left.policy_version - right.policy_version);
+    for (let index = 1; index < records.length; index += 1) {
+      if (records[index]!.policy_version <= records[index - 1]!.policy_version) {
+        throw new RegistryCoreError(
+          'TRANSPARENCY_WITNESS_POLICY_INVALID',
+          'Stored witness policy history has duplicate or non-monotonic versions.',
+        );
+      }
+    }
+    return records;
+  }
+
+  private async toTransparencyWitnessPolicyRecord(
+    node: GraphNode,
+  ): Promise<import('../ports/registry-service.js').RegistryTransparencyWitnessPolicy> {
+    const version = node.properties['policy_version'];
+    const logId = stringOrUndefined(node.properties['log_id']);
+    const sha256 = stringOrUndefined(node.properties['sha256']);
+    const artifact = stringOrUndefined(node.properties['artifact_urn']);
+    const createdBy = stringOrUndefined(node.properties['created_by']);
+    const createdAt = stringOrUndefined(node.properties['created_at']);
+    let policy;
+    try {
+      policy = normalizeTransparencyWitnessPolicy({
+        required_quorum: node.properties['required_quorum'],
+        ...(node.properties['allowed_witness_ids'] !== undefined
+          ? { allowed_witness_ids: node.properties['allowed_witness_ids'] }
+          : {}),
+        ...(node.properties['allowed_witness_algorithms'] !== undefined
+          ? { allowed_witness_algorithms: node.properties['allowed_witness_algorithms'] }
+          : {}),
+        ...(node.properties['max_checkpoint_age_seconds'] !== undefined
+          ? { max_checkpoint_age_seconds: node.properties['max_checkpoint_age_seconds'] }
+          : {}),
+      });
+    } catch {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_INVALID',
+        'Stored witness policy record is corrupt.',
+      );
+    }
+    if (
+      typeof version !== 'number' ||
+      !Number.isSafeInteger(version) ||
+      version < 1 ||
+      !logId ||
+      !sha256 ||
+      !artifact ||
+      artifact !== artifactUrn(sha256) ||
+      !createdBy ||
+      !createdAt
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WITNESS_POLICY_INVALID',
+        'Stored witness policy record is incomplete or corrupt.',
+      );
+    }
+    return {
+      policy_version: version,
+      artifact_urn: artifact,
+      sha256,
+      log_id: logId,
+      policy,
+      created_by: createdBy,
+      created_at: createdAt,
+    };
+  }
+
+  private async evaluateTransparencyWitnessPolicy(
+    log: import('../ports/registry-service.js').RegistryTransparencyLogDetails,
+    witnessChecks: Array<{
+      witness_id: string;
+      verification_status: string;
+    }>,
+    checkpoint: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails | null,
+  ): Promise<import('../ports/registry-service.js').RegistryTransparencyWitnessPolicyEvaluation | null> {
+    const record = log.witness_policy;
+    if (!record) return null;
+    const witnessById = new Map(log.witnesses.map((witness) => [witness.witness_id, witness]));
+    const eligible: string[] = [];
+    for (const check of witnessChecks) {
+      if (check.verification_status !== 'verified') continue;
+      if (eligible.includes(check.witness_id)) continue;
+      if (
+        record.policy.allowed_witness_ids.length > 0 &&
+        !record.policy.allowed_witness_ids.includes(check.witness_id)
+      ) {
+        continue;
+      }
+      if (record.policy.allowed_witness_algorithms.length > 0) {
+        const summary = witnessById.get(check.witness_id);
+        const material = summary?.key_ref
+          ? await this.resolveTrustedPublicKeyMaterial(summary.key_ref)
+          : null;
+        if (!material || !record.policy.allowed_witness_algorithms.includes(material.algorithm)) {
+          continue;
+        }
+      }
+      eligible.push(check.witness_id);
+    }
+    eligible.sort();
+    const violations: string[] = [];
+    if (eligible.length < record.policy.required_quorum) {
+      violations.push('witness_policy_quorum_unmet');
+    }
+    let checkpointAgeSeconds: number | null = null;
+    if (record.policy.max_checkpoint_age_seconds !== null) {
+      const occurredAt = checkpoint?.occurred_at;
+      const occurredMs = occurredAt ? Date.parse(occurredAt) : Number.NaN;
+      if (!checkpoint) {
+        violations.push('checkpoint_missing');
+      } else if (!Number.isFinite(occurredMs)) {
+        violations.push('checkpoint_freshness_unavailable');
+      } else {
+        checkpointAgeSeconds = Math.max(0, Math.floor((Date.parse(nowIso()) - occurredMs) / 1000));
+        if (checkpointAgeSeconds > record.policy.max_checkpoint_age_seconds) {
+          violations.push('checkpoint_too_old');
+        }
+      }
+    }
+    return {
+      policy_version: record.policy_version,
+      policy_artifact_urn: record.artifact_urn,
+      policy_sha256: record.sha256,
+      required_quorum: record.policy.required_quorum,
+      allowed_witness_ids: record.policy.allowed_witness_ids,
+      allowed_witness_algorithms: record.policy.allowed_witness_algorithms,
+      max_checkpoint_age_seconds: record.policy.max_checkpoint_age_seconds,
+      eligible_witness_ids: eligible,
+      eligible_witness_count: eligible.length,
+      checkpoint_age_seconds: checkpointAgeSeconds,
+      satisfied: violations.length === 0,
+      violations,
     };
   }
 
@@ -3670,6 +3962,7 @@ export class DefaultRegistryService implements RegistryService {
         checkpoints: log.checkpoints,
         disagreements: [],
       });
+      const emptyPolicy = await this.evaluateTransparencyWitnessPolicy(log, [], null);
       return {
         transparency_log: log,
         checkpoint_signature_valid: false,
@@ -3684,6 +3977,7 @@ export class DefaultRegistryService implements RegistryService {
         ...emptyForensics,
         disagreements: [],
         gossip_events: log.gossip_events,
+        ...(emptyPolicy ? { witness_policy: emptyPolicy } : {}),
         verification_status: logTrustFailure ?? 'missing_checkpoint',
       };
     }
@@ -3719,6 +4013,11 @@ export class DefaultRegistryService implements RegistryService {
     const quorum = numberOrUndefined(log.transparency_log.properties['witness_quorum']) ?? 0;
     const validWitnesses = witnessChecks.filter((check) => check.verification_status === 'verified').length;
     const witnessQuorumMet = validWitnesses >= quorum;
+    const witnessPolicyEvaluation = await this.evaluateTransparencyWitnessPolicy(
+      log,
+      witnessChecks,
+      checkpoint,
+    );
     return {
       transparency_log: log,
       checkpoint_signature_valid: Boolean(checkpointSignatureValid),
@@ -3733,6 +4032,7 @@ export class DefaultRegistryService implements RegistryService {
       ...forensics,
       disagreements,
       gossip_events: gossipEvents,
+      ...(witnessPolicyEvaluation ? { witness_policy: witnessPolicyEvaluation } : {}),
       verification_status: logTrustFailure ?? (
         disagreements.length > 0
           ? 'consistency_failure'
@@ -3744,7 +4044,9 @@ export class DefaultRegistryService implements RegistryService {
               ? 'consistency_failure'
               : !witnessQuorumMet
                 ? 'witness_quorum_unmet'
-                : 'verified'
+                : witnessPolicyEvaluation && !witnessPolicyEvaluation.satisfied
+                  ? 'witness_policy_unmet'
+                  : 'verified'
       ),
     };
   }

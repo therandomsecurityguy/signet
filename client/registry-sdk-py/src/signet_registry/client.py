@@ -303,6 +303,14 @@ class RegistryClient:
     def get_transparency_log_timeline(self, log_id: str) -> dict[str, Any]:
         return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}/timeline")
 
+    def get_transparency_witness_policy(self, log_id: str) -> dict[str, Any]:
+        """Read-only current and historical transparency witness policy."""
+        if not isinstance(log_id, str) or len(log_id) < 1 or len(log_id) > 500:
+            raise RegistryClientError("log_id must be a string between 1 and 500.", 400)
+        return self._get_json(
+            f"/v1/transparency-logs/{_segment(log_id)}/witness-policy"
+        )
+
     def list_gossip_peer_announcements(
         self,
         *,

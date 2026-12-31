@@ -27,7 +27,9 @@ that owns Terraform state and applies them.
   optional `peerDirectoryTokenSecretKey` bearer auth and optional
   `peerDirectoryTrustedKeysSecretKey`/`peerDirectoryTokensSecretKey` signed
   directory verification; `witnessGossip.registryPeerAnnouncements` opts into
-  signed registry-hosted peer announcements). Backing stores: RDS Postgres, ElastiCache
+  signed registry-hosted peer announcements); optional `witnessAgent` CronJob
+  (disabled default; needs operator-seeded `witness-agent-witness-id` and
+  `witness-agent-private-key` plus a `transparency-logs:write` API key). Backing stores: RDS Postgres, ElastiCache
   Redis, S3 artifacts, Secrets Manager — all provisioned by the `signet-data`
   module.
   - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the

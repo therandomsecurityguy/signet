@@ -322,6 +322,15 @@ export class RegistryClient {
     );
   }
 
+  /** Read-only current and historical transparency witness policy. */
+  async getTransparencyWitnessPolicy(logId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/transparency-logs/{logId}/witness-policy', {
+        params: { path: { logId } },
+      }),
+    );
+  }
+
   /** Read-only discovery list of signed gossip peer announcements. */
   async listGossipPeerAnnouncements(input?: { log_id?: string; active_only?: boolean }) {
     return this.unwrap(

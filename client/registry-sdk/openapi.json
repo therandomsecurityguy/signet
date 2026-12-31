@@ -30361,6 +30361,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -30528,6 +30596,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -31810,6 +31946,667 @@
         }
       }
     },
+    "/v1/transparency-logs/{logId}/witness-policy": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "logId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current and historical witness policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "current_policy": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "policy_version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true
+                          },
+                          "artifact_urn": {
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "policy": {
+                            "type": "object",
+                            "properties": {
+                              "required_quorum": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              },
+                              "allowed_witness_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "allowed_witness_algorithms": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "max_checkpoint_age_seconds": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              }
+                            },
+                            "required": [
+                              "required_quorum",
+                              "allowed_witness_ids",
+                              "allowed_witness_algorithms",
+                              "max_checkpoint_age_seconds"
+                            ]
+                          },
+                          "created_by": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "policy_version",
+                          "artifact_urn",
+                          "sha256",
+                          "log_id",
+                          "policy",
+                          "created_by",
+                          "created_at"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "log_id",
+                    "current_policy",
+                    "history"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid transparency log id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Transparency log not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "logId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "policy": {
+                    "type": "object",
+                    "properties": {
+                      "required_quorum": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "allowed_witness_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "maxItems": 200
+                      },
+                      "allowed_witness_algorithms": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "maxItems": 20
+                      },
+                      "max_checkpoint_age_seconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 31536000
+                      }
+                    },
+                    "required": [
+                      "required_quorum"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "policy"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Witness policy already exists (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "witness_policy",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Witness policy created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "witness_policy",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid witness policy payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Transparency log not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/transparency-logs/{logId}": {
       "get": {
         "parameters": [
@@ -31979,6 +32776,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -32822,6 +33687,83 @@
                         ]
                       }
                     },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "policy_artifact_urn": {
+                          "type": "string"
+                        },
+                        "policy_sha256": {
+                          "type": "string"
+                        },
+                        "required_quorum": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "allowed_witness_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "allowed_witness_algorithms": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "max_checkpoint_age_seconds": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "eligible_witness_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "eligible_witness_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "checkpoint_age_seconds": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 0
+                        },
+                        "satisfied": {
+                          "type": "boolean"
+                        },
+                        "violations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "policy_artifact_urn",
+                        "policy_sha256",
+                        "required_quorum",
+                        "allowed_witness_ids",
+                        "allowed_witness_algorithms",
+                        "max_checkpoint_age_seconds",
+                        "eligible_witness_ids",
+                        "eligible_witness_count",
+                        "checkpoint_age_seconds",
+                        "satisfied",
+                        "violations"
+                      ]
+                    },
                     "verification_status": {
                       "type": "string",
                       "enum": [
@@ -32832,7 +33774,8 @@
                         "missing_checkpoint_key",
                         "checkpoint_signature_invalid",
                         "consistency_failure",
-                        "witness_quorum_unmet"
+                        "witness_quorum_unmet",
+                        "witness_policy_unmet"
                       ]
                     }
                   },
@@ -33507,6 +34450,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -33850,6 +34861,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -34017,6 +35096,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
@@ -34352,6 +35499,74 @@
                           "key_ref"
                         ]
                       }
+                    },
+                    "witness_policy": {
+                      "type": "object",
+                      "properties": {
+                        "policy_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "required_quorum": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "allowed_witness_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "allowed_witness_algorithms": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "max_checkpoint_age_seconds": {
+                              "type": "integer",
+                              "nullable": true,
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            }
+                          },
+                          "required": [
+                            "required_quorum",
+                            "allowed_witness_ids",
+                            "allowed_witness_algorithms",
+                            "max_checkpoint_age_seconds"
+                          ]
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "policy_version",
+                        "artifact_urn",
+                        "sha256",
+                        "log_id",
+                        "policy",
+                        "created_by",
+                        "created_at"
+                      ]
                     }
                   },
                   "required": [
