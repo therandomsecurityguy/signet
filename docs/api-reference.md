@@ -509,6 +509,8 @@ input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs/{logId}` | Get transparency log |
 | GET | `/v1/transparency-logs/{logId}/verification` | Log verification |
 | GET | `/v1/transparency-logs/{logId}/timeline` | Log timeline |
+| GET | `/v1/transparency-logs/{logId}/witness-policy` | Current and historical witness policy |
+| POST | `/v1/transparency-logs/{logId}/witness-policy` | Create a new witness policy version (API-only write) |
 | GET | `/v1/transparency-logs/gossip-peer-announcements` | List signed gossip peer announcements (optional `log_id`, `active_only`) |
 | GET | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | List one log's signed gossip peer announcements |
 | POST | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | Record a signed gossip peer announcement (API-only write) |
@@ -613,6 +615,22 @@ enforced at attachment: a second witness id bound to the same key material
 (same key reference or identical PEM) on one log is rejected with
 `TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the same key may witness different
 logs.
+
+Versioned witness policies (`POST /v1/transparency-logs/{logId}/witness-policy`,
+`transparency-logs:write`, audited) require `expected_version` (0 for first
+policy; optimistic concurrency, exact replay idempotent, stale/different 409
+`TRANSPARENCY_WITNESS_POLICY_CONFLICT`) and a strict `policy` object: bounded
+`required_quorum` 1..1000, optional `allowed_witness_ids` (≤200), optional
+`allowed_witness_algorithms` (supported trusted-key algorithms), and optional
+`max_checkpoint_age_seconds` 1..31536000. Invalid input returns 400
+`TRANSPARENCY_WITNESS_POLICY_INVALID`. Policies are immutable CAS artifacts +
+`TRANSPARENCY_WITNESS_POLICY` graph records with monotonic versions; built-in
+witness checks are never relaxed. `GET /v1/transparency-logs/{logId}/witness-policy`
+returns `current_policy` and immutable `history`; log details expose
+`witness_policy`; `GET .../verification` adds `witness_policy`
+(`satisfied`, `eligible_witness_ids`/count, `checkpoint_age_seconds`,
+`violations`) and returns `verification_status: "witness_policy_unmet"` when
+the policy is not satisfied (after built-in trust/quorum checks).
 
 Signed gossip peer announcements (`POST /v1/transparency-logs/{logId}/gossip-peer-announcements`,
 `transparency-logs:write`, audited) require an existing trusted log, the log's

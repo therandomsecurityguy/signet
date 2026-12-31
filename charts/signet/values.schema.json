@@ -910,6 +910,40 @@
           "type": "string"
         }
       }
+    },
+    "witnessAgent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "logIds": {
+          "type": "string",
+          "description": "Comma-separated transparency log ids to witness (bounded 32 logs)."
+        },
+        "witnessIdSecretKey": {
+          "type": "string"
+        },
+        "privateKeySecretKey": {
+          "type": "string"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["ed25519", "ecdsa-p256-sha256"]
+        },
+        "maxSubmissions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "apiTokenSecretKey": {
+          "type": "string"
+        }
+      }
     }
   },
   "$defs": {

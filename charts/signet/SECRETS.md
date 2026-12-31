@@ -56,7 +56,10 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   `witness-gossip-directory-keys` / `witness-gossip-directory-tokens` (signed
   peer-directory trusted public-key map and local token-ref map, only when
   `witnessGossip.peerDirectoryUrl` sets
-  `peerDirectoryTrustedKeysSecretKey` / `peerDirectoryTokensSecretKey`).
+  `peerDirectoryTrustedKeysSecretKey` / `peerDirectoryTokensSecretKey`),
+  and optionally `witness-agent-witness-id` / `witness-agent-private-key`
+  (witness-agent mode identity and private key, only when `witnessAgent.enabled`;
+  supplied only as process env secret refs and never persisted to graph/CAS).
 
 The `revalidation`, `webhookDelivery`, `workspaceExpiry`, and `tufTimestamp`
 CronJobs are the

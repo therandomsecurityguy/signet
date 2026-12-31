@@ -272,6 +272,19 @@ witnessGossip:
   observerId: signet-gossip-dialer
   apiTokenSecretKey: witness-gossip-api-key
 
+# Optional sidecar witness-agent mode (attestation only; disabled default).
+# The witness private key and identity are operator-seeded release-secret keys,
+# supplied only as process env at runtime and never persisted to graph/CAS.
+witnessAgent:
+  enabled: false
+  schedule: "*/15 * * * *"
+  logIds: ""
+  witnessIdSecretKey: witness-agent-witness-id
+  privateKeySecretKey: witness-agent-private-key
+  algorithm: ed25519
+  maxSubmissions: 32
+  apiTokenSecretKey: witness-gossip-api-key
+
 # Fuseki graph backend (registry metadata store).
 fuseki:
   enabled: true

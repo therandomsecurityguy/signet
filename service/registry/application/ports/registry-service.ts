@@ -425,6 +425,7 @@ export type RegistryTransparencyLogDetails = {
   checkpoints: RegistryTransparencyCheckpointDetails[];
   witnesses: RegistryTransparencyWitnessSummary[];
   gossip_events: RegistryTransparencyGossipEvent[];
+  witness_policy?: RegistryTransparencyWitnessPolicy;
 };
 
 export type RegistryArtifactRetention = {
@@ -526,6 +527,52 @@ export type RegistryGossipPeerAnnouncement = {
 export type ListGossipPeerAnnouncementsInput = {
   log_id?: string;
   active_only?: boolean;
+};
+
+export type TransparencyWitnessPolicyInput = {
+  required_quorum: number;
+  allowed_witness_ids?: string[];
+  allowed_witness_algorithms?: string[];
+  max_checkpoint_age_seconds?: number;
+};
+
+export type TransparencyWitnessPolicy = {
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+};
+
+export type RegistryTransparencyWitnessPolicy = {
+  policy_version: number;
+  artifact_urn: string;
+  sha256: string;
+  log_id: string;
+  policy: TransparencyWitnessPolicy;
+  created_by: string;
+  created_at: string;
+};
+
+export type CreateTransparencyWitnessPolicyInput = {
+  log_id: string;
+  expected_version: number;
+  policy: TransparencyWitnessPolicyInput;
+  created_by: string;
+};
+
+export type RegistryTransparencyWitnessPolicyEvaluation = {
+  policy_version: number;
+  policy_artifact_urn: string;
+  policy_sha256: string;
+  required_quorum: number;
+  allowed_witness_ids: string[];
+  allowed_witness_algorithms: string[];
+  max_checkpoint_age_seconds: number | null;
+  eligible_witness_ids: string[];
+  eligible_witness_count: number;
+  checkpoint_age_seconds: number | null;
+  satisfied: boolean;
+  violations: string[];
 };
 
 export type CreateTransparencyGossipEventInput = {
@@ -2692,7 +2739,8 @@ export type RegistryTransparencyLogVerification = {
     | 'missing_checkpoint_key'
     | 'checkpoint_signature_invalid'
     | 'consistency_failure'
-    | 'witness_quorum_unmet';
+    | 'witness_quorum_unmet'
+    | 'witness_policy_unmet';
   checkpoint_chain: RegistryTransparencyCheckpointChain;
   checkpoint_history: RegistryTransparencyCheckpointDetails[];
   observations: RegistryTransparencyCheckpointObservation[];
@@ -2700,6 +2748,7 @@ export type RegistryTransparencyLogVerification = {
   split_view: RegistryTransparencySplitViewForensics;
   disagreements: RegistryTransparencyCheckpointDisagreement[];
   gossip_events: RegistryTransparencyGossipEvent[];
+  witness_policy?: RegistryTransparencyWitnessPolicyEvaluation;
 };
 
 export type RegistryTransparencyTimelineEvent = {
@@ -2777,6 +2826,12 @@ export interface RegistryService {
   getTransparencyLogVerification(input: { log_id: string }): Promise<RegistryTransparencyLogVerification | null>;
   getTransparencyWitnessCoverage(input?: { include_scoring?: boolean }): Promise<RegistryTransparencyWitnessCoverage>;
   getTransparencyLogTimeline(input: { log_id: string }): Promise<{ events: RegistryTransparencyTimelineEvent[] } | null>;
+  createTransparencyWitnessPolicy(
+    input: CreateTransparencyWitnessPolicyInput,
+  ): Promise<CreateResult<RegistryTransparencyWitnessPolicy>>;
+  getTransparencyWitnessPolicy(input: {
+    log_id: string;
+  }): Promise<{ log_id: string; current_policy: RegistryTransparencyWitnessPolicy | null; history: RegistryTransparencyWitnessPolicy[] }>;
   createGossipPeerAnnouncement(
     input: CreateGossipPeerAnnouncementInput,
   ): Promise<CreateResult<RegistryGossipPeerAnnouncement>>;

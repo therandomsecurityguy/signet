@@ -1403,6 +1403,12 @@ function renderDigestValue(value: string | null | undefined): string {
   return `<code title="${escapeHtml(value)}">${escapeHtml(shortDigest(value))}</code> ${copyButton(value)}`;
 }
 
+function renderSimpleTextList(values: string[]): string {
+  return values.length > 0
+    ? values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ')
+    : '<span class="muted">—</span>';
+}
+
 function renderNullableText(value: string | null | undefined): string {
   return value === null || value === undefined || value === ''
     ? '<span class="muted">—</span>'
@@ -2997,6 +3003,19 @@ function renderTransparencyLogPanel(input: {
       ${currentCheckpoint}
       <h3>Witnesses</h3>
       ${witnesses}
+      <h3>Witness policy</h3>
+      ${
+        details.witness_policy
+          ? `<div class="kv">
+        ${kvRow('policy_version', `<code>${escapeHtml(String(details.witness_policy.policy_version))}</code>`)}
+        ${kvRow('required_quorum', `<code>${escapeHtml(String(details.witness_policy.policy.required_quorum))}</code>`)}
+        ${kvRow('allowed_witness_ids', renderSimpleTextList(details.witness_policy.policy.allowed_witness_ids))}
+        ${kvRow('allowed_witness_algorithms', renderSimpleTextList(details.witness_policy.policy.allowed_witness_algorithms))}
+        ${kvRow('max_checkpoint_age_seconds', details.witness_policy.policy.max_checkpoint_age_seconds === null ? '<span class="muted">—</span>' : `<code>${escapeHtml(String(details.witness_policy.policy.max_checkpoint_age_seconds))}</code>`)}
+        ${kvRow('policy_sha256', renderDigestValue(details.witness_policy.sha256))}
+      </div>`
+          : '<div class="empty"><p>No witness policy recorded.</p></div>'
+      }
       <p class="button-row">
         <a role="button" class="secondary" href="/transparency">Clear selection</a>
       </p>
@@ -3174,6 +3193,13 @@ function renderTransparencyVerificationPanel(verification: TransparencyLogVerifi
         ${kvRow('trusted_checkpoint_key_resolved', renderTransparencyOptionalBoolean(verification.trusted_checkpoint_key_resolved))}
         ${kvRow('witness_quorum_required', `<code>${escapeHtml(String(verification.witness_quorum_required))}</code>`)}
         ${kvRow('witness_quorum_met', renderTransparencyOptionalBoolean(verification.witness_quorum_met))}
+        ${
+          verification.witness_policy
+            ? `${kvRow('witness_policy.satisfied', renderTransparencyOptionalBoolean(verification.witness_policy.satisfied))}
+        ${kvRow('witness_policy.eligible_witness_count', `<code>${escapeHtml(String(verification.witness_policy.eligible_witness_count))}</code>`)}
+        ${kvRow('witness_policy.violations', renderSimpleTextList(verification.witness_policy.violations))}`
+            : ''
+        }
         ${kvRow('Observations recorded', `<code>${escapeHtml(String(verification.observations.length))}</code>`)}
         ${kvRow('Gossip events recorded', `<code>${escapeHtml(String(verification.gossip_events.length))}</code>`)}
       </div>
