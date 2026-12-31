@@ -28,19 +28,28 @@ import { createHash } from 'node:crypto';
 
 import { canonicalJsonString } from './canonical-json.js';
 import { formatOntologyImportRef } from './ontology-imports.js';
+import {
+  ontologyProfileSupportsEquivalentProperty,
+  ontologyProfileSupportsNestedExpressions,
+  ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsSkosMapping,
+  type OntologyReasoningProfile,
+} from './ontology-profiles.js';
 import type {
   OntologyClassExpression,
   OntologyConcept,
   OntologyDocument,
   OntologyEquivalence,
   OntologyPropertyDefinition,
-  OntologyReasoningProfile,
   OntologySubclassExpression,
 } from './ontology-validator.js';
 
 export const ONTOLOGY_MAX_CONCEPTS = 4096;
 export const ONTOLOGY_MAX_EXPRESSIONS = 1024;
 export const ONTOLOGY_MAX_PROPERTIES = 512;
+export const ONTOLOGY_MAX_ALIASES = 64;
+export const ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH = 4;
+export const ONTOLOGY_MAX_NESTED_EXPRESSION_NODES = 4096;
 export const ONTOLOGY_MAX_DISJOINT_PAIRS = 100_000;
 export const ONTOLOGY_MAX_FIXPOINT_ROUNDS = 512;
 export const ONTOLOGY_MAX_REASONING_STEPS = 2_000_000;
@@ -59,6 +68,7 @@ export type NormalizedOntologyProperty = {
   id: string;
   label?: string;
   super_properties: string[];
+  equivalent_properties?: string[];
   domain: string[];
   range: string[];
 };
@@ -111,30 +121,185 @@ export class OntologyNormalizationError extends Error {
 
 export function ontologyHasV2Axioms(document: OntologyDocument): boolean {
   return (
-    document.reasoning_profile === 'signet-owl-profile-v2' ||
-    document.reasoning_profile === 'signet-owl-profile-v3' ||
-    document.reasoning_profile === 'signet-owl-profile-v4' ||
+    (document.reasoning_profile !== undefined &&
+      document.reasoning_profile !== 'signet-owl-profile-v1') ||
     (document.equivalences !== undefined && document.equivalences.length > 0) ||
     (document.subclass_expressions !== undefined && document.subclass_expressions.length > 0) ||
-    (document.properties !== undefined && document.properties.length > 0)
+    (document.properties !== undefined && document.properties.length > 0) ||
+    document.concepts.some(
+      (concept) => (concept.aliases !== undefined && concept.aliases.length > 0),
+    )
   );
+}
+
+export type NormalizeClassExpressionOptions = {
+  allowNested?: boolean;
+  depth?: number;
+  nodeBudget?: { nodes: number };
+};
+
+function isFlatMembersExpression(
+  expression: OntologyClassExpression,
+): expression is
+  | { type: 'union'; members: string[] }
+  | { type: 'intersection'; members: string[] } {
+  return (
+    (expression.type === 'union' || expression.type === 'intersection') &&
+    'members' in expression
+  );
+}
+
+function isNestedOperandsExpression(
+  expression: OntologyClassExpression,
+): expression is
+  | { type: 'union'; operands: OntologyClassExpression[] }
+  | { type: 'intersection'; operands: OntologyClassExpression[] } {
+  return (
+    (expression.type === 'union' || expression.type === 'intersection') &&
+    'operands' in expression
+  );
+}
+
+export function classExpressionNodeCount(expression: OntologyClassExpression): number {
+  let count = 0;
+  const stack: OntologyClassExpression[] = [expression];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    count += 1;
+    if (current.type === 'class') continue;
+    if (current.type === 'complement') {
+      if ('id' in current) count += 1;
+      else stack.push(current.operand);
+      continue;
+    }
+    if (current.type === 'restriction') {
+      if ('target' in current) count += 1;
+      else stack.push(current.operand);
+      continue;
+    }
+    if ('members' in current) {
+      count += current.members.length;
+    } else {
+      for (const operand of current.operands) stack.push(operand);
+    }
+  }
+  return count;
+}
+
+export function classExpressionNestingDepth(expression: OntologyClassExpression): number {
+  let maxDepth = 0;
+  const stack: Array<[OntologyClassExpression, number]> = [[expression, 0]];
+  while (stack.length > 0) {
+    const [current, level] = stack.pop()!;
+    if (current.type === 'class') continue;
+    if (level > maxDepth) maxDepth = level;
+    if (current.type === 'complement') {
+      if ('operand' in current) stack.push([current.operand, level + 1]);
+      continue;
+    }
+    if (current.type === 'restriction') {
+      if ('operand' in current) stack.push([current.operand, level + 1]);
+      continue;
+    }
+    if ('operands' in current) {
+      for (const operand of current.operands) stack.push([operand, level + 1]);
+    }
+  }
+  return maxDepth;
+}
+
+export function classExpressionContainsRestriction(expression: OntologyClassExpression): boolean {
+  if (expression.type === 'restriction') return true;
+  if (expression.type === 'class') return false;
+  if (expression.type === 'complement') {
+    return !('id' in expression) && classExpressionContainsRestriction(expression.operand);
+  }
+  if (isFlatMembersExpression(expression)) return false;
+  return expression.operands.some(classExpressionContainsRestriction);
+}
+
+export function classExpressionRestrictionCount(expression: OntologyClassExpression): number {
+  if (expression.type === 'restriction') {
+    return 1 + ('operand' in expression ? classExpressionRestrictionCount(expression.operand) : 0);
+  }
+  if (expression.type === 'class') return 0;
+  if (expression.type === 'complement') {
+    return 'operand' in expression ? classExpressionRestrictionCount(expression.operand) : 0;
+  }
+  if (isFlatMembersExpression(expression)) return 0;
+  return expression.operands.reduce(
+    (sum, operand) => sum + classExpressionRestrictionCount(operand),
+    0,
+  );
+}
+
+export function classExpressionHasNestedForm(expression: OntologyClassExpression): boolean {
+  if (expression.type === 'class') return false;
+  if (expression.type === 'complement') {
+    return 'operand' in expression;
+  }
+  if (expression.type === 'restriction') {
+    return 'operand' in expression;
+  }
+  return 'operands' in expression;
 }
 
 export function normalizeClassExpression(
   expression: OntologyClassExpression,
   known: ReadonlySet<string>,
   knownProperties: ReadonlySet<string> = new Set(),
+  options: NormalizeClassExpressionOptions = {},
 ): OntologyClassExpression {
-  if (expression.type === 'class' || expression.type === 'complement') {
+  const allowNested = options.allowNested === true;
+  const depth = options.depth ?? 0;
+  if (options.nodeBudget) {
+    options.nodeBudget.nodes += 1;
+    if (options.nodeBudget.nodes > ONTOLOGY_MAX_NESTED_EXPRESSION_NODES) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology class expressions exceed the total node limit of ${ONTOLOGY_MAX_NESTED_EXPRESSION_NODES}.`,
+      );
+    }
+  }
+  if (expression.type === 'class') {
     if (typeof expression.id !== 'string' || !known.has(expression.id)) {
       throw new OntologyNormalizationError(
         'OWL_UNKNOWN_CONCEPT',
         `Class expression references unknown class: ${String(expression.id)}`,
       );
     }
-    return expression.type === 'class'
-      ? { type: 'class', id: expression.id }
-      : { type: 'complement', id: expression.id };
+    return { type: 'class', id: expression.id };
+  }
+  if (depth > ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH) {
+    throw new OntologyNormalizationError(
+      'OWL_LIMIT_EXCEEDED',
+      `Nested class expression depth exceeds ${ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH}.`,
+    );
+  }
+  const nestedOptions: NormalizeClassExpressionOptions = {
+    allowNested,
+    depth: depth + 1,
+    ...(options.nodeBudget ? { nodeBudget: options.nodeBudget } : {}),
+  };
+  if (expression.type === 'complement') {
+    if ('id' in expression) {
+      if (typeof expression.id !== 'string' || !known.has(expression.id)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Class expression references unknown class: ${String(expression.id)}`,
+        );
+      }
+      return { type: 'complement', id: expression.id };
+    }
+    if (!allowNested) {
+      throw new OntologyNormalizationError(
+        'OWL_NESTED_EXPRESSION_UNSUPPORTED',
+        'Nested class expressions require reasoning_profile "signet-owl-profile-v7".',
+      );
+    }
+    const operand = normalizeClassExpression(expression.operand, known, knownProperties, nestedOptions);
+    if (operand.type === 'class') return { type: 'complement', id: operand.id };
+    return { type: 'complement', operand };
   }
   if (expression.type === 'restriction') {
     if (typeof expression.property !== 'string' || !knownProperties.has(expression.property)) {
@@ -149,20 +314,43 @@ export function normalizeClassExpression(
         'Restriction quantifier must be some or all.',
       );
     }
-    if (typeof expression.target !== 'string' || !known.has(expression.target)) {
+    if ('target' in expression) {
+      if (typeof expression.target !== 'string' || !known.has(expression.target)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Restriction references unknown target class: ${String(expression.target)}`,
+        );
+      }
+      return {
+        type: 'restriction',
+        property: expression.property,
+        quantifier: expression.quantifier,
+        target: expression.target,
+      };
+    }
+    if (!allowNested) {
       throw new OntologyNormalizationError(
-        'OWL_UNKNOWN_CONCEPT',
-        `Restriction references unknown target class: ${String(expression.target)}`,
+        'OWL_NESTED_EXPRESSION_UNSUPPORTED',
+        'Nested class expressions require reasoning_profile "signet-owl-profile-v7".',
       );
+    }
+    const operand = normalizeClassExpression(expression.operand, known, knownProperties, nestedOptions);
+    if (operand.type === 'class') {
+      return {
+        type: 'restriction',
+        property: expression.property,
+        quantifier: expression.quantifier,
+        target: operand.id,
+      };
     }
     return {
       type: 'restriction',
       property: expression.property,
       quantifier: expression.quantifier,
-      target: expression.target,
+      operand,
     };
   }
-  if (expression.type === 'union' || expression.type === 'intersection') {
+  if (isFlatMembersExpression(expression)) {
     if (!Array.isArray(expression.members) || expression.members.length === 0) {
       throw new OntologyNormalizationError(
         'OWL_EXPRESSION_ARITY_INVALID',
@@ -179,11 +367,52 @@ export function normalizeClassExpression(
     }
     const members = [...new Set(expression.members)].sort(compareText);
     if (members.length === 1) return { type: 'class', id: members[0]! };
-    return { type: expression.type, members };
+    return expression.type === 'union'
+      ? { type: 'union', members }
+      : { type: 'intersection', members };
+  }
+  if (isNestedOperandsExpression(expression)) {
+    if (!allowNested) {
+      throw new OntologyNormalizationError(
+        'OWL_NESTED_EXPRESSION_UNSUPPORTED',
+        'Nested class expressions require reasoning_profile "signet-owl-profile-v7".',
+      );
+    }
+    if (!Array.isArray(expression.operands) || expression.operands.length === 0) {
+      throw new OntologyNormalizationError(
+        'OWL_EXPRESSION_ARITY_INVALID',
+        `${expression.type} class expression requires at least one operand.`,
+      );
+    }
+    const byKey = new Map<string, OntologyClassExpression>();
+    for (const operand of expression.operands) {
+      const normalized = normalizeClassExpression(
+        operand,
+        known,
+        knownProperties,
+        nestedOptions,
+      );
+      byKey.set(classExpressionKey(normalized), normalized);
+    }
+    const operands = [...byKey.entries()]
+      .sort((left, right) => compareText(left[0], right[0]))
+      .map(([, value]) => value);
+    if (operands.length === 1) return operands[0]!;
+    if (operands.every((operand) => operand.type === 'class')) {
+      const members = operands
+        .map((operand) => (operand as { type: 'class'; id: string }).id)
+        .sort(compareText);
+      return expression.type === 'union'
+        ? { type: 'union', members }
+        : { type: 'intersection', members };
+    }
+    return expression.type === 'union'
+      ? { type: 'union', operands }
+      : { type: 'intersection', operands };
   }
   throw new OntologyNormalizationError(
     'OWL_EXPRESSION_INVALID',
-    'Class expression type must be class, union, intersection, or complement.',
+    'Class expression type must be class, union, intersection, complement, or restriction.',
   );
 }
 
@@ -211,6 +440,8 @@ function pairKey(left: string, right: string): string {
 class UnionFind {
   private readonly parent = new Map<string, string>();
 
+  constructor(private readonly isLowerPriority?: (id: string) => boolean) {}
+
   find(id: string): string {
     let root = id;
     while (true) {
@@ -232,6 +463,13 @@ class UnionFind {
     const leftRoot = this.find(left);
     const rightRoot = this.find(right);
     if (leftRoot === rightRoot) return;
+    const leftLower = this.isLowerPriority?.(leftRoot) === true;
+    const rightLower = this.isLowerPriority?.(rightRoot) === true;
+    if (leftLower !== rightLower) {
+      if (leftLower) this.parent.set(leftRoot, rightRoot);
+      else this.parent.set(rightRoot, leftRoot);
+      return;
+    }
     // Deterministic representative: lexicographically smallest id.
     if (leftRoot < rightRoot) {
       this.parent.set(rightRoot, leftRoot);
@@ -295,15 +533,140 @@ function computeAncestorSets(
   return result;
 }
 
+type CompiledNestedExpressions = {
+  syntheticConcepts: OntologyConcept[];
+  syntheticIds: Set<string>;
+  internalEquivalences: OntologyEquivalence[];
+  internalSubclassExpressions: OntologySubclassExpression[];
+  publicEquivalences: OntologyEquivalence[];
+  publicSubclassExpressions: OntologySubclassExpression[];
+};
+
+function rawExpressionHasNestedForm(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const record = raw as Record<string, unknown>;
+  if (record['operand'] !== undefined) return true;
+  if (record['operands'] !== undefined) return true;
+  return false;
+}
+
+function compileNestedOntologyExpressions(input: {
+  rawEquivalences: OntologyEquivalence[];
+  rawSubclassExpressions: OntologySubclassExpression[];
+  known: ReadonlySet<string>;
+  knownProperties: ReadonlySet<string>;
+}): CompiledNestedExpressions {
+  const syntheticConcepts: OntologyConcept[] = [];
+  const syntheticEquivalences: OntologyEquivalence[] = [];
+  const syntheticIds = new Set<string>();
+  const syntheticIdByKey = new Map<string, string>();
+
+  function compileFlat(expression: OntologyClassExpression): OntologyClassExpression {
+    if (expression.type === 'class') return { type: 'class', id: expression.id };
+    if (expression.type === 'complement') {
+      if ('id' in expression) return { type: 'complement', id: expression.id };
+      return { type: 'complement', id: compileTerm(expression.operand) };
+    }
+    if (expression.type === 'restriction') {
+      if ('target' in expression) {
+        return {
+          type: 'restriction',
+          property: expression.property,
+          quantifier: expression.quantifier,
+          target: expression.target,
+        };
+      }
+      return {
+        type: 'restriction',
+        property: expression.property,
+        quantifier: expression.quantifier,
+        target: compileTerm(expression.operand),
+      };
+    }
+    const terms = isFlatMembersExpression(expression)
+      ? [...new Set(expression.members)].sort(compareText)
+      : [...new Set(expression.operands.map((operand) => compileTerm(operand)))].sort(compareText);
+    if (terms.length === 1) return { type: 'class', id: terms[0]! };
+    return expression.type === 'union'
+      ? { type: 'union', members: terms }
+      : { type: 'intersection', members: terms };
+  }
+
+  function compileTerm(expression: OntologyClassExpression): string {
+    if (expression.type === 'class') return expression.id;
+    const key = classExpressionKey(expression);
+    const existing = syntheticIdByKey.get(key);
+    if (existing) return existing;
+    const digest = createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 32);
+    const base = `urn:sg:internal-expression:${digest}`;
+    let candidate = base;
+    let suffix = 1;
+    while (input.known.has(candidate) || syntheticIds.has(candidate)) {
+      candidate = `${base}:${suffix}`;
+      suffix += 1;
+    }
+    syntheticIdByKey.set(key, candidate);
+    syntheticIds.add(candidate);
+    syntheticConcepts.push({ id: candidate });
+    const flat = compileFlat(expression);
+    syntheticEquivalences.push({ class_id: candidate, expression: flat });
+    return candidate;
+  }
+
+  const nodeBudget = { nodes: 0 };
+  const publicEquivalences: OntologyEquivalence[] = [];
+  const internalEquivalences: OntologyEquivalence[] = [];
+  const publicSubclassExpressions: OntologySubclassExpression[] = [];
+  const internalSubclassExpressions: OntologySubclassExpression[] = [];
+
+  for (const raw of input.rawEquivalences) {
+    if (!raw || typeof raw.class_id !== 'string' || !input.known.has(raw.class_id)) {
+      throw new OntologyNormalizationError(
+        'OWL_UNKNOWN_CONCEPT',
+        `Equivalence references unknown class: ${String(raw?.class_id)}`,
+      );
+    }
+    const expression = normalizeClassExpression(
+      raw.expression,
+      input.known,
+      input.knownProperties,
+      { allowNested: true, depth: 0, nodeBudget },
+    );
+    publicEquivalences.push({ class_id: raw.class_id, expression });
+    internalEquivalences.push({ class_id: raw.class_id, expression: compileFlat(expression) });
+  }
+  for (const raw of input.rawSubclassExpressions) {
+    if (!raw || typeof raw.class_id !== 'string' || !input.known.has(raw.class_id)) {
+      throw new OntologyNormalizationError(
+        'OWL_UNKNOWN_CONCEPT',
+        `Subclass expression references unknown class: ${String(raw?.class_id)}`,
+      );
+    }
+    const expression = normalizeClassExpression(
+      raw.expression,
+      input.known,
+      input.knownProperties,
+      { allowNested: true, depth: 0, nodeBudget },
+    );
+    publicSubclassExpressions.push({ class_id: raw.class_id, expression });
+    internalSubclassExpressions.push({
+      class_id: raw.class_id,
+      expression: compileFlat(expression),
+    });
+  }
+  return {
+    syntheticConcepts,
+    syntheticIds,
+    internalEquivalences: [...internalEquivalences, ...syntheticEquivalences],
+    internalSubclassExpressions: [...internalSubclassExpressions],
+    publicEquivalences,
+    publicSubclassExpressions,
+  };
+}
+
 export function normalizeOntologyDocument(document: OntologyDocument): NormalizedOntology {
   const reasoningProfile: OntologyReasoningProfile =
-    document.reasoning_profile === 'signet-owl-profile-v4'
-      ? 'signet-owl-profile-v4'
-      : document.reasoning_profile === 'signet-owl-profile-v3'
-        ? 'signet-owl-profile-v3'
-        : document.reasoning_profile === 'signet-owl-profile-v2'
-          ? 'signet-owl-profile-v2'
-          : 'signet-owl-profile-v1';
+    document.reasoning_profile ?? 'signet-owl-profile-v1';
   const inputConcepts = document.concepts;
   if (!Array.isArray(inputConcepts) || inputConcepts.length === 0) {
     throw new OntologyNormalizationError(
@@ -343,13 +706,35 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
     conceptById.set(concept.id, concept);
   }
-  const ids = [...conceptById.keys()].sort(compareText);
-  const known = new Set(ids);
+  const realIds = [...conceptById.keys()].sort(compareText);
+  const realKnown = new Set(realIds);
+  for (const concept of conceptById.values()) {
+    for (const parent of concept.parents ?? []) {
+      if (!realKnown.has(parent)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Concept ${concept.id} references unknown parent concept: ${parent}`,
+        );
+      }
+    }
+  }
+  for (const [left, right] of document.disjoint ?? []) {
+    for (const id of [left, right]) {
+      if (!realKnown.has(id)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Disjoint entry references unknown concept: ${id}`,
+        );
+      }
+    }
+  }
+  let ids = [...realIds];
+  let known = new Set(realKnown);
   const rawProperties = document.properties ?? [];
-  if (rawProperties.length > 0 && reasoningProfile !== 'signet-owl-profile-v4') {
+  if (rawProperties.length > 0 && !ontologyProfileSupportsObjectProperties(reasoningProfile)) {
     throw new OntologyNormalizationError(
       'OWL_UNKNOWN_PROPERTY',
-      'Ontology properties require reasoning_profile "signet-owl-profile-v4".',
+      'Ontology properties require reasoning_profile "signet-owl-profile-v4" or later.',
     );
   }
   const propertyById = new Map<string, OntologyPropertyDefinition>();
@@ -367,6 +752,40 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   }
   const propertyIds = [...propertyById.keys()].sort(compareText);
   const knownProperties = new Set(propertyIds);
+  const propertyEquivalence = new UnionFind();
+  for (const id of propertyIds) {
+    const property = propertyById.get(id)!;
+    const equivalents = dedupePreserve(property.equivalent_properties ?? []);
+    if (equivalents.length > 0 && !ontologyProfileSupportsEquivalentProperty(reasoningProfile)) {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        'Property equivalent_properties requires reasoning_profile "signet-owl-profile-v6" or later.',
+      );
+    }
+    for (const equivalent of equivalents) {
+      if (!knownProperties.has(equivalent)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Property ${id} references unknown equivalent property: ${equivalent}`,
+        );
+      }
+      if (equivalent === id) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_CYCLE',
+          `Property ${id} cannot be equivalent to itself.`,
+        );
+      }
+      propertyEquivalence.union(id, equivalent);
+    }
+  }
+  const propertyGroupMembers = new Map<string, string[]>();
+  for (const id of propertyIds) {
+    const root = propertyEquivalence.find(id);
+    const members = propertyGroupMembers.get(root) ?? [];
+    members.push(id);
+    propertyGroupMembers.set(root, members);
+  }
+  for (const members of propertyGroupMembers.values()) members.sort(compareText);
   const normalizedProperties: NormalizedOntologyProperty[] = propertyIds.map((id) => {
     const property = propertyById.get(id)!;
     const superProperties = dedupePreserve(property.super_properties ?? []);
@@ -396,33 +815,103 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         );
       }
     }
+    const equivalentProperties = (propertyGroupMembers.get(propertyEquivalence.find(id)) ?? [id])
+      .filter((member) => member !== id)
+      .sort(compareText);
     return {
       id,
       ...(property.label !== undefined ? { label: property.label } : {}),
       super_properties: superProperties.sort(compareText),
+      ...(equivalentProperties.length > 0
+        ? { equivalent_properties: equivalentProperties }
+        : {}),
       domain: domain.sort(compareText),
       range: range.sort(compareText),
     };
   });
 
   const normalizedPropertyById = new Map(normalizedProperties.map((property) => [property.id, property]));
+  const propertySuperRoots = new Map<string, Set<string>>();
+  for (const propertyId of propertyIds) {
+    const property = normalizedPropertyById.get(propertyId);
+    const fromRoot = propertyEquivalence.find(propertyId);
+    for (const superProperty of property?.super_properties ?? []) {
+      if (superProperty === propertyId) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_CYCLE',
+          `Property ${propertyId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+        );
+      }
+      const toRoot = propertyEquivalence.find(superProperty);
+      if (fromRoot === toRoot) continue;
+      const edges = propertySuperRoots.get(fromRoot) ?? new Set<string>();
+      edges.add(toRoot);
+      propertySuperRoots.set(fromRoot, edges);
+    }
+  }
   const propertyVisitState = new Map<string, 'visiting' | 'visited'>();
-  const visitProperty = (propertyId: string): void => {
-    const state = propertyVisitState.get(propertyId);
+  const visitPropertyRoot = (rootId: string): void => {
+    const state = propertyVisitState.get(rootId);
     if (state === 'visited') return;
     if (state === 'visiting') {
       throw new OntologyNormalizationError(
         'OWL_PROPERTY_CYCLE',
-        `Property ${propertyId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+        `Property ${rootId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
       );
     }
-    propertyVisitState.set(propertyId, 'visiting');
-    for (const superProperty of normalizedPropertyById.get(propertyId)?.super_properties ?? []) {
-      visitProperty(superProperty);
+    propertyVisitState.set(rootId, 'visiting');
+    for (const next of [...(propertySuperRoots.get(rootId) ?? [])].sort(compareText)) {
+      visitPropertyRoot(next);
     }
-    propertyVisitState.set(propertyId, 'visited');
+    propertyVisitState.set(rootId, 'visited');
   };
-  for (const propertyId of propertyIds) visitProperty(propertyId);
+  for (const rootId of [...new Set(propertyIds.map((id) => propertyEquivalence.find(id)))].sort(compareText)) {
+    visitPropertyRoot(rootId);
+  }
+
+  const hasNestedExpressions =
+    rawEquivalences.some(
+      (entry) =>
+        entry &&
+        typeof entry === 'object' &&
+        rawExpressionHasNestedForm((entry as { expression?: unknown }).expression),
+    ) ||
+    rawSubclassExpressions.some(
+      (entry) =>
+        entry &&
+        typeof entry === 'object' &&
+        rawExpressionHasNestedForm((entry as { expression?: unknown }).expression),
+    );
+  let compiledExpressions: CompiledNestedExpressions | null = null;
+  let internalEquivalences: OntologyEquivalence[] = rawEquivalences;
+  let internalSubclassExpressions: OntologySubclassExpression[] = rawSubclassExpressions;
+  if (hasNestedExpressions) {
+    if (!ontologyProfileSupportsNestedExpressions(reasoningProfile)) {
+      throw new OntologyNormalizationError(
+        'OWL_NESTED_EXPRESSION_UNSUPPORTED',
+        'Nested class expressions require reasoning_profile "signet-owl-profile-v7".',
+      );
+    }
+    compiledExpressions = compileNestedOntologyExpressions({
+      rawEquivalences,
+      rawSubclassExpressions,
+      known: realKnown,
+      knownProperties,
+    });
+    for (const syntheticConcept of compiledExpressions.syntheticConcepts) {
+      conceptById.set(syntheticConcept.id, syntheticConcept);
+    }
+    if (conceptById.size > ONTOLOGY_MAX_CONCEPTS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the normalized concept limit of ${ONTOLOGY_MAX_CONCEPTS} including compiled nested expressions.`,
+      );
+    }
+    ids = [...conceptById.keys()].sort(compareText);
+    known = new Set(ids);
+    internalEquivalences = compiledExpressions.internalEquivalences;
+    internalSubclassExpressions = compiledExpressions.internalSubclassExpressions;
+  }
 
   const normalizedConcepts: OntologyConcept[] = ids.map((id) => {
     const concept = conceptById.get(id)!;
@@ -435,9 +924,44 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         );
       }
     }
+    const rawAliases = concept.aliases;
+    if (
+      rawAliases !== undefined &&
+      rawAliases.length > 0 &&
+      !ontologyProfileSupportsSkosMapping(reasoningProfile)
+    ) {
+      throw new OntologyNormalizationError(
+        'OWL_ALIAS_INVALID',
+        'Concept aliases require reasoning_profile "signet-owl-profile-v5" or later.',
+      );
+    }
+    if (rawAliases !== undefined) {
+      if (!Array.isArray(rawAliases)) {
+        throw new OntologyNormalizationError(
+          'OWL_ALIAS_INVALID',
+          `Concept ${id} aliases must be an array of non-empty strings.`,
+        );
+      }
+      if (rawAliases.length > ONTOLOGY_MAX_ALIASES) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Concept ${id} exceeds the alias limit of ${ONTOLOGY_MAX_ALIASES}.`,
+        );
+      }
+      for (const alias of rawAliases) {
+        if (typeof alias !== 'string' || alias.trim().length === 0 || alias.length > 1000) {
+          throw new OntologyNormalizationError(
+            'OWL_ALIAS_INVALID',
+            `Concept ${id} aliases must be non-empty strings of at most 1000 characters.`,
+          );
+        }
+      }
+    }
+    const aliases = rawAliases ? [...new Set(rawAliases)].sort(compareText) : [];
     return {
       id,
       ...(concept.label !== undefined ? { label: concept.label } : {}),
+      ...(aliases.length > 0 ? { aliases } : {}),
       ...(parents.length > 0 ? { parents } : {}),
     };
   });
@@ -449,38 +973,45 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
   }
 
-  const uf = new UnionFind();
+  const syntheticIds = compiledExpressions?.syntheticIds ?? new Set<string>();
+  const uf = new UnionFind((id) => syntheticIds.has(id));
   const classValuedSubclassParents: Array<[string, string]> = [];
   const expressionEquivalencesRaw: OntologyEquivalence[] = [];
   const subclassExpressionsRaw: OntologySubclassExpression[] = [];
   const complementEquivalenceEdges: Array<[string, string]> = [];
 
-  for (const raw of rawEquivalences) {
+  for (const raw of internalEquivalences) {
     if (!raw || typeof raw.class_id !== 'string' || !known.has(raw.class_id)) {
       throw new OntologyNormalizationError(
         'OWL_UNKNOWN_CONCEPT',
         `Equivalence references unknown class: ${String(raw?.class_id)}`,
       );
     }
-    const expression = normalizeClassExpression(raw.expression, known, knownProperties);
+    const expression = normalizeClassExpression(raw.expression, known, knownProperties, {
+      allowNested: ontologyProfileSupportsNestedExpressions(reasoningProfile),
+      depth: 0,
+    });
     if (expression.type === 'class') {
       if (expression.id !== raw.class_id) uf.union(raw.class_id, expression.id);
       continue;
     }
     expressionEquivalencesRaw.push({ class_id: raw.class_id, expression });
-    if (expression.type === 'complement') {
+    if (expression.type === 'complement' && 'id' in expression) {
       complementEquivalenceEdges.push([raw.class_id, expression.id]);
     }
   }
 
-  for (const raw of rawSubclassExpressions) {
+  for (const raw of internalSubclassExpressions) {
     if (!raw || typeof raw.class_id !== 'string' || !known.has(raw.class_id)) {
       throw new OntologyNormalizationError(
         'OWL_UNKNOWN_CONCEPT',
         `Subclass expression references unknown class: ${String(raw?.class_id)}`,
       );
     }
-    const expression = normalizeClassExpression(raw.expression, known, knownProperties);
+    const expression = normalizeClassExpression(raw.expression, known, knownProperties, {
+      allowNested: ontologyProfileSupportsNestedExpressions(reasoningProfile),
+      depth: 0,
+    });
     if (expression.type === 'class') {
       classValuedSubclassParents.push([raw.class_id, expression.id]);
       authoredSubclassKeys.add(`${raw.class_id}\u0000${expression.id}`);
@@ -595,18 +1126,18 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       compareText(left.class_id, right.class_id) ||
       compareText(classExpressionKey(left.expression), classExpressionKey(right.expression)),
   );
-  const normalizedEquivalenceEntries: OntologyEquivalence[] = [];
+  const internalEquivalenceEntries: OntologyEquivalence[] = [];
   for (const group of equivalenceGroups) {
     const representative = group[0]!;
     for (const member of group.slice(1)) {
-      normalizedEquivalenceEntries.push({
+      internalEquivalenceEntries.push({
         class_id: representative,
         expression: { type: 'class', id: member },
       });
     }
   }
-  normalizedEquivalenceEntries.push(...normalizedExpressionEquivalences);
-  normalizedEquivalenceEntries.sort(
+  internalEquivalenceEntries.push(...normalizedExpressionEquivalences);
+  internalEquivalenceEntries.sort(
     (left, right) =>
       compareText(left.class_id, right.class_id) ||
       compareText(classExpressionKey(left.expression), classExpressionKey(right.expression)),
@@ -623,6 +1154,72 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       compareText(left.class_id, right.class_id) ||
       compareText(classExpressionKey(left.expression), classExpressionKey(right.expression)),
   );
+
+  const realIdSet = new Set(realIds);
+  let publicEquivalenceGroups = equivalenceGroups;
+  let outputEquivalenceEntries = internalEquivalenceEntries;
+  let outputSubclassExpressions = normalizedSubclassExpressions;
+  if (compiledExpressions) {
+    const publicGroupMap = new Map<string, string[]>();
+    for (const group of equivalenceGroups) {
+      const realGroup = group.filter((id) => realIdSet.has(id));
+      if (realGroup.length < 2) continue;
+      const key = realGroup.join('\u0000');
+      publicGroupMap.set(key, realGroup);
+    }
+    publicEquivalenceGroups = [...publicGroupMap.values()].sort((left, right) =>
+      compareText(left[0]!, right[0]!),
+    );
+    const publicEquivalenceEntryMap = new Map<string, OntologyEquivalence>();
+    for (const group of publicEquivalenceGroups) {
+      const representative = group[0]!;
+      for (const member of group.slice(1)) {
+        const entry: OntologyEquivalence = {
+          class_id: representative,
+          expression: { type: 'class', id: member },
+        };
+        publicEquivalenceEntryMap.set(
+          `${entry.class_id}\u0000${classExpressionKey(entry.expression)}`,
+          entry,
+        );
+      }
+    }
+    for (const entry of compiledExpressions.publicEquivalences) {
+      const expression = normalizeClassExpression(entry.expression, realKnown, knownProperties, {
+        allowNested: true,
+      });
+      if (expression.type === 'class') continue;
+      const owner = uf.find(entry.class_id);
+      const mapped: OntologyEquivalence = { class_id: owner, expression };
+      publicEquivalenceEntryMap.set(
+        `${mapped.class_id}\u0000${classExpressionKey(mapped.expression)}`,
+        mapped,
+      );
+    }
+    outputEquivalenceEntries = [...publicEquivalenceEntryMap.values()].sort(
+      (left, right) =>
+        compareText(left.class_id, right.class_id) ||
+        compareText(classExpressionKey(left.expression), classExpressionKey(right.expression)),
+    );
+    const publicSubclassMap = new Map<string, OntologySubclassExpression>();
+    for (const entry of compiledExpressions.publicSubclassExpressions) {
+      const expression = normalizeClassExpression(entry.expression, realKnown, knownProperties, {
+        allowNested: true,
+      });
+      if (expression.type === 'class') continue;
+      const owner = uf.find(entry.class_id);
+      const mapped: OntologySubclassExpression = { class_id: owner, expression };
+      publicSubclassMap.set(
+        `${mapped.class_id}\u0000${classExpressionKey(mapped.expression)}`,
+        mapped,
+      );
+    }
+    outputSubclassExpressions = [...publicSubclassMap.values()].sort(
+      (left, right) =>
+        compareText(left.class_id, right.class_id) ||
+        compareText(classExpressionKey(left.expression), classExpressionKey(right.expression)),
+    );
+  }
 
   // Direct parent edges.
   const directParents = new Map<string, string[]>();
@@ -645,23 +1242,23 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   };
   for (const entry of normalizedExpressionEquivalences) {
     const expression = entry.expression;
-    if (expression.type === 'union') {
+    if (expression.type === 'union' && 'members' in expression) {
       for (const member of expression.members) {
         if (member !== entry.class_id) addParent(directParents, member, entry.class_id);
       }
       pushUnionConstraint(entry.class_id, expression.members);
-    } else if (expression.type === 'intersection') {
+    } else if (expression.type === 'intersection' && 'members' in expression) {
       for (const member of expression.members) addParent(directParents, entry.class_id, member);
     }
   }
   const complementSubclassPairs: Array<[string, string]> = [];
   for (const entry of normalizedSubclassExpressions) {
     const expression = entry.expression;
-    if (expression.type === 'union') {
+    if (expression.type === 'union' && 'members' in expression) {
       pushUnionConstraint(entry.class_id, expression.members);
-    } else if (expression.type === 'intersection') {
+    } else if (expression.type === 'intersection' && 'members' in expression) {
       for (const member of expression.members) addParent(directParents, entry.class_id, member);
-    } else if (expression.type === 'complement') {
+    } else if (expression.type === 'complement' && 'id' in expression) {
       complementSubclassPairs.push([entry.class_id, expression.id]);
     }
   }
@@ -680,7 +1277,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   const restrictionFacts: RestrictionAxiomFact[] = [];
   const restrictionReverseEquivalences: RestrictionAxiomFact[] = [];
   for (const entry of normalizedExpressionEquivalences) {
-    if (entry.expression.type !== 'restriction') continue;
+    if (entry.expression.type !== 'restriction' || !('target' in entry.expression)) continue;
     const fact: RestrictionAxiomFact = {
       owner: entry.class_id,
       property: entry.expression.property,
@@ -691,7 +1288,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     restrictionReverseEquivalences.push(fact);
   }
   for (const entry of normalizedSubclassExpressions) {
-    if (entry.expression.type !== 'restriction') continue;
+    if (entry.expression.type !== 'restriction' || !('target' in entry.expression)) continue;
     restrictionFacts.push({
       owner: entry.class_id,
       property: entry.expression.property,
@@ -705,7 +1302,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const queue = [propertyId];
     for (let index = 0; index < queue.length; index += 1) {
       const current = queue[index]!;
-      for (const parent of normalizedPropertyById.get(current)?.super_properties ?? []) {
+      const definition = normalizedPropertyById.get(current);
+      const forward = [
+        ...(definition?.super_properties ?? []),
+        ...(definition?.equivalent_properties ?? []),
+      ];
+      for (const parent of forward) {
         if (seen.has(parent)) continue;
         seen.add(parent);
         queue.push(parent);
@@ -819,7 +1421,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     .filter(
       (entry): entry is OntologyEquivalence & {
         expression: { type: 'intersection'; members: string[] };
-      } => entry.expression.type === 'intersection',
+      } => entry.expression.type === 'intersection' && 'members' in entry.expression,
     )
     .map((entry) => ({ owner: entry.class_id, members: entry.expression.members }));
 
@@ -880,6 +1482,40 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
         }
       }
+      if (!changed && compiledExpressions && unionConstraints.length > 0) {
+        // v7 nested-expression unions: if every member of a union constraint
+        // is a subclass of X, the owning class is also a subclass of X.
+        for (const constraint of unionConstraints) {
+          if (constraint.members.length === 0) continue;
+          let common: Set<string> | null = null;
+          for (const member of constraint.members) {
+            const memberAncestors = ancestorSets.get(member);
+            if (!memberAncestors) {
+              common = null;
+              break;
+            }
+            if (common === null) {
+              common = new Set(memberAncestors);
+            } else {
+              for (const ancestor of [...common]) {
+                if (!memberAncestors.has(ancestor)) common.delete(ancestor);
+              }
+            }
+            if (common.size === 0) break;
+          }
+          if (!common || common.size === 0) continue;
+          for (const id of ids) {
+            chargeStep();
+            const ancestors = ancestorSets.get(id)!;
+            if (!ancestors.has(constraint.owner)) continue;
+            for (const ancestor of common) {
+              if (ancestors.has(ancestor)) continue;
+              addParent(directParents, id, ancestor);
+              changed = true;
+            }
+          }
+        }
+      }
       if (!changed && restrictionFacts.length > 0) {
         const facts = collectPropertyFacts(ancestorSets);
         for (const id of ids) {
@@ -929,15 +1565,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
   }
 
-  // Records. Object.fromEntries creates own data properties, so concept ids
-  // such as "__proto__" cannot mutate object prototypes.
-  const directParentsRecord: Record<string, string[]> = Object.fromEntries(
-    ids.map((id) => [id, [...(directParents.get(id) ?? [])]]),
-  );
-  const ancestorsRecord: Record<string, string[]> = Object.fromEntries(
-    ids.map((id) => [id, [...ancestorSets.get(id)!].sort(compareText)]),
-  );
-
+  // Internal conflict helpers use the full expanded model (including any
+  // v7 compiled nested-expression class nodes); public records are filtered
+  // to declared concepts before return.
   const baseConflict = (left: string, right: string): boolean =>
     baseConflictWith(ancestorSets, left, right);
   const unionConflict = (
@@ -1098,39 +1728,99 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     return unionConflict(left, right, new Set<string>(), new Map<string, boolean>());
   };
 
+  let outputConcepts = normalizedConcepts;
+  let outputDirectParentsRecord: Record<string, string[]> = Object.fromEntries(
+    ids.map((id) => [id, [...(directParents.get(id) ?? [])]]),
+  );
+  let outputAncestorsRecord: Record<string, string[]> = Object.fromEntries(
+    ids.map((id) => [id, [...ancestorSets.get(id)!].sort(compareText)]),
+  );
+  let outputDisjointPairs = disjointPairs;
+  let outputUnionConstraints = unionConstraints;
+  let outputUnsatisfiableClasses = unsatisfiableClasses;
+  let outputUnsatisfiableReasons = unsatisfiableReasons;
+  if (compiledExpressions) {
+    outputConcepts = normalizedConcepts.filter((concept) => realIdSet.has(concept.id));
+    outputAncestorsRecord = Object.fromEntries(
+      realIds.map((id) => [
+        id,
+        [...new Set([...(ancestorSets.get(id) ?? new Set<string>())].filter((entry) => realIdSet.has(entry)))].sort(
+          compareText,
+        ),
+      ]),
+    );
+    outputDirectParentsRecord = Object.fromEntries(
+      realIds.map((id) => {
+        const direct = new Set<string>();
+        const visited = new Set<string>();
+        const queue = [...(directParents.get(id) ?? [])];
+        for (let index = 0; index < queue.length; index += 1) {
+          const current = queue[index]!;
+          if (current === id || visited.has(current)) continue;
+          visited.add(current);
+          if (realIdSet.has(current)) {
+            direct.add(current);
+            continue;
+          }
+          for (const parent of directParents.get(current) ?? []) {
+            if (!visited.has(parent)) queue.push(parent);
+          }
+        }
+        return [id, [...direct].sort(compareText)];
+      }),
+    );
+    outputDisjointPairs = disjointPairs.filter(
+      ([left, right]) => realIdSet.has(left) && realIdSet.has(right),
+    );
+    outputUnionConstraints = unionConstraints.filter(
+      (constraint) =>
+        realIdSet.has(constraint.owner) &&
+        constraint.members.every((member) => realIdSet.has(member)),
+    );
+    outputUnsatisfiableClasses = unsatisfiableClasses.filter((id) => realIdSet.has(id));
+    outputUnsatisfiableReasons = new Map(
+      outputUnsatisfiableClasses.map((id) => [id, unsatisfiableReasons.get(id)!]),
+    );
+  }
+  const outputSubclassKeys = new Set<string>();
+  for (const concept of outputConcepts) {
+    for (const parent of concept.parents ?? []) {
+      outputSubclassKeys.add(`${concept.id}\u0000${parent}`);
+    }
+  }
+  const propertyRestrictionCount = ontologyProfileSupportsObjectProperties(reasoningProfile)
+    ? [...outputEquivalenceEntries, ...outputSubclassExpressions].reduce(
+        (sum, entry) => sum + classExpressionRestrictionCount(entry.expression),
+        0,
+      )
+    : 0;
   return {
     reasoning_profile: reasoningProfile,
     kind: document.kind,
-    concepts: normalizedConcepts,
-    equivalences: normalizedEquivalenceEntries,
-    subclass_expressions: normalizedSubclassExpressions,
+    concepts: outputConcepts,
+    equivalences: outputEquivalenceEntries,
+    subclass_expressions: outputSubclassExpressions,
     properties: normalizedProperties,
     imports: [...new Set((document.imports ?? []).map(formatOntologyImportRef))].sort(compareText),
-    equivalence_groups: equivalenceGroups,
-    direct_parents: directParentsRecord,
-    ancestors: ancestorsRecord,
-    disjoint_pairs: disjointPairs,
-    union_constraints: unionConstraints,
-    unsatisfiable_classes: unsatisfiableClasses,
+    equivalence_groups: publicEquivalenceGroups,
+    direct_parents: outputDirectParentsRecord,
+    ancestors: outputAncestorsRecord,
+    disjoint_pairs: outputDisjointPairs,
+    union_constraints: outputUnionConstraints,
+    unsatisfiable_classes: outputUnsatisfiableClasses,
     unsatisfiable_reasons: Object.fromEntries(
-      unsatisfiableClasses.map((id) => [id, unsatisfiableReasons.get(id)!]),
+      outputUnsatisfiableClasses.map((id) => [id, outputUnsatisfiableReasons.get(id)!]),
     ),
     axiom_counts: {
-      concepts: normalizedConcepts.length,
-      subclass_relationships: authoredSubclassKeys.size,
-      disjoint_pairs: disjointPairs.length,
-      equivalences: normalizedEquivalenceEntries.length,
-      subclass_expressions: normalizedSubclassExpressions.length,
-      ...(reasoningProfile === 'signet-owl-profile-v4'
+      concepts: outputConcepts.length,
+      subclass_relationships: outputSubclassKeys.size,
+      disjoint_pairs: outputDisjointPairs.length,
+      equivalences: outputEquivalenceEntries.length,
+      subclass_expressions: outputSubclassExpressions.length,
+      ...(ontologyProfileSupportsObjectProperties(reasoningProfile)
         ? {
             properties: normalizedProperties.length,
-            property_restrictions:
-              normalizedExpressionEquivalences.filter(
-                (entry) => entry.expression.type === 'restriction',
-              ).length +
-              normalizedSubclassExpressions.filter(
-                (entry) => entry.expression.type === 'restriction',
-              ).length,
+            property_restrictions: propertyRestrictionCount,
           }
         : {}),
     },
@@ -1177,11 +1867,14 @@ export function normalizedModelSemanticSignature(normalized: NormalizedOntology)
       .map((concept) => ({
         id: concept.id,
         label: concept.label ? concept.label : null,
+        ...(concept.aliases && concept.aliases.length > 0
+          ? { aliases: concept.aliases }
+          : {}),
       }))
       .sort((left, right) => compareText(left.id, right.id)),
     equivalences: normalized.equivalences,
     subclass_expressions: normalized.subclass_expressions,
-    ...(normalized.reasoning_profile === 'signet-owl-profile-v4'
+    ...(ontologyProfileSupportsObjectProperties(normalized.reasoning_profile)
       ? { properties: normalized.properties }
       : {}),
     imports: normalized.imports,

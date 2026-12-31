@@ -345,6 +345,24 @@ describe('signed webhook delivery', () => {
     const privateOrigin = await buildTestApp({ WEBHOOK_ALLOWED_ORIGINS: 'https://127.0.0.1' });
     expect((await createSubscription(privateOrigin.app, privateOrigin.token, 'private', { endpoint_url: 'https://127.0.0.1/x' })).status).toBe(400);
 
+    for (const origin of [
+      'https://[::1]',
+      'https://[::ffff:7f00:1]',
+      'https://[fd00::1]',
+      'https://[fe80::1]',
+      'https://[64:ff9b::7f00:1]',
+      'https://localhost.',
+    ]) {
+      const privateIpv6 = await buildTestApp({ WEBHOOK_ALLOWED_ORIGINS: origin });
+      const response = await createSubscription(
+        privateIpv6.app,
+        privateIpv6.token,
+        `private-${Math.random().toString(16).slice(2)}`,
+        { endpoint_url: `${origin}/x` },
+      );
+      expect(response.status, origin).toBe(400);
+    }
+
     const invalidConfig = () => loadEnv({
       NODE_ENV: 'test',
       DATABASE_URL: ':memory:',

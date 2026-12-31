@@ -367,6 +367,36 @@ describe('governance package tool schemas', () => {
             },
             imports: [],
           },
+          {
+            ...ontologyPackage,
+            ontology_version: 'skill-area/v5',
+            ontology_format: 'owl-turtle',
+            reasoning_profile: 'signet-owl-profile-v5',
+            imports: [],
+          },
+          {
+            ...ontologyPackage,
+            ontology_version: 'skill-area/v6',
+            ontology_format: 'owl-turtle',
+            reasoning_profile: 'signet-owl-profile-v6',
+            imports: [`skill-area/v1@sha256:${'b'.repeat(64)}`],
+            normalized_axiom_counts: {
+              ...ontologyPackage.normalized_axiom_counts,
+              properties: 1,
+            },
+          },
+          {
+            ...ontologyPackage,
+            ontology_version: 'skill-area/v7',
+            ontology_format: 'owl-turtle',
+            reasoning_profile: 'signet-owl-profile-v7',
+            imports: [],
+            normalized_axiom_counts: {
+              ...ontologyPackage.normalized_axiom_counts,
+              properties: 1,
+              property_restrictions: 1,
+            },
+          },
         ],
       }).success,
     ).toBe(true);

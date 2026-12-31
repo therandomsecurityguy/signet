@@ -40,7 +40,7 @@ export const OntologyPackageSeedSpecSchema = z
     ontology_path: z.string().min(1),
     ontology_format: z.literal('owl-turtle').optional(),
     ontology_kind: z.enum(['registry_shape', 'skill_area']).optional(),
-    reasoning_profile: z.enum(['signet-owl-profile-v1', 'signet-owl-profile-v2', 'signet-owl-profile-v3', 'signet-owl-profile-v4']).optional(),
+    reasoning_profile: z.enum(['signet-owl-profile-v1', 'signet-owl-profile-v2', 'signet-owl-profile-v3', 'signet-owl-profile-v4', 'signet-owl-profile-v5', 'signet-owl-profile-v6', 'signet-owl-profile-v7']).optional(),
     supersedes_ontology_version: z.string().min(1).max(200).optional(),
     author: z.string().min(1).max(200).optional(),
     description: z.string().min(1).max(2_000).optional(),
@@ -252,7 +252,7 @@ export type OntologyPackageSeedPlan = {
   ontology_path: string;
   ontology_format?: 'owl-turtle';
   ontology_kind?: 'registry_shape' | 'skill_area';
-  reasoning_profile?: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3' | 'signet-owl-profile-v4';
+  reasoning_profile?: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3' | 'signet-owl-profile-v4' | 'signet-owl-profile-v5' | 'signet-owl-profile-v6' | 'signet-owl-profile-v7';
   supersedes_ontology_version?: string;
   author: string;
   description?: string;

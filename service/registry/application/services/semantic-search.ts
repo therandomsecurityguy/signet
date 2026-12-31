@@ -403,19 +403,31 @@ function resolveQueryConcepts(
     const idLower = concept.id.toLowerCase();
     const idTokens = tokenize(concept.id);
     const label = concept.label?.trim();
-    const labelLower = label?.toLowerCase();
-    const labelTokens = tokenize(label ?? '');
+    const labelCandidates: string[] = [];
+    if (label) labelCandidates.push(label);
+    for (const alias of [...(concept.aliases ?? [])].sort()) {
+      const trimmed = alias.trim();
+      if (trimmed.length > 0 && !labelCandidates.includes(trimmed)) labelCandidates.push(trimmed);
+    }
+    let matchedLabel: string | null = null;
+    for (const candidate of labelCandidates) {
+      const candidateLower = candidate.toLowerCase();
+      const candidateTokens = tokenize(candidate);
+      if (
+        normalizedQuery === candidateLower ||
+        (candidateTokens.length > 0 && candidateTokens.every((token) => queryTokenSet.has(token)))
+      ) {
+        matchedLabel = candidate;
+        break;
+      }
+    }
     const conceptIdMatch =
       normalizedQuery === idLower ||
       (idTokens.length > 0 && idTokens.every((token) => queryTokenSet.has(token)));
-    const labelMatch =
-      labelLower !== undefined &&
-      (normalizedQuery === labelLower ||
-        (labelTokens.length > 0 && labelTokens.every((token) => queryTokenSet.has(token))));
     const match = conceptIdMatch
       ? { id: concept.id, matched_text: concept.id, matched_surface: 'concept_id' as const }
-      : labelMatch
-        ? { id: concept.id, matched_text: label!, matched_surface: 'label' as const }
+      : matchedLabel
+        ? { id: concept.id, matched_text: matchedLabel, matched_surface: 'label' as const }
         : null;
     if (!match) continue;
     const existing = resolved.get(match.id);

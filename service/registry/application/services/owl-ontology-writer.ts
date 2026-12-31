@@ -1,5 +1,5 @@
 /**
- * Deterministic authored-OWL Turtle writer (profiles v1-v4).
+ * Deterministic authored-OWL Turtle writer (profiles v1-v7).
  *
  * Inverse of `parseOwlOntologyTurtle` for the totally-projected profiles:
  * emits `owl:Class` declarations with `rdfs:label`, `rdfs:subClassOf`,
@@ -29,6 +29,11 @@ import {
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
 import { ontologyImportUrn } from './ontology-imports.js';
+import {
+  ontologyProfileRank,
+  ontologyProfileSupportsSkosMapping,
+  type OntologyReasoningProfile,
+} from './ontology-profiles.js';
 import type { OntologyClassExpression, OntologyDocument } from './ontology-validator.js';
 
 const OWL_NS = 'http://www.w3.org/2002/07/owl#';
@@ -55,15 +60,30 @@ function expressionTurtle(
 ): string {
   if (expression.type === 'class') return `<${iriFor(expression.id)}>`;
   if (expression.type === 'complement') {
-    return `[ owl:complementOf <${iriFor(expression.id)}> ]`;
+    return 'id' in expression
+      ? `[ owl:complementOf <${iriFor(expression.id)}> ]`
+      : `[ owl:complementOf ${expressionTurtle(expression.operand, iriFor, propertyIriFor)} ]`;
   }
   if (expression.type === 'restriction') {
     const predicate = expression.quantifier === 'some' ? 'owl:someValuesFrom' : 'owl:allValuesFrom';
-    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} <${iriFor(expression.target)}> ]`;
+    const target =
+      'target' in expression
+        ? `<${iriFor(expression.target)}>`
+        : expressionTurtle(expression.operand, iriFor, propertyIriFor);
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} ${target} ]`;
   }
   const predicate = expression.type === 'union' ? 'owl:unionOf' : 'owl:intersectionOf';
-  const members = expression.members.map((member) => `<${iriFor(member)}>`).join(' ');
+  const members =
+    'members' in expression
+      ? expression.members.map((member) => `<${iriFor(member)}>`).join(' ')
+      : expression.operands
+          .map((operand) => expressionTurtle(operand, iriFor, propertyIriFor))
+          .join(' ');
   return `[ ${predicate} ( ${members} ) ]`;
+}
+
+function ownRecordValue(record: Record<string, string>, key: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
 export function serializeOwlOntologyTurtle(
@@ -71,9 +91,10 @@ export function serializeOwlOntologyTurtle(
   iriById: Record<string, string> = {},
   propertyIriById: Record<string, string> = {},
 ): string {
-  const iriFor = (id: string): string => iriById[id] ?? owlClassIriForConceptId(id);
+  const iriFor = (id: string): string =>
+    ownRecordValue(iriById, id) ?? owlClassIriForConceptId(id);
   const propertyIriFor = (id: string): string =>
-    propertyIriById[id] ?? owlPropertyIriForPropertyId(id);
+    ownRecordValue(propertyIriById, id) ?? owlPropertyIriForPropertyId(id);
 
   if (ontologyHasV2Axioms(document)) {
     let normalized;
@@ -85,12 +106,11 @@ export function serializeOwlOntologyTurtle(
       }
       throw err;
     }
-    const profile =
-      document.reasoning_profile === 'signet-owl-profile-v4'
-        ? 'signet-owl-profile-v4'
-        : document.reasoning_profile === 'signet-owl-profile-v3'
-          ? 'signet-owl-profile-v3'
-          : 'signet-owl-profile-v2';
+    const profile: OntologyReasoningProfile =
+      document.reasoning_profile && ontologyProfileRank(document.reasoning_profile) >= 2
+        ? document.reasoning_profile
+        : 'signet-owl-profile-v2';
+    const includeSkosPrefix = ontologyProfileSupportsSkosMapping(profile);
     const imports = [...(document.imports ?? [])].sort((left, right) =>
       left.ontology_version === right.ontology_version
         ? left.sha256 < right.sha256
@@ -109,6 +129,9 @@ export function serializeOwlOntologyTurtle(
     const lines: string[] = [
       `@prefix owl: <${OWL_NS}> .`,
       '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
+      ...(includeSkosPrefix
+        ? ['@prefix skos: <http://www.w3.org/2004/02/skos/core#> .']
+        : []),
       '',
       `<${SG_ONTOLOGY_IRI}> ${headerStatements.join(' ; ')} .`,
       '',
@@ -124,6 +147,11 @@ export function serializeOwlOntologyTurtle(
       }
       for (const parent of property.super_properties) {
         statements.push(`    rdfs:subPropertyOf <${propertyIriFor(parent)}>`);
+      }
+      for (const equivalent of [...(property.equivalent_properties ?? [])].sort()) {
+        if (property.id < equivalent) {
+          statements.push(`    owl:equivalentProperty <${propertyIriFor(equivalent)}>`);
+        }
       }
       for (const domain of property.domain) {
         statements.push(`    rdfs:domain <${iriFor(domain)}>`);
@@ -146,6 +174,9 @@ export function serializeOwlOntologyTurtle(
       }
       if (concept.label) {
         statements.push(`    rdfs:label ${literal(concept.label)}`);
+      }
+      for (const alias of concept.aliases ?? []) {
+        statements.push(`    skos:altLabel ${literal(alias)}`);
       }
       const parents = [...new Set(normalized.direct_parents[concept.id] ?? [])].sort();
       for (const parent of parents) {
@@ -203,32 +234,37 @@ export function serializeOwlOntologyTurtle(
       reparsedSignature = normalizedOntologySemanticSignature(reparsedDocument);
     } catch (err) {
       throw new OwlOntologyError(
-        `serialized ontology does not round-trip in signet-owl-profile-v2/v3/v4: ${
+        `serialized ontology does not round-trip in signet-owl-profile-v2-v7: ${
           err instanceof Error ? err.message : 'unknown error'
         }`,
       );
     }
     if (originalSignature !== reparsedSignature) {
       throw new OwlOntologyError(
-        'serialized ontology does not round-trip in signet-owl-profile-v2/v3/v4 (normalized semantics changed).',
+        'serialized ontology does not round-trip in signet-owl-profile-v2-v7 (normalized semantics changed).',
       );
     }
     for (const concept of document.concepts) {
       const iri = iriFor(concept.id);
-      if (reparsed.iri_by_id[concept.id] !== iri) {
+      const reparsedIri = ownRecordValue(reparsed.iri_by_id, concept.id);
+      if (reparsedIri !== iri) {
         throw new OwlOntologyError(
           `concept id "${concept.id}" cannot round-trip through an authored class IRI (got ${
-            reparsed.iri_by_id[concept.id] ?? 'none'
+            reparsedIri ?? 'none'
           }); use an IRI-safe id.`,
         );
       }
     }
     for (const property of document.properties ?? []) {
       const iri = propertyIriFor(property.id);
-      if (reparsed.property_iri_by_id?.[property.id] !== iri) {
+      const reparsedPropertyIri = ownRecordValue(
+        reparsed.property_iri_by_id ?? {},
+        property.id,
+      );
+      if (reparsedPropertyIri !== iri) {
         throw new OwlOntologyError(
           `property id "${property.id}" cannot round-trip through an authored property IRI (got ${
-            reparsed.property_iri_by_id?.[property.id] ?? 'none'
+            reparsedPropertyIri ?? 'none'
           }); use an IRI-safe id.`,
         );
       }
@@ -297,9 +333,10 @@ export function serializeOwlOntologyTurtle(
   }
   for (const concept of document.concepts) {
     const iri = iriFor(concept.id);
-    if (reparsed.iri_by_id[concept.id] !== iri) {
+    const reparsedIri = ownRecordValue(reparsed.iri_by_id, concept.id);
+    if (reparsedIri !== iri) {
       throw new OwlOntologyError(
-        `concept id "${concept.id}" cannot round-trip through an authored class IRI (got ${reparsed.iri_by_id[concept.id] ?? 'none'}); use an IRI-safe id.`,
+        `concept id "${concept.id}" cannot round-trip through an authored class IRI (got ${reparsedIri ?? 'none'}); use an IRI-safe id.`,
       );
     }
   }

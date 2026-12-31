@@ -154,6 +154,26 @@ const driftFixture: OntologyDriftReport = {
     removed_parent_relationships: [{ concept_id: 'c3', parent_id: 'c1' }],
     added_disjoint_pairs: [['b', 'a']],
     removed_disjoint_pairs: [['d', 'c']],
+    changed_properties: [
+      {
+        property_id: '<script>alert(2)</script>',
+        base: {
+          id: 'p1',
+          label: '<img src=x onerror=alert(1)>',
+          super_properties: ['<b>super</b>'],
+          equivalent_properties: ['<i>equiv</i>'],
+          domain: ['<u>domain</u>'],
+          range: ['<s>range</s>'],
+        },
+        target: {
+          id: 'p1',
+          label: null,
+          super_properties: [],
+          domain: [],
+          range: [],
+        },
+      },
+    ],
   },
   changes_truncated: false,
   change_counts: {
@@ -609,6 +629,12 @@ describe('GET /ontology-governance', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;b&gt;Old&lt;/b&gt;');
     expect(html).toContain('New &amp; improved');
+    expect(html).not.toContain('<script>alert(2)</script>');
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
+    expect(html).not.toContain('<i>equiv</i>');
+    expect(html).toContain('&lt;i&gt;equiv&lt;/i&gt;');
+    expect(html).not.toContain('<u>domain</u>');
+    expect(html).toContain('&lt;u&gt;domain&lt;/u&gt;');
     expect(html.indexOf('alpha') < html.indexOf('zeta')).toBe(true);
     expect(html).toContain('value="skill-area/v1"');
     expect(html).toContain('value="skill-area/v2"');

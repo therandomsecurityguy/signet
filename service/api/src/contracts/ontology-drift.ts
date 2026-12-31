@@ -9,16 +9,49 @@ export const OntologyDriftPackageSchema = z.object({
   canonical_rdf_sha256: z.string(),
 });
 
-export const OntologyDriftClassExpressionSchema = z.discriminatedUnion('type', [
+export type OntologyDriftClassExpression =
+  | { type: 'class'; id: string }
+  | { type: 'union'; members: string[] }
+  | { type: 'union'; operands: OntologyDriftClassExpression[] }
+  | { type: 'intersection'; members: string[] }
+  | { type: 'intersection'; operands: OntologyDriftClassExpression[] }
+  | { type: 'complement'; id: string }
+  | { type: 'complement'; operand: OntologyDriftClassExpression }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      target: string;
+    }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      operand: OntologyDriftClassExpression;
+    };
+
+// OpenAPI's Zod transformer cannot traverse recursive z.lazy schemas; nested
+// operands are opaque here while reading/serving validated ontology artifacts.
+// The MCP schema carries the full recursive runtime schema.
+export const OntologyDriftClassExpressionSchema = z.union([
   z.object({ type: z.literal('class'), id: z.string() }),
   z.object({ type: z.literal('union'), members: z.array(z.string()) }),
+  z.object({ type: z.literal('union'), operands: z.array(z.unknown()) }),
   z.object({ type: z.literal('intersection'), members: z.array(z.string()) }),
+  z.object({ type: z.literal('intersection'), operands: z.array(z.unknown()) }),
   z.object({ type: z.literal('complement'), id: z.string() }),
+  z.object({ type: z.literal('complement'), operand: z.unknown() }),
   z.object({
     type: z.literal('restriction'),
     property: z.string(),
     quantifier: z.enum(['some', 'all']),
     target: z.string(),
+  }),
+  z.object({
+    type: z.literal('restriction'),
+    property: z.string(),
+    quantifier: z.enum(['some', 'all']),
+    operand: z.unknown(),
   }),
 ]);
 
@@ -26,6 +59,7 @@ export const OntologyDriftPropertyDefinitionSchema = z.object({
   id: z.string(),
   label: z.string().nullable(),
   super_properties: z.array(z.string()),
+  equivalent_properties: z.array(z.string()).optional(),
   domain: z.array(z.string()),
   range: z.array(z.string()),
 });
@@ -62,6 +96,15 @@ export const OntologyDriftChangesSchema = z.object({
       parent_id: z.string(),
     }),
   ),
+  alias_changes: z
+    .array(
+      z.object({
+        concept_id: z.string(),
+        base_aliases: z.array(z.string()),
+        target_aliases: z.array(z.string()),
+      }),
+    )
+    .optional(),
   added_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
   removed_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
   added_equivalences: z.array(OntologyDriftEquivalenceSchema).optional(),
@@ -87,6 +130,7 @@ export const OntologyDriftChangeCountsSchema = z.object({
   label_changes: z.number().int().nonnegative(),
   added_parent_relationships: z.number().int().nonnegative(),
   removed_parent_relationships: z.number().int().nonnegative(),
+  alias_changes: z.number().int().nonnegative().optional(),
   added_disjoint_pairs: z.number().int().nonnegative(),
   removed_disjoint_pairs: z.number().int().nonnegative(),
   added_equivalences: z.number().int().nonnegative().optional(),

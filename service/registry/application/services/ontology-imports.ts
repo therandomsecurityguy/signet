@@ -17,6 +17,13 @@
  */
 
 import { canonicalJsonString } from './canonical-json.js';
+import {
+  ontologyProfileRank,
+  ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsSkosMapping,
+  ontologyProfileSupportsEquivalentProperty,
+  type OntologyReasoningProfile,
+} from './ontology-profiles.js';
 import type {
   OntologyClassExpression,
   OntologyDocument,
@@ -124,41 +131,58 @@ export function parseOntologyImportUrn(iri: string): OntologyImportRef | null {
 }
 
 function expressionKey(expression: OntologyClassExpression): string {
-  if (expression.type === 'class') return canonicalJsonString({ type: 'class', id: expression.id });
-  if (expression.type === 'complement') {
-    return canonicalJsonString({ type: 'complement', id: expression.id });
-  }
-  if (expression.type === 'restriction') {
-    return canonicalJsonString({
-      type: 'restriction',
-      property: expression.property,
-      quantifier: expression.quantifier,
-      target: expression.target,
-    });
-  }
-  const members = [...new Set(expression.members)].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  if (members.length === 1) return canonicalJsonString({ type: 'class', id: members[0] });
-  return canonicalJsonString({ type: expression.type, members });
+  return canonicalJsonString(canonicalExpression(expression));
 }
 
 function canonicalExpression(expression: OntologyClassExpression): OntologyClassExpression {
+  const sortText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
   if (expression.type === 'class') return { type: 'class', id: expression.id };
-  if (expression.type === 'complement') return { type: 'complement', id: expression.id };
+  if (expression.type === 'complement') {
+    if ('id' in expression) return { type: 'complement', id: expression.id };
+    const operand = canonicalExpression(expression.operand);
+    if (operand.type === 'class') return { type: 'complement', id: operand.id };
+    return { type: 'complement', operand };
+  }
   if (expression.type === 'restriction') {
-    return {
-      type: 'restriction',
+    const base = {
+      type: 'restriction' as const,
       property: expression.property,
       quantifier: expression.quantifier,
-      target: expression.target,
     };
+    if ('target' in expression) {
+      return { ...base, target: expression.target };
+    }
+    const operand = canonicalExpression(expression.operand);
+    if (operand.type === 'class') return { ...base, target: operand.id };
+    return { ...base, operand };
   }
-  const members = [...new Set(expression.members)].sort((left, right) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  if (members.length === 1) return { type: 'class', id: members[0]! };
-  return { type: expression.type, members };
+  if ('members' in expression) {
+    const members = [...new Set(expression.members)].sort(sortText);
+    if (members.length === 1) return { type: 'class', id: members[0]! };
+    return expression.type === 'union'
+      ? { type: 'union', members }
+      : { type: 'intersection', members };
+  }
+  const byKey = new Map<string, OntologyClassExpression>();
+  for (const operand of expression.operands) {
+    const canonical = canonicalExpression(operand);
+    byKey.set(canonicalJsonString(canonical), canonical);
+  }
+  const operands = [...byKey.entries()]
+    .sort((left, right) => sortText(left[0], right[0]))
+    .map(([, value]) => value);
+  if (operands.length === 1) return operands[0]!;
+  if (operands.every((operand) => operand.type === 'class')) {
+    const members = operands
+      .map((operand) => (operand as { type: 'class'; id: string }).id)
+      .sort(sortText);
+    return expression.type === 'union'
+      ? { type: 'union', members }
+      : { type: 'intersection', members };
+  }
+  return expression.type === 'union'
+    ? { type: 'union', operands }
+    : { type: 'intersection', operands };
 }
 
 export function mergeImportedOntologyDocuments(input: {
@@ -170,14 +194,9 @@ export function mergeImportedOntologyDocuments(input: {
     return input.root;
   }
   const documents = [input.root, ...input.imported];
-  const rootProfile =
-    input.root.reasoning_profile === 'signet-owl-profile-v4'
-      ? 'signet-owl-profile-v4'
-      : 'signet-owl-profile-v3';
-  const hasRestrictionExpression = (document: OntologyDocument): boolean =>
-    [...(document.equivalences ?? []), ...(document.subclass_expressions ?? [])].some(
-      (entry) => entry.expression.type === 'restriction',
-    );
+  const rootProfile: OntologyReasoningProfile =
+    input.root.reasoning_profile ?? 'signet-owl-profile-v1';
+  const rootRank = ontologyProfileRank(rootProfile);
   for (const document of documents) {
     if (document.kind !== input.root.kind) {
       throw new OntologyImportMergeError(
@@ -185,25 +204,21 @@ export function mergeImportedOntologyDocuments(input: {
         `Ontology imports must have the same kind (${input.root.kind}).`,
       );
     }
-    if (
-      rootProfile === 'signet-owl-profile-v3' &&
-      (document.reasoning_profile === 'signet-owl-profile-v4' ||
-        (document.properties !== undefined && document.properties.length > 0) ||
-        hasRestrictionExpression(document))
-    ) {
+    const documentProfile = document.reasoning_profile ?? 'signet-owl-profile-v1';
+    if (ontologyProfileRank(documentProfile) > rootRank) {
       throw new OntologyImportMergeError(
         'ONTOLOGY_IMPORT_PROFILE_MISMATCH',
-        'A signet-owl-profile-v3 ontology cannot import a profile v4 package (property axioms or restrictions would be narrowed); select signet-owl-profile-v4 for the importing ontology.',
+        `A ${rootProfile} ontology cannot import a higher-profile package (${documentProfile}); semantics would be narrowed. Select the newer profile for the importing ontology.`,
       );
     }
   }
 
-  const concepts = new Map<string, { label?: string; parents: Set<string> }>();
+  const concepts = new Map<string, { label?: string; aliases: Set<string>; parents: Set<string> }>();
   for (const document of documents) {
     for (const concept of document.concepts) {
       let entry = concepts.get(concept.id);
       if (!entry) {
-        entry = { parents: new Set<string>() };
+        entry = { aliases: new Set<string>(), parents: new Set<string>() };
         concepts.set(concept.id, entry);
       }
       const label = concept.label && concept.label.length > 0 ? concept.label : undefined;
@@ -216,6 +231,7 @@ export function mergeImportedOntologyDocuments(input: {
         }
         entry.label = label;
       }
+      for (const alias of concept.aliases ?? []) entry.aliases.add(alias);
       for (const parent of concept.parents ?? []) entry.parents.add(parent);
     }
   }
@@ -226,6 +242,11 @@ export function mergeImportedOntologyDocuments(input: {
       return {
         id,
         ...(entry.label !== undefined ? { label: entry.label } : {}),
+        ...(entry.aliases.size > 0
+          ? {
+              aliases: [...entry.aliases].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)),
+            }
+          : {}),
         ...(entry.parents.size > 0
           ? { parents: [...entry.parents].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) }
           : {}),
@@ -278,23 +299,30 @@ export function mergeImportedOntologyDocuments(input: {
     .map(([, ref]) => ref);
 
   const hasProperties =
-    rootProfile === 'signet-owl-profile-v4' ||
-    documents.some(
-      (document) =>
-        document.reasoning_profile === 'signet-owl-profile-v4' ||
-        document.properties !== undefined,
-    );
+    ontologyProfileSupportsObjectProperties(rootProfile) ||
+    documents.some((document) => document.properties !== undefined);
   let properties: OntologyPropertyDefinition[] | undefined;
   if (hasProperties) {
     const propertyMap = new Map<
       string,
-      { label?: string; super_properties: Set<string>; domain: Set<string>; range: Set<string> }
+      {
+        label?: string;
+        super_properties: Set<string>;
+        equivalent_properties: Set<string>;
+        domain: Set<string>;
+        range: Set<string>;
+      }
     >();
     for (const document of documents) {
       for (const property of document.properties ?? []) {
         let entry = propertyMap.get(property.id);
         if (!entry) {
-          entry = { super_properties: new Set(), domain: new Set(), range: new Set() };
+          entry = {
+            super_properties: new Set(),
+            equivalent_properties: new Set(),
+            domain: new Set(),
+            range: new Set(),
+          };
           propertyMap.set(property.id, entry);
         }
         const label = property.label && property.label.length > 0 ? property.label : undefined;
@@ -309,6 +337,9 @@ export function mergeImportedOntologyDocuments(input: {
         }
         for (const superProperty of property.super_properties ?? []) {
           entry.super_properties.add(superProperty);
+        }
+        for (const equivalent of property.equivalent_properties ?? []) {
+          entry.equivalent_properties.add(equivalent);
         }
         for (const domain of property.domain ?? []) entry.domain.add(domain);
         for (const range of property.range ?? []) entry.range.add(range);
@@ -325,6 +356,9 @@ export function mergeImportedOntologyDocuments(input: {
           ...(entry.label !== undefined ? { label: entry.label } : {}),
           ...(entry.super_properties.size > 0
             ? { super_properties: sortStrings(entry.super_properties) }
+            : {}),
+          ...(entry.equivalent_properties.size > 0
+            ? { equivalent_properties: sortStrings(entry.equivalent_properties) }
             : {}),
           ...(entry.domain.size > 0 ? { domain: sortStrings(entry.domain) } : {}),
           ...(entry.range.size > 0 ? { range: sortStrings(entry.range) } : {}),
