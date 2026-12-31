@@ -137,6 +137,16 @@ function expressionKey(expression: OntologyClassExpression): string {
 function canonicalExpression(expression: OntologyClassExpression): OntologyClassExpression {
   const sortText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
   if (expression.type === 'class') return { type: 'class', id: expression.id };
+  if (expression.type === 'hasSelf') return { type: 'hasSelf', property: expression.property };
+  if (expression.type === 'cardinality') {
+    return {
+      type: 'cardinality',
+      property: expression.property,
+      kind: expression.kind,
+      value: expression.value,
+      ...(expression.target !== undefined ? { target: expression.target } : {}),
+    };
+  }
   if (expression.type === 'complement') {
     if ('id' in expression) return { type: 'complement', id: expression.id };
     const operand = canonicalExpression(expression.operand);

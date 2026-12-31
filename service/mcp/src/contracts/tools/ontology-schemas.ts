@@ -66,6 +66,14 @@ export type OntologyDriftClassExpression =
       property: string;
       quantifier: 'some' | 'all';
       operand: OntologyDriftClassExpression;
+    }
+  | { type: 'hasSelf'; property: string }
+  | {
+      type: 'cardinality';
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      target?: string | undefined;
     };
 
 export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExpression> =
@@ -98,6 +106,14 @@ export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExp
         property: z.string(),
         quantifier: z.enum(['some', 'all']),
         operand: OntologyDriftClassExpressionSchema,
+      }),
+      z.object({ type: z.literal('hasSelf'), property: z.string() }),
+      z.object({
+        type: z.literal('cardinality'),
+        property: z.string(),
+        kind: z.enum(['min', 'max', 'exact']),
+        value: z.number().int().nonnegative(),
+        target: z.string().optional(),
       }),
     ]),
   );

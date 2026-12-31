@@ -93,9 +93,9 @@ The governance scenario covers:
    packages by IRI with `equivalentProperty`, `signet-owl-profile-v7`
    nested-expression package, and `signet-owl-profile-v8`
    property-characteristics/`owl:inverseOf` package, and
-   `signet-owl-profile-v9` property-disjointness/property-chain package
-   (exposed profiles/counts/imports and canonical digests, re-read after
-   reopen), and
+   `signet-owl-profile-v9` property-disjointness/property-chain package, and
+   `signet-owl-profile-v10` cardinality/`hasSelf` package (exposed
+   profiles/counts/imports and canonical digests, re-read after reopen), and
    fail-closed rejection of an unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates

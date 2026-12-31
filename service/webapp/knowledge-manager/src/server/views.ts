@@ -1467,6 +1467,10 @@ function renderDriftChangeCounts(counts: OntologyDriftChangeCounts | null): stri
 
 function renderDriftExpression(expression: OntologyDriftClassExpression): string {
   if (expression.type === 'class') return expression.id;
+  if (expression.type === 'hasSelf') return `self(${expression.property})`;
+  if (expression.type === 'cardinality') {
+    return `${expression.kind}(${expression.property}, ${expression.value}${expression.target ? `, ${expression.target}` : ''})`;
+  }
   if (expression.type === 'union' || expression.type === 'intersection') {
     const parts = 'members' in expression
       ? expression.members

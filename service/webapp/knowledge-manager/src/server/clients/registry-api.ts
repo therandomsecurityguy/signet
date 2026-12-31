@@ -1431,7 +1431,8 @@ export type OntologyPackageDetails = {
     | 'signet-owl-profile-v6'
     | 'signet-owl-profile-v7'
     | 'signet-owl-profile-v8'
-    | 'signet-owl-profile-v9';
+    | 'signet-owl-profile-v9'
+    | 'signet-owl-profile-v10';
   normalized_axiom_counts: {
     concepts: number;
     subclass_relationships: number;
@@ -1461,7 +1462,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v6'
   | 'signet-owl-profile-v7'
   | 'signet-owl-profile-v8'
-  | 'signet-owl-profile-v9';
+  | 'signet-owl-profile-v9'
+  | 'signet-owl-profile-v10';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
@@ -1528,6 +1530,14 @@ export type OntologyDriftClassExpression =
       property: string;
       quantifier: 'some' | 'all';
       operand: OntologyDriftClassExpression;
+    }
+  | { type: 'hasSelf'; property: string }
+  | {
+      type: 'cardinality';
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      target?: string;
     };
 
 export type OntologyDriftPropertyDefinition = {

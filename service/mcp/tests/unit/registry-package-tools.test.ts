@@ -421,6 +421,18 @@ describe('governance package tool schemas', () => {
               property_restrictions: 0,
             },
           },
+          {
+            ...ontologyPackage,
+            ontology_version: 'skill-area/v10',
+            ontology_format: 'owl-turtle',
+            reasoning_profile: 'signet-owl-profile-v10',
+            imports: [],
+            normalized_axiom_counts: {
+              ...ontologyPackage.normalized_axiom_counts,
+              properties: 1,
+              property_restrictions: 2,
+            },
+          },
         ],
       }).success,
     ).toBe(true);

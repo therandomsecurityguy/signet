@@ -325,6 +325,16 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     expression: OntologyDriftClassExpression,
   ): OntologyDriftClassExpression => {
     if (expression.type === 'class') return { type: 'class', id: text(expression.id) };
+    if (expression.type === 'hasSelf') return { type: 'hasSelf', property: text(expression.property) };
+    if (expression.type === 'cardinality') {
+      return {
+        type: 'cardinality',
+        property: text(expression.property),
+        kind: expression.kind,
+        value: expression.value,
+        ...(expression.target !== undefined ? { target: text(expression.target) } : {}),
+      };
+    }
     if (expression.type === 'complement') {
       return 'id' in expression
         ? { type: 'complement', id: text(expression.id) }

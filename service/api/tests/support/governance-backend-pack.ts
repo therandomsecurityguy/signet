@@ -302,6 +302,29 @@ ex:g a owl:ObjectProperty ; owl:propertyChainAxiom ( ex:p ex:p ) .
   assert.equal(profileV9.reasoning_profile, 'signet-owl-profile-v9');
   assert.equal(profileV9.normalized_axiom_counts.properties, 3);
   assert.match(profileV9.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV10Version = `pack-ontology-${suffix}-owl-v10/v1`;
+  await service.createOntologyPackage({
+    ontology_version: profileV10Version,
+    author,
+    description: 'Governance backend pack profile v10 cardinality/hasSelf ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v10',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v10:> .
+ex:ontology a owl:Ontology .
+ex:a a owl:Class .
+ex:p a owl:ObjectProperty .
+ex:a rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasSelf true ] .
+ex:a rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ] .
+`,
+  });
+  const profileV10 = await service.getOntologyPackage({ ontology_version: profileV10Version });
+  assert.ok(profileV10);
+  assert.equal(profileV10.reasoning_profile, 'signet-owl-profile-v10');
+  assert.equal(profileV10.normalized_axiom_counts.property_restrictions, 2);
+  assert.match(profileV10.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -641,6 +664,19 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV9.canonical_rdf_sha256,
       profileV9.canonical_rdf_sha256,
+    );
+    const persistedProfileV10 = await reopened.getOntologyPackage({
+      ontology_version: profileV10Version,
+    });
+    assert.ok(persistedProfileV10);
+    assert.equal(persistedProfileV10.reasoning_profile, 'signet-owl-profile-v10');
+    assert.deepEqual(
+      persistedProfileV10.normalized_axiom_counts,
+      profileV10.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV10.canonical_rdf_sha256,
+      profileV10.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

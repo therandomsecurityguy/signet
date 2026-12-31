@@ -60,6 +60,7 @@ import {
   ONTOLOGY_MAX_EXPRESSIONS,
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
+  ONTOLOGY_MAX_OBJECT_CARDINALITY,
   ONTOLOGY_MAX_PROPERTIES,
   ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS,
   ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH,
@@ -68,9 +69,11 @@ import {
   ONTOLOGY_REASONING_PROFILES,
   ontologyProfileSupportsClassExpressions,
   ontologyProfileSupportsEquivalentProperty,
+  ontologyProfileSupportsHasSelf,
   ontologyProfileSupportsImportedIriResolution,
   ontologyProfileSupportsImports,
   ontologyProfileSupportsInverseOf,
+  ontologyProfileSupportsObjectCardinality,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
   ontologyProfileSupportsPropertyChains,
@@ -197,6 +200,22 @@ const OWL_PROPERTY_PREDICATES = new Set(
 const OWL_INVERSE_OF = `${OWL_NS}inverseOf`;
 const OWL_PROPERTY_DISJOINT_WITH = `${OWL_NS}propertyDisjointWith`;
 const OWL_PROPERTY_CHAIN_AXIOM = `${OWL_NS}propertyChainAxiom`;
+const OWL_HAS_SELF = `${OWL_NS}hasSelf`;
+const OWL_ON_CLASS = `${OWL_NS}onClass`;
+const OWL_CARDINALITY_PREDICATE_INFO = new Map<
+  string,
+  { kind: 'min' | 'max' | 'exact'; qualified: boolean }
+>([
+  [`${OWL_NS}minCardinality`, { kind: 'min', qualified: false }],
+  [`${OWL_NS}maxCardinality`, { kind: 'max', qualified: false }],
+  [`${OWL_NS}cardinality`, { kind: 'exact', qualified: false }],
+  [`${OWL_NS}minQualifiedCardinality`, { kind: 'min', qualified: true }],
+  [`${OWL_NS}maxQualifiedCardinality`, { kind: 'max', qualified: true }],
+  [`${OWL_NS}qualifiedCardinality`, { kind: 'exact', qualified: true }],
+]);
+const XSD_BOOLEAN = 'http://www.w3.org/2001/XMLSchema#boolean';
+const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+const XSD_NON_NEGATIVE_INTEGER = 'http://www.w3.org/2001/XMLSchema#nonNegativeInteger';
 const OWL_CHARACTERISTIC_TYPE_TO_NAME = new Map<string, OntologyPropertyCharacteristic>([
   [`${OWL_NS}FunctionalProperty`, 'functional'],
   [`${OWL_NS}InverseFunctionalProperty`, 'inverse_functional'],
@@ -657,6 +676,8 @@ class OwlV2ParserContext {
   readonly importedClassIdByIri: ReadonlyMap<string, string>;
   readonly importedPropertyIdByIri: ReadonlyMap<string, string>;
   readonly allowNestedExpressions: boolean;
+  readonly allowCardinalityRestrictions: boolean;
+  readonly allowHasSelf: boolean;
   readonly localConceptIds: Set<string>;
   readonly localPropertyIds: Set<string>;
   readonly referencedExternalConceptIds = new Set<string>();
@@ -678,6 +699,8 @@ class OwlV2ParserContext {
       importedClassIdByIri?: ReadonlyMap<string, string> | undefined;
       importedPropertyIdByIri?: ReadonlyMap<string, string> | undefined;
       allowNestedExpressions?: boolean;
+      allowCardinalityRestrictions?: boolean;
+      allowHasSelf?: boolean;
     } = {},
   ) {
     this.allQuads = store.getQuads(null, null, null, null);
@@ -695,6 +718,8 @@ class OwlV2ParserContext {
     this.importedClassIdByIri = options.importedClassIdByIri ?? new Map();
     this.importedPropertyIdByIri = options.importedPropertyIdByIri ?? new Map();
     this.allowNestedExpressions = options.allowNestedExpressions === true;
+    this.allowCardinalityRestrictions = options.allowCardinalityRestrictions === true;
+    this.allowHasSelf = options.allowHasSelf === true;
     this.localConceptIds = new Set(idByIri.values());
     this.localPropertyIds = new Set(this.propertyIdByIri.values());
   }
@@ -801,7 +826,10 @@ class OwlV2ParserContext {
             quad.object.value === OWL_RESTRICTION) ||
           quad.predicate.value === OWL_ON_PROPERTY ||
           quad.predicate.value === OWL_SOME_VALUES_FROM ||
-          quad.predicate.value === OWL_ALL_VALUES_FROM,
+          quad.predicate.value === OWL_ALL_VALUES_FROM ||
+          quad.predicate.value === OWL_HAS_SELF ||
+          quad.predicate.value === OWL_ON_CLASS ||
+          OWL_CARDINALITY_PREDICATE_INFO.has(quad.predicate.value),
       );
       if (hasRestrictionIndicator) {
         if (!this.allowRestrictions) {
@@ -814,6 +842,12 @@ class OwlV2ParserContext {
         let onProperty: Term | null = null;
         let someValuesFrom: Term | null = null;
         let allValuesFrom: Term | null = null;
+        let hasSelfTerm: Term | null = null;
+        let onClassTerm: Term | null = null;
+        let cardinalityEntry: {
+          info: { kind: 'min' | 'max' | 'exact'; qualified: boolean };
+          term: Term;
+        } | null = null;
         for (const quad of quads) {
           const predicate = quad.predicate.value;
           if (predicate === RDF_TYPE) {
@@ -856,10 +890,56 @@ class OwlV2ParserContext {
             this.consume(quad);
             continue;
           }
+          if (predicate === OWL_HAS_SELF) {
+            if (!this.allowHasSelf) {
+              throw v2Error(
+                'OWL_RESTRICTION_UNSUPPORTED',
+                'owl:hasSelf is not supported in this profile; use signet-owl-profile-v10 or later.',
+              );
+            }
+            if (hasSelfTerm) {
+              throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction has multiple owl:hasSelf values.');
+            }
+            hasSelfTerm = quad.object;
+            this.consume(quad);
+            continue;
+          }
+          if (predicate === OWL_ON_CLASS) {
+            if (!this.allowCardinalityRestrictions) {
+              throw v2Error(
+                'OWL_RESTRICTION_UNSUPPORTED',
+                'owl:onClass is not supported in this profile; use signet-owl-profile-v10 or later.',
+              );
+            }
+            if (onClassTerm) {
+              throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction has multiple owl:onClass values.');
+            }
+            onClassTerm = quad.object;
+            this.consume(quad);
+            continue;
+          }
+          const cardinalityInfo = OWL_CARDINALITY_PREDICATE_INFO.get(predicate);
+          if (cardinalityInfo) {
+            if (!this.allowCardinalityRestrictions) {
+              throw v2Error(
+                'OWL_RESTRICTION_UNSUPPORTED',
+                `${predicate.replace(OWL_NS, 'owl:')} is not supported in this profile; use signet-owl-profile-v10 or later.`,
+              );
+            }
+            if (cardinalityEntry) {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'owl:Restriction must declare at most one cardinality predicate.',
+              );
+            }
+            cardinalityEntry = { info: cardinalityInfo, term: quad.object };
+            this.consume(quad);
+            continue;
+          }
           if (OWL_RESTRICTION_PREDICATES.has(predicate)) {
             throw v2Error(
               'OWL_RESTRICTION_UNSUPPORTED',
-              `Property restriction predicate ${predicate.replace(OWL_NS, 'owl:')} is not supported; only owl:someValuesFrom and owl:allValuesFrom restrictions are supported in signet-owl-profile-v4.`,
+              `Property restriction predicate ${predicate.replace(OWL_NS, 'owl:')} is not supported; only owl:someValuesFrom, owl:allValuesFrom, owl:hasSelf, and bounded cardinality restrictions are supported.`,
             );
           }
           if (
@@ -880,16 +960,96 @@ class OwlV2ParserContext {
         if (!sawRestrictionType) {
           throw v2Error('OWL_RESTRICTION_INVALID', 'Property restriction requires rdf:type owl:Restriction.');
         }
-        if (!onProperty || (!someValuesFrom && !allValuesFrom) || (someValuesFrom && allValuesFrom)) {
+        const valuePredicateCount = [
+          someValuesFrom,
+          allValuesFrom,
+          hasSelfTerm,
+          cardinalityEntry,
+        ].filter((value) => value !== null).length;
+        if (!onProperty || valuePredicateCount !== 1) {
           throw v2Error(
             'OWL_RESTRICTION_INVALID',
-            'owl:Restriction requires exactly one owl:onProperty and exactly one of owl:someValuesFrom or owl:allValuesFrom.',
+            'owl:Restriction requires exactly one owl:onProperty and exactly one of owl:someValuesFrom, owl:allValuesFrom, owl:hasSelf, or a cardinality predicate.',
           );
         }
         if (onProperty.termType !== 'NamedNode') {
           throw v2Error('OWL_RESTRICTION_INVALID', 'owl:onProperty must reference a declared owl:ObjectProperty IRI.');
         }
         const propertyId = this.declaredPropertyId(onProperty, 'owl:onProperty')!;
+        if (hasSelfTerm) {
+          if (onClassTerm) {
+            throw v2Error('OWL_RESTRICTION_INVALID', 'owl:onClass is not allowed on owl:hasSelf restrictions.');
+          }
+          if (
+            hasSelfTerm.termType !== 'Literal' ||
+            hasSelfTerm.datatype?.value !== XSD_BOOLEAN ||
+            hasSelfTerm.value !== 'true'
+          ) {
+            throw v2Error('OWL_RESTRICTION_INVALID', 'owl:hasSelf requires a boolean literal true.');
+          }
+          const expression: OntologyClassExpression = {
+            type: 'hasSelf',
+            property: propertyId,
+          };
+          this.expressionCache.set(cacheKey, expression);
+          return expression;
+        }
+        if (cardinalityEntry) {
+          const { info, term } = cardinalityEntry;
+          if (info.qualified) {
+            if (!onClassTerm || onClassTerm.termType !== 'NamedNode') {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'Qualified cardinality restrictions require a named owl:onClass target class.',
+              );
+            }
+          } else if (onClassTerm) {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'owl:onClass is only allowed with qualified cardinality predicates.',
+            );
+          }
+          if (
+            term.termType !== 'Literal' ||
+            term.datatype?.value !== XSD_INTEGER &&
+              term.datatype?.value !== XSD_NON_NEGATIVE_INTEGER ||
+            !/^\d+$/.test(term.value)
+          ) {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'Cardinality restrictions require a non-negative integer literal.',
+            );
+          }
+          const value = Number(term.value);
+          if (!Number.isSafeInteger(value)) {
+            throw v2Error('OWL_RESTRICTION_INVALID', 'Cardinality value is not a safe integer.');
+          }
+          if (value > ONTOLOGY_MAX_OBJECT_CARDINALITY) {
+            throw v2Error(
+              'OWL_LIMIT_EXCEEDED',
+              `Cardinality restriction exceeds the limit of ${ONTOLOGY_MAX_OBJECT_CARDINALITY}.`,
+            );
+          }
+          const targetId =
+            info.qualified && onClassTerm
+              ? this.declaredConceptId(onClassTerm, 'owl:onClass')!
+              : undefined;
+          const expression: OntologyClassExpression = {
+            type: 'cardinality',
+            property: propertyId,
+            kind: info.kind,
+            value,
+            ...(targetId !== undefined ? { target: targetId } : {}),
+          };
+          this.expressionCache.set(cacheKey, expression);
+          return expression;
+        }
+        if (onClassTerm) {
+          throw v2Error(
+            'OWL_RESTRICTION_INVALID',
+            'owl:onClass is only allowed with qualified cardinality predicates.',
+          );
+        }
         const targetTerm = someValuesFrom ?? allValuesFrom;
         if (!targetTerm) {
           throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction requires a target class.');
@@ -1342,6 +1502,8 @@ function parseOwlOntologyTurtleV2(
   const supportsInverseOf = ontologyProfileSupportsInverseOf(profile);
   const supportsPropertyDisjointWith = ontologyProfileSupportsPropertyDisjointWith(profile);
   const supportsPropertyChains = ontologyProfileSupportsPropertyChains(profile);
+  const supportsObjectCardinality = ontologyProfileSupportsObjectCardinality(profile);
+  const supportsHasSelf = ontologyProfileSupportsHasSelf(profile);
   const isNestedExpressionsSupported = ontologyProfileSupportsNestedExpressions(profile);
   const importedClassIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_class_iris ?? new Map<string, string>())
@@ -1385,7 +1547,11 @@ function parseOwlOntologyTurtleV2(
         predicate === OWL_ON_PROPERTY ||
         predicate === OWL_SOME_VALUES_FROM ||
         predicate === OWL_ALL_VALUES_FROM;
-      if (!(isV4 && v4RestrictionCore)) {
+      const v10CardinalityCore =
+        supportsObjectCardinality &&
+        (predicate === OWL_ON_CLASS || OWL_CARDINALITY_PREDICATE_INFO.has(predicate));
+      const v10HasSelf = supportsHasSelf && predicate === OWL_HAS_SELF;
+      if (!(isV4 && (v4RestrictionCore || v10CardinalityCore || v10HasSelf))) {
         throw v2Error(
           'OWL_RESTRICTION_UNSUPPORTED',
           `Property restrictions (${predicate.replace(OWL_NS, 'owl:')}) are not supported in signet-owl-profile-v2.`,
@@ -1800,6 +1966,8 @@ function parseOwlOntologyTurtleV2(
     importedClassIdByIri: supportsExternalResolution ? options.imported_class_iris : undefined,
     importedPropertyIdByIri: supportsExternalResolution ? options.imported_property_iris : undefined,
     allowNestedExpressions: isNestedExpressionsSupported,
+    allowCardinalityRestrictions: supportsObjectCardinality,
+    allowHasSelf: supportsHasSelf,
   });
 
   // owl:AllDisjointClasses axioms (lowered to pairwise disjointness).

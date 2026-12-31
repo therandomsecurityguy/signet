@@ -2187,7 +2187,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v6'
   | 'signet-owl-profile-v7'
   | 'signet-owl-profile-v8'
-  | 'signet-owl-profile-v9';
+  | 'signet-owl-profile-v9'
+  | 'signet-owl-profile-v10';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2315,6 +2316,14 @@ export type OntologyDriftClassExpression =
       property: string;
       quantifier: 'some' | 'all';
       operand: OntologyDriftClassExpression;
+    }
+  | { type: 'hasSelf'; property: string }
+  | {
+      type: 'cardinality';
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      target?: string;
     };
 
 export type OntologyDriftPropertyDefinition = {
