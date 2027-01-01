@@ -1601,7 +1601,7 @@ describe('TUF target and expiry validation', () => {
 
 describe('external standard TUF updater compatibility posture', () => {
   const base = () => {
-    const fixture = makeFixture();
+    const fixture = makeFixture('ed25519', 'ed25519');
     const root: TufRootSigned = {
       ...fixture.rootSigned,
       roles: {
@@ -1658,14 +1658,20 @@ describe('external standard TUF updater compatibility posture', () => {
       'missing_snapshot_timestamp_roles',
     ]);
 
-    const unsupportedKey = base();
-    unsupportedKey.keys = [
-      ...unsupportedKey.keys,
+    const unsupportedKeys = [
+      { keytype: 'ed448', scheme: 'ed448', keyval: { public: 'ignored' } },
       { keytype: 'ml-dsa-65', scheme: 'ml-dsa-65', keyval: { public: 'ignored' } },
-    ];
-    expect(assessTufExternalUpdaterCompatibility(unsupportedKey).blockers).toEqual([
-      'unsupported_key_algorithm',
-    ]);
+      { keytype: 'ml-dsa', scheme: 'ml-dsa-65/1', keyval: { public: 'ignored' } },
+      { keytype: 'ecdsa', scheme: 'ecdsa-sha2-nistp256', keyval: { public: 'ignored' } },
+      { keytype: 'rsa', scheme: 'rsassa-pss-sha256', keyval: { public: 'ignored' } },
+    ] as unknown as TufKey[];
+    for (const unsupported of unsupportedKeys) {
+      const unsupportedKey = base();
+      unsupportedKey.keys = [...unsupportedKey.keys, unsupported];
+      expect(assessTufExternalUpdaterCompatibility(unsupportedKey).blockers).toEqual([
+        'unsupported_key_algorithm',
+      ]);
+    }
 
     expect(assessTufExternalUpdaterCompatibility({
       ...base(),

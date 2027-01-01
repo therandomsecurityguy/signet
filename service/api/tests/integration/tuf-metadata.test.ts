@@ -659,6 +659,10 @@ describe('TUF root/targets HTTP integration', () => {
         repository_id: repositoryId,
         root_valid: true,
         targets_valid: true,
+        external_updater: {
+          compatible: false,
+          blockers: ['missing_snapshot_timestamp_roles', 'unsupported_key_algorithm'],
+        },
       });
     }
   });

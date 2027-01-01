@@ -413,7 +413,7 @@ Honest boundaries:
   remote custody publication) with a checked-in `python-tuf 7.0.1` +
   `securesystemslib 1.6.0` interoperability fixture corpus consumed by
   core/API, SDK, staged updater, and CLI tests, plus a standard-profile
-  classical fixture using `signet.mirrors_role` extended mirrors authorization
+  Ed25519 fixture using `signet.mirrors_role` extended mirrors authorization
   exercised by the real `python-tuf` `Updater` (v1/v2 root rotation, consistent
   snapshot, top-level/delegated/nested targets via literal multi-segment
   repository target URLs, and `status.external_updater` compatibility
@@ -430,8 +430,9 @@ Honest boundaries:
   plus built-in production key custody, automatic old-generation deletion,
   automatic/unattended pruning or deletion, crash-atomic multi-file prune
   transactions, and full `python-tuf`/`go-tuf` feature parity (external consumption
-  of Signet mirrors metadata, Ed448/ML-DSA external key encodings, `go-tuf`,
-  arbitrary updater profiles) remain follow-up work; see `docs/tuf-metadata.md`,
+  of Signet mirrors metadata, cross-canonicalization/PEM key compatibility
+  including ECDSA/RSA/TAP21 ML-DSA and Ed448, `go-tuf`, arbitrary updater
+  profiles) remain follow-up work; see `docs/tuf-metadata.md`,
   `docs/tuf-staged-updater-design.md`,
   and `docs/tuf-signer-custody.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.

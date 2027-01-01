@@ -1123,16 +1123,16 @@ export function tufConsistentTargetFilename(sha256: string, targetPath: string):
 }
 
 /**
- * Key type/scheme pairs accepted by the external python-tuf 7.0.1 +
- * securesystemslib 1.6.0 updater for Signet's wire key format. Signet-specific
- * ML-DSA keytype names/schemes and Ed448 remain Signet-profile extensions.
+ * Key type/scheme pairs verifiable by the external python-tuf 7.0.1 +
+ * securesystemslib 1.6.0 updater for Signet's RFC 8785 JCS signed bytes.
+ * python-tuf's CanonicalJSONSerializer (securesystemslib encode_canonical)
+ * serializes PEM newlines differently from JCS, so ECDSA, RSA, and PEM-based
+ * TAP21 ML-DSA keys parse externally but cannot verify Signet-signed metadata;
+ * only Ed25519's hex keyval canonicalizes identically across both formats.
+ * Ed448 remains unsupported by securesystemslib, and Signet-named ML-DSA
+ * keytypes/schemes remain Signet-profile extensions.
  */
-const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set([
-  'ed25519/ed25519',
-  'ecdsa/ecdsa-sha2-nistp256',
-  'ecdsa/ecdsa-sha2-nistp384',
-  'rsa/rsassa-pss-sha256',
-]);
+const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set(['ed25519/ed25519']);
 
 /**
  * Assess whether a standard TUF 1.0 updater can parse/refresh this repository.

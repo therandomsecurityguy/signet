@@ -311,7 +311,7 @@ for the AWS/EKS path. Deploy runbook:
   default disabled, deterministic UTC-day jobs, verified snapshot drain), while
   explicit `mode=recertify` remains separate; mutable report pointers, legacy
   Trillian backend support, and full external TUF updater feature parity
-  (beyond the started standard classical-profile compatibility fixture and
+  (beyond the started standard Ed25519-profile compatibility fixture and
   posture) remain deferred; corpus-wide latest strict-report selection
   is delivered as a separate bounded read-only surface (local TUF
   client state can be
