@@ -27,7 +27,7 @@ registration is silently ignored during validation.
 | Property-path values | `shnex:pathValues` | Supported | Same bounded property-path grammar as legacy `sh:path`; optional `shnex:focusNode` expression must produce zero or one node. |
 | Union | `sh:union` | Supported | Non-empty list of 1–64 supported expressions; evaluation depth 8. |
 | Intersection | `sh:intersection` | Supported | Non-empty list of 1–64 supported expressions; evaluation depth 8. |
-| Filter shape | `sh:filterShape` + `sh:nodes` | Supported | Legacy SHACL-AF form; filter must be an explicitly typed `sh:NodeShape` with no targets, rules, or `sh:pattern`; nested filter depth 8. |
+| Filter shape | `sh:filterShape` + `sh:nodes` | Supported | Legacy SHACL-AF form; filter must be an explicitly typed `sh:NodeShape` with no targets, rules, patterns, `sh:deactivated`, or root `sh:path`; nested filter depth 8. |
 | SPARQL function call | declared `sh:SPARQLFunction` | Supported | 1–32 supported expression arguments; zero-argument calls refused. |
 | Exists | `shnex:exists` | Supported | One expression; returns `(true)` when its output has at least one node, otherwise `(false)`. |
 | Conditional | `shnex:if` + `shnex:then` / `shnex:else` | Supported | Exactly one `shnex:if`; optional branches (at least one required); lazy evaluation of only the selected branch; only the sole literal `true` selects `shnex:then`. |
@@ -39,11 +39,12 @@ registration is silently ignored during validation.
 | Var expression | `shnex:var` | Supported | One non-empty `xsd:string` name; `"focusNode"` returns the focus node (fails closed when absent); other names return empty because no variable scope is exposed. |
 | Concat | `shnex:concat` | Supported | RDF list of 0–64 node expressions concatenated left-to-right preserving order; output capped at 1024 nodes. |
 | Ordering/slicing | `shnex:orderBy`, `shnex:limit`, `shnex:offset` | Supported | `limit`/`offset` require one nonnegative `xsd:integer` literal and one `shnex:nodes` expression; `orderBy` requires `shnex:orderBy` + `shnex:nodes` and optional `shnex:desc` (`xsd:boolean`, default false). Inputs capped at 1024 nodes; `orderBy` uses SPARQL term ordering (unbound sort keys smaller), preserving sequence order. Set-valued inputs are normalized deterministically by exact term identity before order-sensitive slicing/ordering. |
-| Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Supported | `flatMap` requires `shnex:flatMap` + optional `shnex:nodes` (default focus node), applies the expression with each input node as focus node, preserves duplicates, and caps input/result at 1024 nodes. `findFirst`/`matchAll` require an explicitly typed `sh:NodeShape` (same restrictions as filter shapes: no targets/rules/patterns), optional `shnex:nodes` (default focus node), and a 1024-node input cap; `matchAll` returns `(true)` for empty input. |
+| Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Supported | `flatMap` requires `shnex:flatMap` + optional `shnex:nodes` (default focus node), applies the expression with each input node as focus node, preserves duplicates, and caps input/result at 1024 nodes. `findFirst`/`matchAll` require an explicitly typed `sh:NodeShape` (same restrictions as filter shapes: no targets/rules/patterns/`sh:deactivated`), optional `shnex:nodes` (default focus node), and a 1024-node input cap; `matchAll` returns `(true)` for empty input. |
 | Aggregates | `shnex:min`, `shnex:max`, `shnex:sum` | Supported | One expression; inputs capped at 1024 nodes; `min`/`max` use SPARQL term ordering, `sum` uses SPARQL numeric promotion and yields `0` (`xsd:integer`) for empty input; aggregate errors fail closed. |
-| SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Supported | Same bounded restrictions as legacy `sh:filterShape` + `sh:nodes` (explicitly typed `sh:NodeShape`, no targets/rules/patterns, depth 8); output preserves input order. |
+| SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Supported | Same bounded restrictions as legacy `sh:filterShape` + `sh:nodes` (explicitly typed `sh:NodeShape`, no targets/rules/patterns/`sh:deactivated`, depth 8); output preserves input order. |
 | Instances of | `shnex:instancesOf` | Supported | One node expression producing class IRIs (non-IRI fails closed); returns distinct SHACL instances including `rdfs:subClassOf` subclasses, deterministically sorted, capped at 1024 class/result nodes. |
-| Reflection/misc. | `shnex:nodesMatching`, `shnex:conformsToShape` | Not supported | Refused at registration. |
+| Nodes matching | `shnex:nodesMatching` | Supported | One explicitly typed `sh:NodeShape` (same restrictions as filter shapes); scans distinct graph subjects/predicates/objects (cap 1024 nodes), charges each triple scan to the evaluation budget, and returns conforming nodes deterministically sorted by exact term identity. |
+| Conforms to shape | `shnex:conformsToShape` (RDF list of 2 expressions) | Supported | Exactly two node-expression arguments: node expression and shape expression. Both arguments are evaluated and each must produce at most one value before empty-argument handling; an empty node or shape then returns empty. The shape must resolve to an IRI of an explicitly typed `sh:NodeShape` (same filter-shape restrictions) and returns `(true)`/`(false)`. Constant shape IRIs other than `sh:this` are validated at registration; `sh:this` and dynamic shape IRIs resolve fail-closed at runtime. |
 | Custom SHACL 1.2 functions | `shnex:` custom node-expression functions | Not supported | Use declared `sh:SPARQLFunction`s. |
 | Expression constraint | `sh:nodeByExpression` | Not supported | Refused at registration; use `sh:expression` + `sh:TripleRule`. |
 | JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
@@ -70,12 +71,21 @@ enforces:
   `shnex:desc` `xsd:boolean` literals;
 - every leaf path IRI remains under `urn:sg:property:` or
   `urn:sg:predicate:`;
-- no `sh:pattern` inside filter shapes (RE2 owns patterns only at the
-  validated publication layer); `shnex:findFirst`/`shnex:matchAll` shapes
-  follow the same explicitly-typed `sh:NodeShape` filter restrictions;
+- no `sh:pattern` or `sh:deactivated` inside filter shapes (RE2 owns patterns
+  only at the validated publication layer, and a deactivated filter would
+  otherwise silently accept every candidate); all filter-shape operators use
+  the same explicitly typed `sh:NodeShape` restrictions;
 - order-sensitive operators (`limit`, `offset`, `orderBy`, `flatMap`,
   `findFirst`, `matchAll`) cap input/result sequences at 1024 nodes and fail
-  closed when exceeded.
+  closed when exceeded;
+- `shnex:nodesMatching` caps distinct graph nodes (subjects/predicates/objects)
+  and output at 1024 nodes and uses the same explicit-`sh:NodeShape`
+  filter-shape restrictions;
+  `shnex:conformsToShape` requires exactly two RDF-list argument expressions,
+  evaluates both and rejects any multi-valued result before the empty-argument
+  short circuit, validates constant shape IRIs other than `sh:this` at
+  registration, and resolves `sh:this`/dynamic shape IRIs fail-closed at
+  runtime.
 
 The runtime sidecar (`service/shacl-runtime/expression_compat.py`) enforces
 malformed/unsupported `shnex:` graphs fail closed with
@@ -85,13 +95,16 @@ expression predicates, keeps `shnex:if` branch evaluation lazy, bounds
 `shnex:concat` outputs, `shnex:instancesOf` class/result traversal, aggregate
 inputs, and order-sensitive input/result sequences to 1024 nodes, sorts
 `shnex:instancesOf` results deterministically, validates that
-`shnex:findFirst`/`shnex:matchAll` reference explicitly typed `sh:NodeShape`s
-(rejecting property shapes, root `sh:path`, targets, rules, and patterns in
-the filter-shape graph), caps total per-evaluation expression work at 16384
-steps across nested child evaluations and shape candidate checks, and
-evaluates without network or file access. The registry
-still sends prepared shapes only (targeting rewritten to focus nodes and
-`sh:pattern` stripped).
+`shnex:findFirst`/`shnex:matchAll`/`shnex:nodesMatching`/`shnex:conformsToShape`
+reference explicitly typed `sh:NodeShape`s (rejecting property shapes, root
+`sh:path`, `sh:deactivated`, targets, rules, patterns, and literal shape
+links in the filter-shape graph), caps per-evaluation expression work at 16384
+steps and cumulative per-validation work at 65536 steps across nested child
+evaluations, `nodesMatching` triple scans, filter-shape graph traversal
+(validated once per distinct shape per validation), and shape candidate
+checks, and evaluates without network or file access. The
+registry still sends prepared shapes only (targeting rewritten to focus nodes
+and `sh:pattern` stripped).
 
 ## `sh:js` decision
 

@@ -41,7 +41,8 @@ sidecar; the patch only supplies execution semantics for the supported forms.
 from __future__ import annotations
 
 import contextvars
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 from rdflib import BNode, Literal, URIRef
 from rdflib.namespace import RDF, XSD
@@ -77,6 +78,8 @@ SHNEX_DESC = SHNEX_NS + "desc"
 SHNEX_FLAT_MAP = SHNEX_NS + "flatMap"
 SHNEX_FIND_FIRST = SHNEX_NS + "findFirst"
 SHNEX_MATCH_ALL = SHNEX_NS + "matchAll"
+SHNEX_NODES_MATCHING = SHNEX_NS + "nodesMatching"
+SHNEX_CONFORMS_TO_SHAPE = SHNEX_NS + "conformsToShape"
 
 SUPPORTED_SHNEX_PREDICATES = frozenset(
     {
@@ -104,6 +107,8 @@ SUPPORTED_SHNEX_PREDICATES = frozenset(
         SHNEX_FLAT_MAP,
         SHNEX_FIND_FIRST,
         SHNEX_MATCH_ALL,
+        SHNEX_NODES_MATCHING,
+        SHNEX_CONFORMS_TO_SHAPE,
     }
 )
 
@@ -113,6 +118,7 @@ MAX_SHNEX_LIST_ITEMS = 64
 MAX_SHNEX_RESULT_NODES = 1024
 MAX_SHNEX_INSTANCE_NODES = 1024
 MAX_SHNEX_EVALUATION_STEPS = 16384
+MAX_SHNEX_VALIDATION_STEPS = 65536
 MAX_SHNEX_SAFE_INTEGER = 9007199254740991
 SHACL_NS = "http://www.w3.org/ns/shacl#"
 SH_NODE_SHAPE = URIRef(SHACL_NS + "NodeShape")
@@ -120,6 +126,14 @@ SH_PROPERTY_SHAPE = URIRef(SHACL_NS + "PropertyShape")
 SH_PATH = URIRef(SHACL_NS + "path")
 SH_PATTERN = URIRef(SHACL_NS + "pattern")
 SH_RULE = URIRef(SHACL_NS + "rule")
+SH_DEACTIVATED = URIRef(SHACL_NS + "deactivated")
+SH_FILTER_DIRECT_LINK_PREDICATES = {
+    URIRef(SHACL_NS + name)
+    for name in ("property", "node", "not", "qualifiedValueShape", "condition")
+}
+SH_FILTER_LIST_LINK_PREDICATES = {
+    URIRef(SHACL_NS + name) for name in ("and", "or", "xone")
+}
 SH_TARGET_PREDICATES = {
     URIRef(SHACL_NS + name)
     for name in (
@@ -144,17 +158,47 @@ _FILTER_SHAPE_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
 _SHNEX_EVALUATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
     contextvars.ContextVar("signet_shnex_evaluation_budget", default=None)
 )
+_SHNEX_VALIDATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
+    contextvars.ContextVar("signet_shnex_validation_budget", default=None)
+)
+_VALIDATED_FILTER_SHAPES: contextvars.ContextVar[set[tuple[Any, ...]] | None] = (
+    contextvars.ContextVar("signet_shacl_validated_filter_shapes", default=None)
+)
+
+
+@contextmanager
+def shnex_validation_budget() -> Iterator[None]:
+    """Bound cumulative shnex work across all expressions in one validation."""
+    budget_token = None
+    cache_token = None
+    if _SHNEX_VALIDATION_BUDGET.get() is None:
+        budget_token = _SHNEX_VALIDATION_BUDGET.set([MAX_SHNEX_VALIDATION_STEPS])
+    if _VALIDATED_FILTER_SHAPES.get() is None:
+        cache_token = _VALIDATED_FILTER_SHAPES.set(set())
+    try:
+        yield
+    finally:
+        if cache_token is not None:
+            _VALIDATED_FILTER_SHAPES.reset(cache_token)
+        if budget_token is not None:
+            _SHNEX_VALIDATION_BUDGET.reset(budget_token)
 
 
 def _consume_shnex_budget(steps: int = 1) -> None:
-    budget = _SHNEX_EVALUATION_BUDGET.get()
-    if budget is None:
-        return
-    if budget[0] < steps:
+    evaluation = _SHNEX_EVALUATION_BUDGET.get()
+    validation = _SHNEX_VALIDATION_BUDGET.get()
+    if evaluation is not None and evaluation[0] < steps:
         raise ReportableRuntimeError(
             f"shnex node expression evaluation exceeds the {MAX_SHNEX_EVALUATION_STEPS}-step budget."
         )
-    budget[0] -= steps
+    if validation is not None and validation[0] < steps:
+        raise ReportableRuntimeError(
+            f"shnex node expression evaluation exceeds the {MAX_SHNEX_VALIDATION_STEPS}-step validation budget."
+        )
+    if evaluation is not None:
+        evaluation[0] -= steps
+    if validation is not None:
+        validation[0] -= steps
 
 _installed = False
 
@@ -307,6 +351,10 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         raise ReportableRuntimeError(
             "A filter shape expression must reference a shape node."
         )
+    cache = _VALIDATED_FILTER_SHAPES.get()
+    cache_key = _term_key(shape_node)
+    if cache is not None and cache_key in cache:
+        return
     root_types = set(sg.objects(shape_node, RDF.type))
     if SH_NODE_SHAPE not in root_types or SH_PROPERTY_SHAPE in root_types:
         raise ReportableRuntimeError(
@@ -327,6 +375,7 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         key = f"{type(node).__name__}:{node}"
         if key in visited:
             continue
+        _consume_shnex_budget()
         visited.add(key)
         if len(visited) > MAX_SHNEX_RESULT_NODES:
             raise ReportableRuntimeError(
@@ -335,6 +384,10 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         if depth > MAX_SHNEX_EXPRESSION_DEPTH:
             raise ReportableRuntimeError(
                 f"A filter shape graph exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level depth limit."
+            )
+        if list(sg.objects(node, SH_DEACTIVATED)):
+            raise ReportableRuntimeError(
+                "A filter shape must not declare sh:deactivated."
             )
         if any(list(sg.objects(node, pred)) for pred in SH_TARGET_PREDICATES):
             raise ReportableRuntimeError(
@@ -346,9 +399,26 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
             )
         if list(sg.objects(node, SH_RULE)):
             raise ReportableRuntimeError("A filter shape must not declare sh:rule.")
-        for _predicate, obj in sg.predicate_objects(node):
-            if isinstance(obj, (BNode, URIRef)):
+        for predicate in SH_FILTER_DIRECT_LINK_PREDICATES:
+            for obj in sg.objects(node, predicate):
                 stack.append((obj, depth + 1))
+        for predicate in SH_FILTER_LIST_LINK_PREDICATES:
+            for head in sg.objects(node, predicate):
+                items = _iter_shacl_list(
+                    sg.graph,
+                    head,
+                    max_items=MAX_SHNEX_LIST_ITEMS,
+                    label=f"sh:{str(predicate).rsplit('#', 1)[-1]} list",
+                )
+                _consume_shnex_budget(len(items) + 1)
+                if len(items) == 0:
+                    raise ReportableRuntimeError(
+                        f"A filter shape {str(predicate).replace(SHACL_NS, 'sh:')} list must contain at least one shape."
+                    )
+                for item in items:
+                    stack.append((item, depth + 1))
+    if cache is not None:
+        cache.add(cache_key)
 
 
 def _filter_nodes_by_shape(
@@ -356,8 +426,11 @@ def _filter_nodes_by_shape(
     candidates: Any,
     data_graph: Any,
     sg: Any,
+    *,
+    validate_shape: bool = True,
 ) -> list[Any]:
-    _validate_runtime_filter_shape(shape_node, sg)
+    if validate_shape:
+        _validate_runtime_filter_shape(shape_node, sg)
     executor = _CURRENT_EXECUTOR.get()
     if executor is None:
         raise ReportableRuntimeError(
@@ -739,6 +812,57 @@ def _evaluate_shnex_expression(
             else Literal(False)
         ]
 
+    if keys == {SHNEX_NODES_MATCHING}:
+        shape_node = _single_shnex_value(pairs, SHNEX_NODES_MATCHING)
+        _validate_runtime_filter_shape(shape_node, sg)
+        graph_nodes: set[Any] = set()
+        for subject, predicate, obj in data_graph.triples((None, None, None)):
+            _consume_shnex_budget()
+            if subject is not None:
+                graph_nodes.add(subject)
+            if predicate is not None:
+                graph_nodes.add(predicate)
+            if obj is not None:
+                graph_nodes.add(obj)
+            if len(graph_nodes) > MAX_SHNEX_RESULT_NODES:
+                raise ReportableRuntimeError(
+                    f"A shnex:nodesMatching expression exceeds the {MAX_SHNEX_RESULT_NODES}-node graph scan limit."
+                )
+        candidates = sorted(graph_nodes, key=_term_key)
+        return _filter_nodes_by_shape(
+            shape_node, candidates, data_graph, sg, validate_shape=False
+        )
+
+    if keys == {SHNEX_CONFORMS_TO_SHAPE}:
+        args = _iter_shacl_list(
+            sg.graph,
+            _single_shnex_value(pairs, SHNEX_CONFORMS_TO_SHAPE),
+            max_items=2,
+            label="shnex:conformsToShape argument list",
+        )
+        if len(args) != 2:
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape expression requires exactly two arguments."
+            )
+        node_values = _shnex_sequence(child(args[0]))
+        shape_values = _shnex_sequence(child(args[1]))
+        if len(node_values) > 1 or len(shape_values) > 1:
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape argument expression must produce at most one output node."
+            )
+        if len(node_values) == 0 or len(shape_values) == 0:
+            return []
+        node = node_values[0]
+        shape_node = shape_values[0]
+        if not isinstance(shape_node, URIRef):
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape shape argument must produce a shape IRI."
+            )
+        if node is None:
+            return []
+        passing = _filter_nodes_by_shape(shape_node, [node], data_graph, sg)
+        return [Literal(True)] if passing else [Literal(False)]
+
     if keys == {SHNEX_EXISTS}:
         operand = _single_shnex_value(pairs, SHNEX_EXISTS)
         produced = child(operand)
@@ -822,7 +946,7 @@ def _evaluate_shnex_expression(
             ) from err
 
     raise ReportableRuntimeError(
-        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, or matchAll."
+        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, or conformsToShape."
     )
 
 

@@ -1459,13 +1459,23 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   node as focus node, duplicates preserved, 1024-node result cap),
   `shnex:findFirst`/`shnex:matchAll` (explicitly typed `sh:NodeShape` with
   the same filter-shape restrictions, optional `shnex:nodes`, 1024-node input
-  cap; `matchAll` returns `(true)` for empty input). Every leaf path IRI must remain under
+  cap; `matchAll` returns `(true)` for empty input), `shnex:nodesMatching`
+  (explicitly typed `sh:NodeShape`; scans distinct graph
+  subjects/predicates/objects with a 1024-node cap, charges each triple scan
+  to the evaluation budget, and returns conforming nodes deterministically
+  sorted), and `shnex:conformsToShape` (RDF list of two node-expression
+  arguments evaluated before empty-argument handling, each producing at most
+  one value; shape must resolve to a shape IRI with the same explicit
+  `sh:NodeShape`/no-targets/rules/patterns/`sh:deactivated` restrictions;
+  constant shape IRIs other than `sh:this` are validated at registration,
+  empty arguments yield empty, otherwise `(true)`/`(false)`). Every leaf path IRI must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
-  typed `sh:NodeShape`s and must not declare targets, `sh:rule`, or
-  `sh:pattern` (patterns are not evaluated inside filter shapes); their
-  supported shape constraints are evaluated for each candidate node from
-  `sh:nodes`. Optional expression-node `sh:message` must be at most one
-  string literal; nesting depth is bounded at 16 (with
+  typed `sh:NodeShape`s and must not declare targets, `sh:rule`,
+  `sh:pattern`, or `sh:deactivated` (patterns are not evaluated inside filter
+  shapes, and deactivation is refused rather than silently accepting every
+  candidate); their supported shape constraints are evaluated for each
+  candidate node from `sh:nodes`. Optional expression-node `sh:message` must
+  be at most one string literal; nesting depth is bounded at 16 (with
   `sh:union`/`sh:intersection`/`sh:filterShape`/`shnex:filterShape` refused
   beyond evaluation depth 8 to match pyshacl's limit and the runtime
   filter-depth bound), union/intersection lists at 64 items, function
@@ -1473,9 +1483,11 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   lists at 0–64 expressions, and the total node-expression graph (including
   filter-shape graphs and property paths) is capped at 1024 validation
   visits per document; order-sensitive sequence inputs/results are capped at
-  1024 nodes. Unsupported SHACL 1.2 operators
-  (`shnex:nodesMatching`/`conformsToShape` and custom node-expression
-  functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
+  1024 nodes. The runtime charges nested child evaluation, `nodesMatching`
+  triple scans, filter-shape graph traversal (deduplicated per shape within
+  one validation), and shape candidate checks against a 16384-step
+  per-evaluation budget and a 65536-step cumulative per-validation budget. Unsupported SHACL 1.2 operators
+  (custom node-expression functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
   expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function
   references, zero-argument function calls, and extra/mixed expression

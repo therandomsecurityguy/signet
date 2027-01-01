@@ -51,7 +51,11 @@ const SHNEX_DESC = `${SHNEX_NS}desc`;
 const SHNEX_FLAT_MAP = `${SHNEX_NS}flatMap`;
 const SHNEX_FIND_FIRST = `${SHNEX_NS}findFirst`;
 const SHNEX_MATCH_ALL = `${SHNEX_NS}matchAll`;
+const SHNEX_NODES_MATCHING = `${SHNEX_NS}nodesMatching`;
+const SHNEX_CONFORMS_TO_SHAPE = `${SHNEX_NS}conformsToShape`;
 
+const SH_THIS = `${SHACL_NS}this`;
+const DEACTIVATED = `${SHACL_NS}deactivated`;
 const TARGET_CLASS = `${SHACL_NS}targetClass`;
 const TARGET_NODE = `${SHACL_NS}targetNode`;
 const TARGET_OBJECTS_OF = `${SHACL_NS}targetObjectsOf`;
@@ -171,6 +175,8 @@ const SUPPORTED_SHNEX_PREDICATES = new Set([
   SHNEX_FLAT_MAP,
   SHNEX_FIND_FIRST,
   SHNEX_MATCH_ALL,
+  SHNEX_NODES_MATCHING,
+  SHNEX_CONFORMS_TO_SHAPE,
 ]);
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
@@ -408,22 +414,27 @@ function validateFilterShape(
         `${context} filter-shape nesting exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit.`,
       );
     }
+    if (store.getQuads(node, DEACTIVATED, null, null).length > 0) {
+      throw new TurtlePolicyError(
+        `${context} ${label} filter shape must not declare sh:deactivated: deactivated shapes are not evaluated as filters.`,
+      );
+    }
     if (
       FILTER_SHAPE_TARGET_PREDICATES.some(
         (predicate) => store.getQuads(node, predicate, null, null).length > 0,
       )
     ) {
       throw new TurtlePolicyError(
-        `${context} filter shape must not declare SHACL targets; it is evaluated only as a node filter.`,
+        `${context} ${label} filter shape must not declare SHACL targets; it is evaluated only as a node filter.`,
       );
     }
     if (store.getQuads(node, PATTERN, null, null).length > 0) {
       throw new TurtlePolicyError(
-        `${context} filter shape must not use sh:pattern: the SHACL-AF runtime does not execute patterns inside filter shapes (RE2 patterns apply only to the validated publication), so a pattern would be silently ignored.`,
+        `${context} ${label} filter shape must not use sh:pattern: the SHACL-AF runtime does not execute patterns inside filter shapes (RE2 patterns apply only to the validated publication), so a pattern would be silently ignored.`,
       );
     }
     if (store.getQuads(node, RULE, null, null).length > 0) {
-      throw new TurtlePolicyError(`${context} filter shape must not declare sh:rule.`);
+      throw new TurtlePolicyError(`${context} ${label} filter shape must not declare sh:rule.`);
     }
     for (const predicate of FILTER_SHAPE_DIRECT_LINK_PREDICATES) {
       for (const quad of store.getQuads(node, predicate, null, null)) {
@@ -632,7 +643,7 @@ function validateShnexNodeExpression(
     }
     if (!SUPPORTED_SHNEX_PREDICATES.has(quad.predicate.value)) {
       throw new TurtlePolicyError(
-        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, and matchAll.`,
+        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, and conformsToShape.`,
       );
     }
   }
@@ -783,6 +794,45 @@ function validateShnexNodeExpression(
     for (const item of items) validateOperand(item, depth + 1);
     return;
   }
+  if (keys.has(SHNEX_NODES_MATCHING)) {
+    requireExactKeys([SHNEX_NODES_MATCHING], 'shnex:nodesMatching');
+    validateFilterShape(
+      store,
+      predicateValues(SHNEX_NODES_MATCHING)[0]!,
+      context,
+      budget,
+      'shnex:nodesMatching',
+    );
+    return;
+  }
+  if (keys.has(SHNEX_CONFORMS_TO_SHAPE)) {
+    requireExactKeys([SHNEX_CONFORMS_TO_SHAPE], 'shnex:conformsToShape');
+    const items = readStrictNodeExpressionList(
+      store,
+      predicateValues(SHNEX_CONFORMS_TO_SHAPE)[0]!,
+      context,
+      'shnex:conformsToShape argument list',
+      2,
+      2,
+    );
+    for (const item of items) validateOperand(item, depth + 1);
+    const shapeExpression = items[1]!;
+    if (shapeExpression.termType === 'Literal') {
+      throw new TurtlePolicyError(
+        `${context} shnex:conformsToShape shape argument must produce an IRI.`,
+      );
+    }
+    if (shapeExpression.termType === 'NamedNode' && shapeExpression.value !== SH_THIS) {
+      validateFilterShape(
+        store,
+        shapeExpression,
+        context,
+        budget,
+        'shnex:conformsToShape',
+      );
+    }
+    return;
+  }
   if (keys.has(SHNEX_FILTER_SHAPE)) {
     requireExactKeys([SHNEX_FILTER_SHAPE, SHNEX_NODES], 'shnex:filterShape');
     if (depth > MAX_NODE_EXPRESSION_UNION_DEPTH) {
@@ -890,7 +940,7 @@ function validateShnexNodeExpression(
     return;
   }
   throw new TurtlePolicyError(
-    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum, shnex:limit, shnex:offset, shnex:orderBy/desc, shnex:flatMap, shnex:findFirst, or shnex:matchAll.`,
+    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum, shnex:limit, shnex:offset, shnex:orderBy/desc, shnex:flatMap, shnex:findFirst, shnex:matchAll, shnex:nodesMatching, or shnex:conformsToShape.`,
   );
 }
 
@@ -1077,7 +1127,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll).`,
+      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, conformsToShape).`,
     );
   }
   const fnQuad = quads[0]!;

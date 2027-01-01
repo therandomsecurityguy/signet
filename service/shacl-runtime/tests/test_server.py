@@ -332,13 +332,70 @@ SHNEX_SEQUENCE_SHAPES = """
         shnex:else "false"^^xsd:boolean ;
         sh:message "matchAll empty input must be true"
     ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_matching_count> ;
+        sh:object [
+            shnex:count [
+                shnex:nodesMatching [
+                    a sh:NodeShape ;
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+                ]
+            ]
+        ]
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:2> <urn:shape:approved-item> ) ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "approved item conforms"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:1> <urn:shape:approved-item> ) ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "rejected item nonconformance"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:exists [ shnex:conformsToShape ( [ shnex:var "unbound" ] <urn:shape:approved-item> ) ] ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "conformsToShape unbound empty"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:2> ( <urn:shape:approved-item> ) ) ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "conformsToShape dynamic shape IRI"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( "ab" <urn:shape:string-min-two> ) ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "conformsToShape literal node true"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( "a" <urn:shape:string-min-two> ) ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "conformsToShape literal node false"
+    ] ;
     sh:property [ sh:path <urn:sg:property:derived_lowest> ; sh:hasValue <urn:item:2> ; sh:message "lowest item mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_highest> ; sh:hasValue <urn:item:1> ; sh:message "highest offset mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_flat_count> ; sh:hasValue 4 ; sh:message "flat map count mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_first> ; sh:hasValue <urn:item:2> ; sh:message "findFirst mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_empty_count> ; sh:hasValue 0 ; sh:message "empty expression count mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_first_tag> ; sh:hasValue "a" ; sh:message "deterministic first tag mismatch" ] ;
-    sh:property [ sh:path <urn:sg:property:derived_mixed> ; sh:hasValue "a" ; sh:message "mixed literal ordering mismatch" ] .
+    sh:property [ sh:path <urn:sg:property:derived_mixed> ; sh:hasValue "a" ; sh:message "mixed literal ordering mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_matching_count> ; sh:hasValue 1 ; sh:message "nodesMatching count mismatch" ] .
+
+<urn:shape:approved-item> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .
+
+<urn:shape:string-min-two> a sh:NodeShape ;
+    sh:datatype xsd:string ;
+    sh:minLength 2 .
 """
 
 SHNEX_SEQUENCE_DATA = """
@@ -870,6 +927,259 @@ def test_shnex_sequence_and_match_operators(service):
     assert ok["results"] == []
 
 
+def test_shnex_nodes_matching_determinism_and_literal_candidates(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:label> "beta" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:label> "alpha" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:label> "x" .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:shape:matching> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_first_matching> ;
+        sh:object [
+            shnex:limit 1 ;
+            shnex:nodes [
+                shnex:nodesMatching [
+                    a sh:NodeShape ;
+                    sh:datatype xsd:string ;
+                    sh:minLength 2
+                ]
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_matching_count> ;
+        sh:object [
+            shnex:count [
+                shnex:nodesMatching [
+                    a sh:NodeShape ;
+                    sh:datatype xsd:string ;
+                    sh:minLength 2
+                ]
+            ]
+        ]
+    ] ;
+    sh:property [ sh:path <urn:sg:property:derived_first_matching> ; sh:hasValue "alpha" ; sh:message "deterministic matching order mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_matching_count> ; sh:hasValue 2 ; sh:message "literal matching count mismatch" ] .
+"""
+    status, ok = validate(service[0], data, shapes)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+    assert ok["results"] == []
+
+
+def test_shnex_nodes_matching_scan_limit_and_budget(service):
+    items = [f"<urn:item:{index}>" for index in range(1025)]
+    data = "\n".join(
+        f"<urn:sg:skill-version:demo@v1> <urn:sg:property:item> {item} ."
+        for item in items
+    )
+    data += "\n<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .\n"
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:too-many> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ shnex:nodesMatching [ a sh:NodeShape ] ] ] .
+"""
+    status, result = validate(service[0], data, shapes)
+    assert status == 422
+    assert result["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_shnex_validation_budget_shared_across_top_level_expressions(service):
+    items = [f"<urn:item:{index}>" for index in range(600)]
+    data = "\n".join(
+        f"<urn:sg:skill-version:demo@v1> <urn:sg:property:item> {item} ."
+        for item in items
+    )
+    data += "\n<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .\n"
+    expressions = "\n".join(
+        "    sh:expression [ shnex:exists [ shnex:nodesMatching [ a sh:NodeShape ] ] ] ;"
+        for _ in range(80)
+    )
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:budget> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+{expressions}
+    sh:property [ sh:path <urn:sg:property:item> ; sh:minCount 1 ] .
+"""
+    status, result = validate(service[0], data, shapes)
+    assert status == 422
+    assert result["error"]["code"] == "VALIDATION_FAILURE"
+    # The validation-wide budget must reset for the next validation in the
+    # same reused worker process.
+    reset_shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:budget-reset> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] .
+"""
+    status, ok = validate(service[0], EXPRESSION_OK_DATA, reset_shapes)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+
+
+def test_shnex_filter_shape_validation_budget_reused(service):
+    items = [f"<urn:item:{index}>" for index in range(1024)]
+    data = "\n".join(
+        f"<urn:sg:skill-version:demo@v1> <urn:sg:property:item> {item} ."
+        for item in items
+    )
+    data += "\n<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .\n"
+    properties = "\n".join(
+        "    sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ] ;"
+        for _ in range(20)
+    )
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:find-first-cached> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [
+            shnex:exists [
+                shnex:findFirst [
+                    a sh:NodeShape ;
+{properties}
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ]
+                ] ;
+                shnex:nodes [ shnex:pathValues <urn:sg:property:item> ]
+            ]
+        ] ;
+        shnex:then "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        shnex:else "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        sh:message "filter shape validation must be cached per validation"
+    ] .
+"""
+    status, ok = validate(service[0], data, shapes)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+    assert ok["results"] == []
+
+
+def test_shnex_conforms_to_shape_runtime_fail_closed(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:shape_bnode> _:shapeB .
+<urn:item:2> <urn:sg:property:state> "approved" .
+_:shapeB <urn:sg:property:state> "approved" .
+"""
+    expressions = [
+        # Both arguments are evaluated before the empty-argument short circuit:
+        # a multi-valued shape argument must fail even when the node is empty.
+        "[ shnex:conformsToShape ( [ shnex:var \"unbound\" ] ( <urn:shape:approved-item> <urn:shape:approved-item> ) ) ]",
+        "[ shnex:conformsToShape ( [ shnex:concat ( <urn:item:1> <urn:item:2> ) ] <urn:shape:approved-item> ) ]",
+        "[ shnex:conformsToShape ( <urn:item:2> <urn:shape:approved-item> <urn:shape:approved-item> ) ]",
+        '[ shnex:conformsToShape ( <urn:item:2> ( "not-a-shape" ) ) ]',
+        "[ shnex:conformsToShape ( <urn:item:2> [ shnex:pathValues <urn:sg:property:shape_bnode> ] ) ]",
+        "[ shnex:conformsToShape ( <urn:item:2> ( <urn:missing:shape> ) ) ]",
+        "[ shnex:nodesMatching [ a sh:NodeShape ; sh:deactivated true ] ]",
+    ]
+    for expression in expressions:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:bad-conformance> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+<urn:shape:approved-item> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_shnex_filter_shape_restrictions_runtime(service):
+    bad_definitions = [
+        ("untyped", "<urn:shape:bad> sh:property [ sh:path <urn:sg:property:state> ] ."),
+        (
+            "property-typed",
+            "<urn:shape:bad> a sh:NodeShape, sh:PropertyShape ; sh:property [ sh:path <urn:sg:property:state> ] .",
+        ),
+        (
+            "target",
+            "<urn:shape:bad> a sh:NodeShape ; sh:targetClass <urn:example:Thing> .",
+        ),
+        (
+            "pattern",
+            '<urn:shape:bad> a sh:NodeShape ; sh:pattern "^approved$" .',
+        ),
+        (
+            "rule",
+            "<urn:shape:bad> a sh:NodeShape ; sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:state> ; sh:object \"approved\" ] .",
+        ),
+        (
+            "deactivated",
+            "<urn:shape:bad> a sh:NodeShape ; sh:deactivated true .",
+        ),
+        (
+            "nested-deactivated",
+            "<urn:shape:bad> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:state> ; sh:deactivated true ; sh:minCount 1 ] .",
+        ),
+        (
+            "literal-link",
+            '<urn:shape:bad> a sh:NodeShape ; sh:property "not-a-shape" .',
+        ),
+    ]
+    for label, definition in bad_definitions:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:test> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:conformsToShape ( <urn:item:2> <urn:shape:bad> ) ] .
+{definition}
+"""
+        status, body = validate(service[0], EXPRESSION_OK_DATA, shapes)
+        assert status == 422, (label, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_shnex_filter_shape_allows_class_target_shape(service):
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:test> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:2> <urn:shape:filter> ) ] ;
+        shnex:then "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        shnex:else "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        sh:message "filter shape classification failed"
+    ] .
+<urn:shape:filter> a sh:NodeShape ;
+    sh:class <urn:shape:class-target> ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .
+<urn:shape:class-target> a sh:NodeShape ;
+    sh:targetClass <urn:example:Thing> .
+"""
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:item:2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:shape:class-target> .
+<urn:item:2> <urn:sg:property:state> "approved" .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is True, body
+    assert body["results"] == []
+
+
 def test_nested_flatmap_evaluation_budget_fails_closed(service):
     items = [f"<urn:item:{index}>" for index in range(64)]
     body = "rdf:nil"
@@ -918,6 +1228,10 @@ def test_malformed_shnex_expressions_fail_closed(service):
         '[ shnex:findFirst "not-a-shape" ; shnex:nodes [ shnex:concat () ] ]',
         "[ shnex:matchAll [ a sh:NodeShape ] ; shnex:nodes sh:this ; shnex:desc true ]",
         '[ sh:message "only a message" ]',
+        "[ shnex:nodesMatching [ sh:property [ sh:path <urn:sg:property:state> ] ] ]",
+        "[ shnex:conformsToShape ( <urn:item:2> ) ]",
+        '[ shnex:conformsToShape ( <urn:item:2> "not-a-shape" ) ]',
+        "[ shnex:conformsToShape ( <urn:item:2> <urn:missing:shape> ) ]",
     ]:
         shapes = f"""
 @prefix sh: <http://www.w3.org/ns/shacl#> .
