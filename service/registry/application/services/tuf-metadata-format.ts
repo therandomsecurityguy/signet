@@ -1131,14 +1131,19 @@ export function tufConsistentTargetFilename(sha256: string, targetPath: string):
  * securesystemslib 1.6.0 updater when signed metadata uses standard
  * securesystemslib canonical JSON. ECDSA P-256 is intentionally excluded
  * (legacy Signet-profile only, no longer safe), as are Ed448 (unsupported by
- * securesystemslib) and Signet-named ML-DSA keytypes/schemes. PEM-key
- * repositories additionally require standard canonicalization matching
- * (`canonicalization_incompatible` reports JCS-only signatures).
+ * securesystemslib) and Signet-native ML-DSA keytypes/schemes. TAP21
+ * `ml-dsa` keys (`ml-dsa-44/1`, `ml-dsa-65/1`, `ml-dsa-87/1`) with SPKI PEM
+ * material are supported. PEM-key repositories additionally require standard
+ * canonicalization matching (`canonicalization_incompatible` reports JCS-only
+ * signatures).
  */
 const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set([
   'ed25519/ed25519',
   'ecdsa/ecdsa-sha2-nistp384',
   'rsa/rsassa-pss-sha256',
+  'ml-dsa/ml-dsa-44/1',
+  'ml-dsa/ml-dsa-65/1',
+  'ml-dsa/ml-dsa-87/1',
 ]);
 
 /**

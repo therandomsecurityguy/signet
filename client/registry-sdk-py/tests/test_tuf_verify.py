@@ -9135,3 +9135,49 @@ def test_standard_key_id_hashes_only_securesystemslib_key_fields():
         ).encode("utf-8")
     ).hexdigest()
     assert tuf_verify_module._compute_standard_tuf_key_id(key) == expected
+
+
+
+def test_external_standard_updater_tap21_fixture():
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "security"
+            / "tuf-interop-vectors"
+            / "external-updater-tap21-fixtures.json"
+        ).read_text()
+    )
+    now = fixture["now"]
+    for release in fixture["releases"].values():
+        root = release["root"]
+        targets = release["targets"]
+        root_result = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256=root["sha256"],
+            now=now,
+            require_pqc=True,
+        )
+        assert root_result.valid is True, root_result.message
+        targets_result = verify_tuf_targets_metadata(
+            root=root["text"],
+            targets=targets["text"],
+            snapshot=release["snapshot"]["text"],
+            timestamp=release["timestamp"]["text"],
+            delegated_roles={
+                "skill-targets": release["delegated"]["skill-targets"]["text"]
+            },
+            expected_root_sha256=root["sha256"],
+            now=now,
+            require_pqc=True,
+        )
+        assert targets_result.valid is True, targets_result.message
+    root1 = fixture["releases"]["1"]["root"]
+    root2 = fixture["releases"]["2"]["root"]
+    rotation_result = verify_tuf_root_metadata(
+        root=root2["text"],
+        previous_root=root1["text"],
+        expected_sha256=root2["sha256"],
+        now=now,
+        require_pqc=True,
+    )
+    assert rotation_result.valid is True, rotation_result.message

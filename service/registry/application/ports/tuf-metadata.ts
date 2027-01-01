@@ -11,7 +11,8 @@ export type TufKeyType =
   | 'rsa'
   | 'ml-dsa-44'
   | 'ml-dsa-65'
-  | 'ml-dsa-87';
+  | 'ml-dsa-87'
+  | 'ml-dsa';
 
 export type TufKeyScheme =
   | 'ed25519'
@@ -21,7 +22,10 @@ export type TufKeyScheme =
   | 'rsassa-pss-sha256'
   | 'ml-dsa-44'
   | 'ml-dsa-65'
-  | 'ml-dsa-87';
+  | 'ml-dsa-87'
+  | 'ml-dsa-44/1'
+  | 'ml-dsa-65/1'
+  | 'ml-dsa-87/1';
 
 export type TufKey = {
   keytype: TufKeyType;

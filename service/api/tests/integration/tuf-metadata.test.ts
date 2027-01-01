@@ -530,6 +530,83 @@ describe('TUF root/targets HTTP integration', () => {
     });
   });
 
+  it('reports a full standard-canonical TAP21 ML-DSA repository as externally compatible with PQC required', async () => {
+    const repositoryId = 'signet-standard-tap21-fixture';
+    const rootKey = createTufKey('ml-dsa-44/1', { standardKeyId: true });
+    const targetsKey = createTufKey('ml-dsa-65/1', { standardKeyId: true });
+    const snapshotKey = createTufKey('ml-dsa-44/1', { standardKeyId: true });
+    const timestampKey = createTufKey('ml-dsa-65/1', { standardKeyId: true });
+    const root = createRootDocument({
+      repository_id: repositoryId,
+      root_keys: [rootKey],
+      targets_keys: [targetsKey],
+      snapshot_keys: [snapshotKey],
+      timestamp_keys: [timestampKey],
+      canonicalization: 'securesystemslib',
+    });
+    const { app, deps } = await buildTufApp({ root, requirePqc: true });
+    const tufWriter = await createScopedKey(deps, 'tuf-standard-tap21-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-standard-tap21-skill-writer', [
+      'skills:write',
+      'public-keys:write',
+    ]);
+    await bootstrap(app, repositoryId, root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-standard-tap21-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: repositoryId,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const targets = createTargetsDocument({
+      root,
+      targets_keys: [targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      canonicalization: 'securesystemslib',
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshot_keys: [snapshotKey],
+      canonicalization: 'securesystemslib',
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestamp_keys: [timestampKey],
+      canonicalization: 'securesystemslib',
+    });
+    await expectStatus(
+      await postTuf(app, repositoryId, 'targets', tufWriter.token, targets.text),
+      201,
+      'submit TAP21 targets',
+    );
+    await expectStatus(
+      await postTuf(app, repositoryId, 'snapshot', tufWriter.token, snapshot.text),
+      201,
+      'submit TAP21 snapshot',
+    );
+    await expectStatus(
+      await postTuf(app, repositoryId, 'timestamp', tufWriter.token, timestamp.text),
+      201,
+      'submit TAP21 timestamp',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${repositoryId}/status`);
+    await expectStatus(status, 200, 'TAP21 status');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      external_updater: {
+        compatible: true,
+        blockers: [],
+      },
+    });
+  });
+
   it('reports non-integer numeric lexemes as canonicalization-incompatible', async () => {
     const fixture = JSON.parse(
       readFileSync(

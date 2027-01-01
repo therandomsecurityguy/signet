@@ -113,6 +113,11 @@ _MLDSA_PUBLIC_KEY_CLASSES = {
     "ml-dsa-65": mldsa.MLDSA65PublicKey,
     "ml-dsa-87": mldsa.MLDSA87PublicKey,
 }
+_TAP21_MLDSA_SCHEMES = {
+    "ml-dsa-44/1": "ml-dsa-44",
+    "ml-dsa-65/1": "ml-dsa-65",
+    "ml-dsa-87/1": "ml-dsa-87",
+}
 _MAX_SAFE_INTEGER = 9007199254740991
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _WINDOWS_RESERVED_TARGET_NAMES = {
@@ -655,6 +660,7 @@ class _ParsedKeyMaterial:
     material_id: str
     public_key: Any
     algorithm: str
+    payload_mode: str
 
 
 @dataclass(frozen=True)
@@ -1141,6 +1147,32 @@ def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
                 "TUF_KEY_PUBLIC_INVALID",
                 "RSA public key material must be a valid canonical 2048-8192 bit RSASSA-PSS SPKI key.",
             ) from error
+    if keytype == "ml-dsa":
+        mldsa_type = (
+            _TAP21_MLDSA_SCHEMES.get(scheme) if isinstance(scheme, str) else None
+        )
+        if mldsa_type is None:
+            _fail(
+                "TUF_KEY_ALGORITHM_INVALID",
+                "A TAP21 ml-dsa TUF key must use the ml-dsa-44/1, ml-dsa-65/1, or ml-dsa-87/1 scheme.",
+            )
+        label = mldsa_type.upper()
+        pem, der = _parse_canonical_spki_pem(public, label)
+        try:
+            public_key = serialization.load_pem_public_key(pem.encode("utf-8"))
+            exported = public_key.public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            key_class = _MLDSA_PUBLIC_KEY_CLASSES[mldsa_type]
+            if not isinstance(public_key, key_class) or exported != der:
+                raise ValueError(f"not a canonical {mldsa_type} public key")
+            return public_key
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                f"{label} public key material must be a valid canonical {label} SPKI key.",
+            ) from error
     if keytype in _MLDSA_KEY_TYPES:
         if scheme != keytype:
             _fail(
@@ -1166,7 +1198,7 @@ def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
             ) from error
     _fail(
         "TUF_KEY_ALGORITHM_INVALID",
-        "Only Ed25519, Ed448, ECDSA P-256/P-384, RSA-PSS SHA-256, and ML-DSA-44/65/87 TUF keys are supported.",
+        "Only Ed25519, Ed448, ECDSA P-256/P-384, RSA-PSS SHA-256, ML-DSA-44/65/87, and TAP21 ml-dsa-44/65/87/1 TUF keys are supported.",
     )
 
 
@@ -1181,12 +1213,19 @@ def _parse_tuf_key_material(key: Any) -> _ParsedKeyMaterial:
         serialization.Encoding.DER,
         serialization.PublicFormat.SubjectPublicKeyInfo,
     )
+    if keytype == "ml-dsa":
+        algorithm = _TAP21_MLDSA_SCHEMES[scheme]
+        payload_mode = "tap21"
+    else:
+        algorithm = keytype
+        payload_mode = "raw"
     return _ParsedKeyMaterial(
         keyid=_compute_tuf_key_id(key),
         standard_keyid=_compute_standard_tuf_key_id(key),
         material_id=_sha256_hex(der),
         public_key=public_key,
-        algorithm=keytype,
+        algorithm=algorithm,
+        payload_mode=payload_mode,
     )
 
 
@@ -1278,6 +1317,20 @@ def _decode_tuf_signature_for_key(key: Any, signature: Any) -> bytes:
             )
         return bytes_value
     keytype = key.get("keytype")
+    if keytype == "ml-dsa":
+        scheme = key.get("scheme")
+        mldsa_type = (
+            _TAP21_MLDSA_SCHEMES.get(scheme) if isinstance(scheme, str) else None
+        )
+        if mldsa_type is None:
+            _fail("TUF_KEY_ALGORITHM_INVALID", "TAP21 ml-dsa key scheme mismatch.")
+        expected_bytes = _MLDSA_SIGNATURE_BY_KEYTYPE[mldsa_type]
+        if len(bytes_value) != expected_bytes:
+            _fail(
+                "TUF_SIGNATURE_INVALID",
+                f"{mldsa_type.upper()} signatures must be exactly {expected_bytes} bytes.",
+            )
+        return bytes_value
     if keytype in _MLDSA_KEY_TYPES:
         if key.get("scheme") != keytype:
             _fail("TUF_KEY_ALGORITHM_INVALID", f"{keytype} key scheme mismatch.")
@@ -1431,7 +1484,16 @@ def _verify_tuf_threshold(
         signature_bytes: bytes,
         signed_bytes: bytes,
     ) -> None:
-        if selected_material.algorithm in ("ed25519", "ed448", *_MLDSA_KEY_TYPES):
+        if selected_material.algorithm in _MLDSA_KEY_TYPES:
+            payload = signed_bytes
+            if selected_material.payload_mode == "tap21":
+                payload = (
+                    b"tuf"
+                    + bytes([1])
+                    + hashlib.sha512(signed_bytes).digest()
+                )
+            selected_material.public_key.verify(signature_bytes, payload)
+        elif selected_material.algorithm in ("ed25519", "ed448"):
             selected_material.public_key.verify(signature_bytes, signed_bytes)
         elif selected_material.algorithm == "rsa":
             selected_material.public_key.verify(

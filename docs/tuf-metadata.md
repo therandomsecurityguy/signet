@@ -23,13 +23,14 @@ readable, and reissuing binds it to the current root. A bounded local staged
 updater (check/stage/apply/status/discard with immutable generations, exclusive
 locking, durable apply journals, and re-authenticated high-water checks) and an
 external `python-tuf` interoperability fixture corpus are implemented below;
-the standard-profile external updater fixture (Ed25519) and PEM-key fixture
-(ECDSA P-384/RSA-PSS signed with securesystemslib canonical JSON) verified by
-the real `python-tuf 7.0.1` updater, `go-tuf/v2 v2.6.0` conformance on the
-Ed25519 fixture, dual JCS/standard-canonical signature and key-ID verification,
-literal multi-segment repository target paths, and
-`status.external_updater` compatibility posture start standard external-updater
-compatibility. This remains a bounded profile, not full Python/Go TUF updater
+the standard-profile external updater fixtures — Ed25519, PEM-key (ECDSA
+P-384/RSA-PSS signed with securesystemslib canonical JSON), and TAP21 ML-DSA
+(`ml-dsa` keytype, `ml-dsa-{44,65,87}/1` schemes, SPKI PEM keys, SHA-512
+prehash payload) — verified by the real `python-tuf 7.0.1` updater,
+`go-tuf/v2 v2.6.0` conformance on the Ed25519 fixture, dual
+JCS/standard-canonical signature and key-ID verification, literal multi-segment
+repository target paths, and `status.external_updater` compatibility posture
+start standard external-updater compatibility. This remains a bounded profile, not full Python/Go TUF updater
 feature parity (see `tuf-staged-updater-design.md`). Opt-in online timestamp renewal through an
 external signer/key-custody seam (`signet-tuf-signer-v1`), bounded Helm and
 Cloudflare schedulers, and read-only timestamp/snapshot expiry posture are also
@@ -164,8 +165,9 @@ registry.
     target record binds a frozen Signet publication envelope and its
     implementation-artifact digest set.
 - Ed25519, Ed448, ECDSA P-256 (legacy Signet-profile only; excluded from
-  external-updater compatibility), P-384, RSA-PSS SHA-256, and ML-DSA-44/65/87
-  keys in TUF wire format:
+  external-updater compatibility), P-384, RSA-PSS SHA-256, Signet-native
+  ML-DSA-44/65/87, and TAP21 `ml-dsa` (`ml-dsa-44/1`, `ml-dsa-65/1`,
+  `ml-dsa-87/1`) keys in TUF wire format:
   `ed25519` (raw 32-byte lowercase-hex public key, 64-byte signature),
   `ed448` (keytype and scheme `ed448`, raw 57-byte lowercase-hex public key,
   114-byte pure Ed448 signature),
@@ -174,9 +176,12 @@ registry.
   `rsassa-pss-sha256` (keytype `rsa`; canonical SPKI PEM public key with a
   2048–8192-bit modulus; RSASSA-PSS with SHA-256/MGF1-SHA-256 and
   digest-length salt; signature exactly the modulus byte length), and
-  `ml-dsa-44` / `ml-dsa-65` / `ml-dsa-87` (keytype and scheme matching each
-  variant; FIPS 204 pure ML-DSA signatures with no pre-hash, exactly
-  2420/3309/4627 signature bytes). ECDSA, RSA, and ML-DSA public keys are
+  `ml-dsa-44` / `ml-dsa-65` / `ml-dsa-87` (Signet-native keytype and scheme
+  matching each variant; FIPS 204 pure ML-DSA signatures over raw signed bytes
+  with no pre-hash, exactly 2420/3309/4627 signature bytes), and TAP21
+  `ml-dsa` keys (`keytype: "ml-dsa"`, scheme `ml-dsa-44/1` / `ml-dsa-65/1` /
+  `ml-dsa-87/1`, SPKI PEM public key, FIPS 204 signatures over the TAP21
+  version-1 payload `"tuf" || 0x01 || SHA-512(canonical signed bytes)`). ECDSA, RSA, and ML-DSA public keys are
   canonical SPKI PEM keys: ECDSA curves must match the declared scheme, RSA
   moduli must be 2048–8192 bits, and ML-DSA keys must parse as the declared
   variant with re-exported canonical SPKI DER equal to the decoded PEM DER.
@@ -191,8 +196,9 @@ registry.
   default true, deployment `TUF_REQUIRE_PQC` default true): every role threshold
   verification — root, targets, delegated targets, snapshot, timestamp,
   mirrors, and both old/new root thresholds during rotation — must be met by
-  valid ML-DSA (FIPS 204) signatures alone (ML-DSA-44, ML-DSA-65, or
-  ML-DSA-87; all three variants count toward the PQC threshold). Classical
+  valid ML-DSA (FIPS 204) signatures alone (Signet-native ML-DSA-44/65/87 and
+  TAP21 `ml-dsa-44/1`, `ml-dsa-65/1`, `ml-dsa-87/1`; all variants count toward
+  the PQC threshold). Classical
   signatures (Ed25519, Ed448, ECDSA, RSA-PSS) are still verified and reported,
   and any invalid signature still fails closed, but classical signatures do
   not count toward a threshold; insufficient ML-DSA signatures fail with
@@ -1046,12 +1052,12 @@ compatibility. In particular, it does not provide:
   `createTufStagedUpdate`/`verifyTufStagedUpdate` and CLI `tuf staged ...`),
   and the standard Ed25519-profile fixture is verified with the real
   `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters plus the P-384/RSA-PSS
-  standard-canonical PEM-key fixture with `python-tuf 7.0.1` (see “Standard
-  external TUF updater compatibility (started)”), while full `python-tuf`/`go-tuf`
-  feature parity beyond those fixtures (external
-  consumption of Signet mirrors metadata, TAP21 ML-DSA/Ed448/Signet ML-DSA
-  external key formats, arbitrary updater plugin/profile behavior, and ECDSA
-  P-256 intentionally excluded from external compatibility), two-phase local/remote
+  standard-canonical PEM-key fixture and TAP21 ML-DSA fixture with `python-tuf
+  7.0.1` (see “Standard external TUF updater compatibility (started)”), while
+  full `python-tuf`/`go-tuf` feature parity beyond those fixtures (external
+  consumption of Signet mirrors metadata, Ed448/Signet-native ML-DSA external
+  key formats, arbitrary updater plugin/profile behavior, and ECDSA P-256
+  intentionally excluded from external compatibility), two-phase local/remote
   commit, automatic old-generation deletion/retention (explicit bounded
   `tuf staged prune --keep <n> [--dry-run]` is implemented), distributed lock
   fencing, online signing of root/targets/snapshot/mirrors roles, built-in
@@ -1117,7 +1123,7 @@ fail configuration loading) and applies to API writes, MCP read verification,
 and status posture over the shared core when TUF is enabled. It is a deployment
 policy, not a metadata field: classical-only roots or role metadata fail closed
 with `TUF_PQC_THRESHOLD_NOT_MET`, and root rotation requires both old and new
-root thresholds to be met by ML-DSA (FIPS 204: ML-DSA-44/65/87) signatures.
+root thresholds to be met by ML-DSA (FIPS 204: Signet-native ML-DSA-44/65/87 and TAP21 `ml-dsa-44/1`/`ml-dsa-65/1`/`ml-dsa-87/1`) signatures.
 Set `TUF_REQUIRE_PQC=false` only for an explicit interoperability/testing
 opt-out; an existing classical deployment must opt out while migrating to
 ML-DSA roles.
@@ -2633,10 +2639,11 @@ custody/rotation runbook: `docs/runbooks/tuf-timestamp-rotation.md`.
 Standard TUF 1.0 updaters can consume the standard Signet profile when the
 repository uses the four standard top-level roles (`root`, `targets`, `snapshot`,
 `timestamp`), uses only externally compatible role keys
-(`ed25519/ed25519`, `ecdsa/ecdsa-sha2-nistp384`, or
-`rsa/rsassa-pss-sha256`), signs metadata with securesystemslib canonical JSON
-for PEM-key metadata (Signet accepts both JCS and standard canonical signed
-bytes/key IDs), and does **not** declare the Signet-only `roles.mirrors` role.
+(`ed25519/ed25519`, `ecdsa/ecdsa-sha2-nistp384`,
+`rsa/rsassa-pss-sha256`, or TAP21 `ml-dsa/ml-dsa-{44,65,87}/1`), signs metadata
+with securesystemslib canonical JSON for PEM-key metadata (Signet accepts both
+JCS and standard canonical signed bytes/key IDs), and does **not** declare the
+Signet-only `roles.mirrors` role.
 ECDSA P-256 remains accepted only for legacy Signet-profile compatibility and
 is intentionally excluded from external-updater compatibility. The first
 implemented compatibility slice is:
@@ -2671,8 +2678,9 @@ implemented compatibility slice is:
     `consistent_snapshot` is enabled, otherwise `logical_path`.
   The posture is advisory/read-only and never changes TUF validity or gates.
   External standard TUF clients supported for compatibility checks use
-  `ed25519/ed25519`, `ecdsa/ecdsa-sha2-nistp384`, and
-  `rsa/rsassa-pss-sha256` keys. Signet verifies signatures against both
+  `ed25519/ed25519`, `ecdsa/ecdsa-sha2-nistp384`,
+  `rsa/rsassa-pss-sha256`, and TAP21 `ml-dsa/ml-dsa-{44,65,87}/1` keys
+  (TAP21 signatures verify the SHA-512 prehash payload). Signet verifies signatures against both
   Signet's RFC 8785 JCS bytes and securesystemslib canonical JSON bytes, and
   accepts key IDs derived from either canonical key object (Ed25519 encodings
   coincide; PEM encodings differ; standard IDs hash only
@@ -2689,9 +2697,9 @@ implemented compatibility slice is:
   `canonicalization_incompatible` because standard external updaters
   canonicalize signed bytes differently. ECDSA
   P-256 is intentionally excluded from external-updater compatibility even
-  though legacy Signet-profile parsing still accepts it; Signet-profile Ed448,
-  Signet-named ML-DSA keytypes/schemes, and TAP21 `ml-dsa` keys are reported as
-  `unsupported_key_algorithm`; TAP21 ML-DSA/Ed448 external-format alignment
+  though legacy Signet-profile parsing still accepts it; Signet-profile Ed448
+  and Signet-native ML-DSA keytypes/schemes (`ml-dsa-44`/`ml-dsa-65`/`ml-dsa-87`)
+  are reported as `unsupported_key_algorithm`; Ed448 external-format alignment
   remains follow-up work. Because Signet requires
   PQC-only role thresholds by default (`TUF_REQUIRE_PQC=true`), a classical
   externally consumable repository requires the explicit
@@ -2721,9 +2729,15 @@ implemented compatibility slice is:
   `generate_external_pem_fixtures.py` with ECDSA P-384 and RSA-PSS SHA-256
   keys only (P-256 intentionally excluded) and metadata signed using
   securesystemslib canonical JSON; `verify_external_pem_updater.py` exercises
-  the same v1/v1-pinned-v2 `python-tuf` `Updater` flow against it. CI job
-  `tuf-external-updater-interop` runs both scripts with hash-pinned tooling;
-  the core parser/threshold tests also parse and verify both fixtures.
+  the same v1/v1-pinned-v2 `python-tuf` `Updater` flow against it. The TAP21
+  ML-DSA fixture `external-updater-tap21-fixtures.json` is generated by
+  `generate_external_tap21_fixtures.py` with `keytype: "ml-dsa"`,
+  `ml-dsa-44/1` / `ml-dsa-65/1` / `ml-dsa-87/1` schemes, SPKI PEM keys, and
+  TAP21 prehashed signatures; `verify_external_tap21_updater.py` exercises the
+  same `python-tuf` `Updater` flow against it. CI job
+  `tuf-external-updater-interop` runs all three scripts with hash-pinned
+  tooling; the core parser/threshold tests also parse and verify all three
+  fixtures.
   `security/tuf-interop-vectors/go-tuf-conformance` runs the same v1 and
   v1-pinned-v2 rotation/download flow on the Ed25519 standard-profile fixture
   with the real `github.com/theupdateframework/go-tuf/v2` `v2.6.0` updater (Go
@@ -2733,9 +2747,9 @@ implemented compatibility slice is:
   `python-tuf`/`go-tuf` feature beyond the standard-profile fixture conformance
   and arbitrary profiles is not claimed; external consumption of Signet mirrors
   metadata (standard clients ignore it and use their configured snapshot/targets
-  base URLs), TAP21 `ml-dsa` keytype/scheme and prehash semantics, Ed448 and
-  Signet-named ML-DSA external-compatible key encodings, ECDSA P-256
-  (intentionally excluded as legacy Signet-profile only), delegated role names
+  base URLs), Ed448 and Signet-native ML-DSA external-compatible key encodings,
+  ECDSA P-256 (intentionally excluded as legacy Signet-profile only),
+  delegated role names
   outside the bounded single-segment grammar, arbitrary target path grammar,
   and a complete staged/authenticated update protocol remain future work. Root
   extra top-level roles remain outside the standard four-role profile and are
@@ -2984,14 +2998,14 @@ over a TUF target entry.
 - Interoperability testing against a complete external TUF updater is
   partially delivered: real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updater
   conformance tests cover the Ed25519 standard-profile fixture and
-  `python-tuf` covers the P-384/RSA-PSS standard-canonical PEM-key fixture
-  with root rotation, consistent snapshots, top-level/delegated/nested targets,
-  literal multi-segment target URLs, and `status.external_updater`
-  compatibility posture (`security/tuf-interop-vectors/`). Full parity beyond
-  those fixtures (Signet mirrors metadata consumption by external clients,
-  TAP21 ML-DSA/Ed448/Signet ML-DSA external key formats, arbitrary updater
-  plugin/profile behavior, and a complete staged/authenticated protocol)
-  remains follow-up work. The
+  `python-tuf` covers the P-384/RSA-PSS standard-canonical PEM-key fixture and
+  the TAP21 ML-DSA fixture with root rotation, consistent snapshots,
+  top-level/delegated/nested targets, literal multi-segment target URLs, and
+  `status.external_updater` compatibility posture
+  (`security/tuf-interop-vectors/`). Full parity beyond those fixtures (Signet
+  mirrors metadata consumption by external clients, Ed448/Signet-native ML-DSA
+  external key formats, arbitrary updater plugin/profile behavior, and a
+  complete staged/authenticated protocol) remains follow-up work. The
   checked-in `python-tuf` fixture corpus and bounded staged
   updater are implemented; server-side snapshot/timestamp roles, consistent
   snapshot layout endpoints (including version-prefixed timestamp copies),

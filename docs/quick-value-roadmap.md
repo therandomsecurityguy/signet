@@ -399,10 +399,10 @@ external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
 corpus (`security/tuf-interop-vectors/`) plus a standard-profile fixture
 exercised by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters
 (Ed25519 four-role roots using `signet.mirrors_role` extended mirrors
-authorization) and the P-384/RSA-PSS standard-canonical PEM-key fixture
-exercised by `python-tuf 7.0.1` (P-256 intentionally excluded), literal
-multi-segment repository target URLs, and `status.external_updater`
-compatibility posture/blockers covering root rotation,
+authorization), a P-384/RSA-PSS standard-canonical PEM-key fixture, and a
+TAP21 ML-DSA fixture exercised by `python-tuf 7.0.1` (P-256 intentionally
+excluded), literal multi-segment repository target URLs, and
+`status.external_updater` compatibility posture/blockers covering root rotation,
 consistent
 snapshot, delegated roles/globs, nested target paths, mirrors, expiry,
 malformed/mismatch/rollback verdict tuples across core/API, SDK, staged updater,
@@ -426,7 +426,7 @@ deletion (explicit bounded `tuf staged prune --keep <n> [--dry-run]` is
 implemented), automatic/unattended pruning or deletion, journaled crash recovery for
 unrecorded-file/entry pruning, and full external-updater feature parity beyond
 the standard-profile fixture conformance (external consumption of Signet
-mirrors metadata, TAP21 ML-DSA/Ed448/Signet ML-DSA external key formats, and
+mirrors metadata, Ed448/Signet-native ML-DSA external key formats, and
 arbitrary updater profiles; ECDSA P-256 is intentionally excluded) remain
 follow-up work. See `docs/tuf-metadata.md`,
 `docs/tuf-staged-updater-design.md`, and `docs/tuf-signer-custody.md`.
