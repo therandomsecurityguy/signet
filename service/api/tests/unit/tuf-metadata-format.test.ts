@@ -33,6 +33,7 @@ import {
   tufConsistentTargetFilename,
   tufDelegationMatchesPath,
   tufDelegationPathMatches,
+  tufRootMirrorsRoleDefinition,
   tufSignedSha256,
 } from '../../../registry/application/services/tuf-metadata-format.js';
 import { readFileSync } from 'node:fs';
@@ -544,6 +545,59 @@ describe('TUF root/targets profile validation', () => {
     mirrorBadThreshold.rootSigned.keys[mirrorKeyId] = mirrorKey.key;
     mirrorBadThreshold.rootSigned.roles.mirrors = { keyids: [mirrorKeyId], threshold: 2 };
     expectCode(() => parseRoot(mirrorBadThreshold), 'TUF_THRESHOLD_INVALID');
+
+    const extensionMirror = makeFixture();
+    const extensionMirrorKey = generateKey('ed25519');
+    const extensionMirrorKeyId = computeTufKeyId(extensionMirrorKey.key);
+    extensionMirror.rootSigned.keys[extensionMirrorKeyId] = extensionMirrorKey.key;
+    extensionMirror.rootSigned.signet.mirrors_role = {
+      keyids: [extensionMirrorKeyId],
+      threshold: 1,
+    };
+    const parsedExtension = parseRoot(extensionMirror);
+    expect(parsedExtension.signed.roles.mirrors).toBeUndefined();
+    expect(tufRootMirrorsRoleDefinition(parsedExtension.signed)).toEqual({
+      keyids: [extensionMirrorKeyId],
+      threshold: 1,
+    });
+
+    const ambiguousMirror = makeFixture();
+    const ambiguousMirrorKey = generateKey('ed25519');
+    const ambiguousMirrorKeyId = computeTufKeyId(ambiguousMirrorKey.key);
+    ambiguousMirror.rootSigned.keys[ambiguousMirrorKeyId] = ambiguousMirrorKey.key;
+    ambiguousMirror.rootSigned.roles.mirrors = {
+      keyids: [ambiguousMirrorKeyId],
+      threshold: 1,
+    };
+    ambiguousMirror.rootSigned.signet.mirrors_role = {
+      keyids: [ambiguousMirrorKeyId],
+      threshold: 1,
+    };
+    expectCode(() => parseRoot(ambiguousMirror), 'TUF_ROLE_DEFINITION_INVALID');
+
+    const extensionMirrorReuse = makeFixture();
+    extensionMirrorReuse.rootSigned.signet.mirrors_role = {
+      keyids: [computeTufKeyId(extensionMirrorReuse.targetsKey.key)],
+      threshold: 1,
+    };
+    expectCode(() => parseRoot(extensionMirrorReuse), 'TUF_ROLE_KEY_REUSE');
+
+    const extensionMirrorMissingKey = makeFixture();
+    extensionMirrorMissingKey.rootSigned.signet.mirrors_role = {
+      keyids: ['12'.repeat(32)],
+      threshold: 1,
+    };
+    expectCode(() => parseRoot(extensionMirrorMissingKey), 'TUF_ROLE_KEY_UNDEFINED');
+
+    const extensionMirrorBadThreshold = makeFixture();
+    const extensionMirrorBadKey = generateKey('ed25519');
+    const extensionMirrorBadKeyId = computeTufKeyId(extensionMirrorBadKey.key);
+    extensionMirrorBadThreshold.rootSigned.keys[extensionMirrorBadKeyId] = extensionMirrorBadKey.key;
+    extensionMirrorBadThreshold.rootSigned.signet.mirrors_role = {
+      keyids: [extensionMirrorBadKeyId],
+      threshold: 2,
+    };
+    expectCode(() => parseRoot(extensionMirrorBadThreshold), 'TUF_THRESHOLD_INVALID');
   });
 
   it('rejects unknown roles, incomplete snapshot/timestamp role pairs, spec/profile mismatches, and repository mismatches', () => {
@@ -1587,6 +1641,16 @@ describe('external standard TUF updater compatibility posture', () => {
     withMirrors.root.roles.mirrors = { keyids: withMirrors.root.roles.targets.keyids, threshold: 1 };
     expect(assessTufExternalUpdaterCompatibility(withMirrors).blockers).toEqual(['mirrors_role_present']);
 
+    const extensionMirrors = base();
+    extensionMirrors.root.signet.mirrors_role = {
+      keyids: extensionMirrors.root.roles.targets.keyids,
+      threshold: 1,
+    };
+    expect(assessTufExternalUpdaterCompatibility(extensionMirrors)).toMatchObject({
+      compatible: true,
+      blockers: [],
+    });
+
     const missingRoles = base();
     delete missingRoles.root.roles.snapshot;
     delete missingRoles.root.roles.timestamp;
@@ -1633,6 +1697,7 @@ describe('external standard TUF updater fixture corpus', () => {
       delegated: Record<string, { text: string }>;
       snapshot: { text: string };
       timestamp: { text: string };
+      mirrors: { text: string };
     }>;
   };
 
@@ -1666,12 +1731,29 @@ describe('external standard TUF updater fixture corpus', () => {
       );
       expect(Object.keys(root.signed.roles).sort()).toEqual(['root', 'snapshot', 'targets', 'timestamp']);
       expect(root.signed.roles.mirrors).toBeUndefined();
+      const mirrorsRole = tufRootMirrorsRoleDefinition(root.signed);
+      expect(mirrorsRole).toBeDefined();
       expect(
         verifyTufThreshold(
           root.envelope,
           root.signed,
           root.signed.roles.root,
           'root',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      const mirrors = parseTufMetadataBytes(
+        Buffer.from(release.mirrors.text, 'utf8'),
+        fixture.repository_id,
+        'mirrors',
+      );
+      expect(
+        verifyTufThreshold(
+          mirrors.envelope,
+          mirrors.signed,
+          mirrorsRole!,
+          'mirrors',
           root.signed.keys,
           { requirePqc: false },
         ).verified,

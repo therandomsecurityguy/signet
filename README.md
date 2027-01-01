@@ -169,7 +169,8 @@ For the readiness battery and safe-to-use read surfaces, see
   (including nested target install, verification, scan, and pruning), a
   bounded local staged updater with immutable generations/lock/journal
   recovery, a checked-in `python-tuf` interoperability fixture corpus, a
-  checked-in standard-profile external-updater fixture exercised by the real
+  checked-in standard-profile external-updater fixture using
+  `signet.mirrors_role` extended mirrors authorization and exercised by the real
   `python-tuf 7.0.1` updater (with literal multi-segment layout target URLs and
   `status.external_updater` compatibility posture), and an
   opt-in external signer seam with bounded online timestamp renewal,

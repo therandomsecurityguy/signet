@@ -287,7 +287,12 @@ type TufRootSigned = {
     mirrors?: TufRoleDefinition;
     [key: string]: unknown;
   };
-  signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    mirrors_role?: TufRoleDefinition;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 };
 
@@ -1268,10 +1273,18 @@ function parseRootSigned(
     );
   }
 
+  const signet = parseSignetBinding(value['signet'], expectedRepositoryId);
+  const hasLegacyMirrorsRole = Object.prototype.hasOwnProperty.call(roles, 'mirrors');
+  const hasExtensionMirrorsRole = Object.prototype.hasOwnProperty.call(signet, 'mirrors_role');
+  if (hasLegacyMirrorsRole && hasExtensionMirrorsRole) {
+    fail(
+      'TUF_ROLE_DEFINITION_INVALID',
+      'TUF root must declare the mirrors role in exactly one of roles.mirrors or signet.mirrors_role.',
+    );
+  }
+
   const usedMaterialIds = new Set<string>();
-  for (const roleName of roleNames) {
-    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
-    const parsedRole = parseRoleDefinition(roles[roleName], keys, materials, roleName);
+  const recordRoleMaterials = (parsedRole: { materialIds: Set<string> }): void => {
     for (const materialId of parsedRole.materialIds) {
       if (usedMaterialIds.has(materialId)) {
         fail(
@@ -1281,9 +1294,15 @@ function parseRootSigned(
       }
       usedMaterialIds.add(materialId);
     }
+  };
+  for (const roleName of roleNames) {
+    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
+    recordRoleMaterials(parseRoleDefinition(roles[roleName], keys, materials, roleName));
+  }
+  if (hasExtensionMirrorsRole) {
+    recordRoleMaterials(parseRoleDefinition(signet['mirrors_role'], keys, materials, 'mirrors'));
   }
 
-  const signet = parseSignetBinding(value['signet'], expectedRepositoryId);
   return {
     signed: {
       ...value,
@@ -1293,6 +1312,10 @@ function parseRootSigned(
     } as TufRootSigned,
     keys,
   };
+}
+
+function rootMirrorsRole(signed: TufRootSigned): TufRoleDefinition | undefined {
+  return signed.roles.mirrors ?? signed.signet.mirrors_role;
 }
 
 function parseTargetsSigned(
@@ -3203,7 +3226,7 @@ export function verifyTufMirrorsMetadata(input: {
       fail('TUF_ROOT_EXPIRED', 'The TUF root metadata is expired.');
     }
 
-    const mirrorsRole = root.signed.roles.mirrors;
+    const mirrorsRole = rootMirrorsRole(root.signed);
     result.checks.mirrors_role_configured = mirrorsRole !== undefined;
     if (!mirrorsRole) {
       fail(

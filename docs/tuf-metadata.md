@@ -61,10 +61,17 @@ registry.
   `expiry_posture` warnings for timestamp/snapshot (`ok`/`expiring`/`expired`).
   See `tuf-signer-custody.md` and `runbooks/tuf-timestamp-rotation.md`.
 - Optional root-authorized `mirrors` metadata (`_type: "mirrors"`): a root may
-  declare `roles.mirrors` with its own keys/threshold, and mirrors documents
-  bind the exact signing root version/digest, are signed by that role's keys
-  and threshold, advance by exactly one version (byte-identical replay
-  permitted), and cannot outlive their signing root. A root rotation invalidates
+  declare the mirrors role with its own keys/threshold either in the legacy
+  top-level `roles.mirrors` or in the signed standard-compatible
+  `signet.mirrors_role` extension (exactly one; declaring both fails closed
+  with `TUF_ROLE_DEFINITION_INVALID`; the extension role goes through the same
+  key/threshold/material-distinctness validation). Standard TUF clients such as
+  `python-tuf` reject an extra top-level `roles.mirrors`, so
+  `signet.mirrors_role` lets mirrors-enabled roots remain externally
+  parseable; `roles.mirrors` remains accepted for existing roots. Mirrors
+  documents bind the exact signing root version/digest, are signed by that
+  role's keys and threshold, advance by exactly one version (byte-identical
+  replay permitted), and cannot outlive their signing root. A root rotation invalidates
   the current mirrors metadata (`mirrors_valid: false`) until it is reissued
   under the new root; historical versions remain readable. Each document
   contains 1-64 bounded mirror entries (`urlbase`, `metapath`, `targetspath`,
@@ -1036,8 +1043,8 @@ compatibility. In particular, it does not provide:
   and the standard classical-profile fixture is verified with the real
   `python-tuf 7.0.1` `Updater` (see “Standard external TUF updater
   compatibility (started)”), while full `python-tuf`/`go-tuf` feature parity
-  (Signet mirrors role in roots, Ed448/Signet ML-DSA external key encoding,
-  arbitrary updater plugin/profile behavior), two-phase local/remote
+  (external consumption of Signet mirrors metadata, Ed448/Signet ML-DSA
+  external key encoding, arbitrary updater plugin/profile behavior), two-phase local/remote
   commit, automatic old-generation deletion/retention, distributed lock
   fencing, online signing of root/targets/snapshot/mirrors roles, built-in
   production key custody, and automatic key rotation/repair remain follow-up
@@ -1175,7 +1182,7 @@ category without buffering or hashing an invalid/oversized body.
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through configured external signer (fresh-skip/idempotent replay/bounded expiry; `tuf:write`, audited) |
-| POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
+| POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root mirrors authorization in `signet.mirrors_role` or legacy `roles.mirrors`) |
 | GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors/delegated validity posture plus optional `expiry_posture` timestamp/snapshot warnings and read-only `external_updater` compatibility posture (`compatible`, `blockers`, repository layout base paths, target filename style) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical exact root bytes |
@@ -2637,6 +2644,12 @@ The first implemented compatibility slice is:
     `targets_invalid`, `snapshot_invalid`, `timestamp_invalid`,
     `missing_snapshot_timestamp_roles`, `mirrors_role_present`, and
     `unsupported_key_algorithm`.
+  - `mirrors_role_present` reports only the legacy extra top-level
+    `roles.mirrors` role that standard clients reject; roots using
+    `signet.mirrors_role` (with the standard four-role set) do not receive
+    that blocker and can remain externally consumable while retaining Signet
+    mirrors authorization. Standard external updaters ignore Signet mirrors
+    metadata itself (they use their configured snapshot/targets URLs).
   - `metadata_base_path` / `target_base_path` — repository-relative base paths
     to give an external updater (`.../repository/metadata/` and
     `.../repository/targets/` by default).
@@ -2655,12 +2668,14 @@ The first implemented compatibility slice is:
   `TUF_REQUIRE_PQC=false` opt-out; otherwise status validity reports
   `root_invalid` for classical metadata. Standard clients also require paired
   snapshot/timestamp roles, so legacy root/targets repositories report
-  `missing_snapshot_timestamp_roles`. A root carrying `roles.mirrors` is
-  rejected by `python-tuf` with “Role names must be the top-level metadata
-  roles”, so it reports `mirrors_role_present`; Signet mirrors metadata is not
-  consumed by standard external updaters. Signet extension fields (`signet`,
-  `custom.signet`) are ignored by standard clients while remaining bound by the
-  signed bytes.
+  `missing_snapshot_timestamp_roles`. A root carrying legacy top-level
+  `roles.mirrors` is rejected by `python-tuf` with “Role names must be the
+  top-level metadata roles”, so it reports `mirrors_role_present`; use the
+  signed `signet.mirrors_role` extension instead to keep the standard four-role
+  root shape (both declared together are rejected). Signet extension fields
+  (`signet`, `custom.signet`) are ignored by standard clients while remaining
+  bound by the signed bytes; standard external updaters do not consume Signet
+  mirrors metadata itself.
 - **Checked-in standard-profile fixture and real `python-tuf` conformance.**
   `security/tuf-interop-vectors/external-updater-fixtures.json` is generated by
   `generate_external_updater_fixtures.py` with the standard four-role root and
@@ -2675,13 +2690,15 @@ The first implemented compatibility slice is:
   core parser/threshold tests also parse and verify the fixture. See
   `security/tuf-interop-vectors/README.md`.
 - **Current external-updater boundaries (follow-up):** full parity with every
-  `python-tuf`/`go-tuf` feature and arbitrary profiles is not claimed; Signet
-  mirrors consumption, Ed448/Signet ML-DSA external-compatible key encoding
-  (for example TAP21 `ml-dsa` keytype/scheme and prehash semantics), delegated
-  role names outside the bounded single-segment grammar, arbitrary target path
-  grammar, and a complete staged/authenticated update protocol remain future
-  work. Root extra top-level roles remain a hard standard-client blocker until
-  a backward-compatible root extension representation is introduced.
+  `python-tuf`/`go-tuf` feature and arbitrary profiles is not claimed; external
+  consumption of Signet mirrors metadata (standard clients ignore it and use
+  their configured snapshot/targets base URLs), Ed448/Signet ML-DSA
+  external-compatible key encoding (for example TAP21 `ml-dsa` keytype/scheme
+  and prehash semantics), delegated role names outside the bounded
+  single-segment grammar, arbitrary target path grammar, and a complete
+  staged/authenticated update protocol remain future work. Root extra top-level
+  roles remain a hard standard-client blocker; `signet.mirrors_role` is the
+  standard-compatible extension representation for Signet mirrors.
 
 ## Staged updater, immutable generations, and interoperability fixtures
 
@@ -2908,9 +2925,10 @@ over a TUF target entry.
   covers the classical standard-profile fixture with root rotation, consistent
   snapshots, top-level/delegated/nested targets, literal multi-segment target
   URLs, and `status.external_updater` compatibility posture (`security/tuf-interop-vectors/`).
-  Full parity (Signet mirrors in standard roots, Ed448/ML-DSA external key
-  encoding, `go-tuf` and arbitrary updater plugin/profile behavior, and a
-  complete staged/authenticated protocol) remains follow-up work. The
+  Full parity (Signet mirrors metadata consumption by external clients,
+  Ed448/ML-DSA external key encoding, `go-tuf` and arbitrary updater
+  plugin/profile behavior, and a complete staged/authenticated protocol)
+  remains follow-up work. The
   checked-in `python-tuf` fixture corpus and bounded staged
   updater are implemented; server-side snapshot/timestamp roles, consistent
   snapshot layout endpoints (including version-prefixed timestamp copies),

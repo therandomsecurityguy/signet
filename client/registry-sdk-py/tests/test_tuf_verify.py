@@ -303,6 +303,7 @@ def create_root_document(
     timestamp_keys: list[GeneratedKey] | None = None,
     mirrors_keys: list[GeneratedKey] | None = None,
     mirrors_threshold: int | None = None,
+    mirrors_role_encoding: str | None = None,
     root_threshold: int | None = None,
     targets_threshold: int | None = None,
     consistent_snapshot: bool | None = None,
@@ -361,11 +362,24 @@ def create_root_document(
                         "threshold": mirrors_threshold if mirrors_threshold is not None else 1,
                     }
                 }
-                if mirrors_keys
+                if mirrors_keys and mirrors_role_encoding != "signet_extension"
                 else {}
             ),
         },
-        "signet": {"profile": "signet-root-targets-v1", "repository_id": repository_id},
+        "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": repository_id,
+            **(
+                {
+                    "mirrors_role": {
+                        "keyids": [key_id(entry.key) for entry in mirrors_keys],
+                        "threshold": mirrors_threshold if mirrors_threshold is not None else 1,
+                    }
+                }
+                if mirrors_keys and mirrors_role_encoding == "signet_extension"
+                else {}
+            ),
+        },
     }
     return serialize(
         {
@@ -2288,6 +2302,54 @@ class TestVerifyTufMirrorsMetadata:
         assert len(result.signature_checks) == 1
         assert result.signature_checks[0].keyid == key_id(repo["mirrors_key"].key)
         assert result.signature_checks[0].status == "valid"
+
+    def test_accepts_signet_mirrors_role_extension_and_rejects_ambiguous_or_reused_keys(self):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        mirrors_key = generate_key("ed25519")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+            mirrors_role_encoding="signet_extension",
+        )
+        mirrors = create_mirrors_document(root=root, mirrors_keys=[mirrors_key])
+        result = verify_tuf_mirrors_metadata(
+            root=root["text"],
+            mirrors=mirrors["text"],
+            expected_root_sha256=root["document_sha256"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.checks.mirrors_role_configured is True
+        assert result.checks.mirrors_threshold_verified is True
+
+        parsed = json.loads(root["text"])
+        assert "mirrors" not in parsed["signed"]["roles"]
+        assert "mirrors_role" in parsed["signed"]["signet"]
+        parsed["signed"]["roles"]["mirrors"] = parsed["signed"]["signet"]["mirrors_role"]
+        dual_text = json.dumps(parsed, sort_keys=True, separators=(",", ":"))
+        dual = verify_tuf_root_metadata(
+            root=dual_text.encode("utf-8"),
+            expected_sha256=sha256_hex(dual_text.encode("utf-8")),
+            now=NOW,
+        )
+        assert dual.valid is False
+        assert dual.reason == "TUF_ROLE_DEFINITION_INVALID"
+
+        reused_root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[targets_key],
+            mirrors_role_encoding="signet_extension",
+        )
+        reused = verify_tuf_root_metadata(
+            root=reused_root["text"].encode("utf-8"),
+            expected_sha256=reused_root["document_sha256"],
+            now=NOW,
+        )
+        assert reused.valid is False
+        assert reused.reason == "TUF_ROLE_KEY_REUSE"
 
     def test_checks_previous_version_progression_replay_and_conflicts(self):
         repo = self.create_mirrors_repository()

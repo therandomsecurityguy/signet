@@ -24,8 +24,10 @@ with the same external signer implementation.
 `generate.py` produces the existing Signet-profile corpus and adds the
 root-authorized `mirrors` role/metadata. `generate_external_updater_fixtures.py`
 produces the standard-updater corpus with only the four standard TUF top-level
-roles (`root`/`targets`/`snapshot`/`timestamp`) and no Signet-only `mirrors`
-role in `roles`, so the real `python-tuf` updater can parse the root.
+roles (`root`/`targets`/`snapshot`/`timestamp`) and no top-level `mirrors` role;
+the mirrors role is carried in the signed `signet.mirrors_role` extension (plus
+root-bound mirrors metadata) so the real `python-tuf` updater can parse the
+root while Signet retains mirrors authorization.
 
 Regenerate from the repository root:
 
@@ -63,7 +65,8 @@ and commit the refreshed corpus together with any generator change.
 `external-updater-fixtures.json` covers the standard external updater profile:
 
 - v1 and v2 releases with only the standard four top-level roles (no
-  Signet-only `mirrors` role)
+  top-level `roles.mirrors`) and `signet.mirrors_role` extension mirrors
+  authorization plus root-bound mirrors metadata
 - v1 → v2 root rotation signed by both old and new root keys, consistent
   snapshots, snapshot/timestamp chain, delegated `skill-targets` role, and
   revisioned target replacement
@@ -90,12 +93,14 @@ python security/tuf-interop-vectors/verify_external_updater.py
 
 It runs the v1 client flow and a fresh v1-root-pinned client through the v2 root
 rotation, refreshing metadata and downloading all three targets via literal
-nested/delegated URLs. It also asserts that a root containing the Signet-only
-`mirrors` top-level role is rejected by `python-tuf` (the status compatibility
-posture reports `mirrors_role_present`).
+nested/delegated URLs; the fixture root uses `signet.mirrors_role` plus
+root-bound mirrors metadata and still parses in `python-tuf`. It also asserts
+that a legacy root containing the Signet-only top-level `roles.mirrors` is
+rejected by `python-tuf` (the status compatibility posture reports
+`mirrors_role_present`).
 
 This is toleranced Signet-profile metadata consumed by a real standard TUF 1.0
 updater for classical keys; it is not a claim of full feature parity with every
-`python-tuf`/`go-tuf` feature, Signet-specific mirrors consumption, Signet
-ML-DSA key encoding/TAP21 alignment, or a complete staged/authenticated update
-protocol.
+`python-tuf`/`go-tuf` feature, external mirrors consumption (standard clients
+ignore Signet mirrors metadata), Signet ML-DSA key encoding/TAP21 alignment,
+Ed448 compatibility, or a complete staged/authenticated update protocol.

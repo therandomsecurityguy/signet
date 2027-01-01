@@ -167,6 +167,7 @@ export function createRootDocument(input: {
   timestamp_threshold?: number;
   mirrors_keys?: TufTestKey[];
   mirrors_threshold?: number;
+  mirrors_role_encoding?: 'legacy' | 'signet_extension';
   consistent_snapshot?: boolean;
   signers?: TufTestKey[];
 }): TufTestDocument<TufRootSigned> {
@@ -218,7 +219,7 @@ export function createRootDocument(input: {
             },
           }
         : {}),
-      ...(mirrorsKeys
+      ...(mirrorsKeys && input.mirrors_role_encoding !== 'signet_extension'
         ? {
             mirrors: {
               keyids: mirrorsKeys.map((entry) => entry.keyid),
@@ -227,7 +228,18 @@ export function createRootDocument(input: {
           }
         : {}),
     },
-    signet: { profile: TUF_PROFILE, repository_id: repositoryId },
+    signet: {
+      profile: TUF_PROFILE,
+      repository_id: repositoryId,
+      ...(mirrorsKeys && input.mirrors_role_encoding === 'signet_extension'
+        ? {
+            mirrors_role: {
+              keyids: mirrorsKeys.map((entry) => entry.keyid),
+              threshold: input.mirrors_threshold ?? 1,
+            },
+          }
+        : {}),
+    },
   };
   return serializeTufMetadata({
     signed,
@@ -460,7 +472,10 @@ export function createTufRepositoryWithSnapshotRoles(
 
 export function createTufRepositoryWithMirrorsRoles(
   repository_id = TUF_REPOSITORY_ID,
-  options: { consistent_snapshot?: boolean } = {},
+  options: {
+    consistent_snapshot?: boolean;
+    mirrors_role_encoding?: 'legacy' | 'signet_extension';
+  } = {},
 ) {
   const rootKey = createTufKey();
   const targetsKey = createTufKey();
@@ -471,6 +486,9 @@ export function createTufRepositoryWithMirrorsRoles(
     targets_keys: [targetsKey],
     mirrors_keys: [mirrorsKey],
     ...(options.consistent_snapshot !== undefined ? { consistent_snapshot: options.consistent_snapshot } : {}),
+    ...(options.mirrors_role_encoding !== undefined
+      ? { mirrors_role_encoding: options.mirrors_role_encoding }
+      : {}),
   });
   const targets = createTargetsDocument({ root, targets_keys: [targetsKey] });
   const mirrors = createMirrorsDocument({ root, mirrors_keys: [mirrorsKey] });

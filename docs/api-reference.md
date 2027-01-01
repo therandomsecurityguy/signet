@@ -216,7 +216,11 @@ optional `delegated_targets`, `mirrors_valid`/optional `mirrors`, and
 metadata is root-bound and role-signed, accepts bounded mirror entries, and
 becomes invalid after root rotation or role removal until reissued (status
 reports `mirrors_valid: false` for stale, expired, or unconfigured mirrors;
-mirrors writes reject with `TUF_MIRRORS_ROLE_NOT_CONFIGURED`,
+mirrors authorization may be declared in `signet.mirrors_role` inside the signed
+root (the standard-client-safe encoding, keeping `roles` to the four standard
+TUF roles) or the legacy top-level `roles.mirrors` (exactly one; both together
+fail closed with `TUF_ROLE_DEFINITION_INVALID`); mirrors writes reject with
+`TUF_MIRRORS_ROLE_NOT_CONFIGURED`,
 `TUF_MIRRORS_ROOT_MISMATCH`, `TUF_MIRRORS_EXPIRY_INVALID`,
 `TUF_MIRRORS_METADATA_INVALID`, `TUF_MIRRORS_COUNT_EXCEEDED`, or
 `TUF_MIRROR_INVALID`). Dual-threshold
@@ -237,10 +241,11 @@ started with a standalone classical-profile fixture exercised by the real
 `python-tuf 7.0.1` `Updater`, literal multi-segment repository layout target
 URLs, and read-only `status.external_updater` compatibility posture
 (`compatible`, `blockers`, metadata/target base paths, target filename style;
-blockers cover invalid posture, missing snapshot/timestamp roles, a
-`roles.mirrors` top-level role, and key algorithms unsupported by standard
-external clients; repositories using it require `TUF_REQUIRE_PQC=false` for
-classical metadata and must omit `roles.mirrors`). Opt-in online timestamp renewal through an
+blockers cover invalid posture, missing snapshot/timestamp roles, a legacy
+top-level `roles.mirrors`, and key algorithms unsupported by standard external
+clients; repositories using it require `TUF_REQUIRE_PQC=false` for classical
+metadata and may use signed `signet.mirrors_role` to retain mirrors
+authorization with the standard four-role root shape). Opt-in online timestamp renewal through an
 external `signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare
 schedulers, and read-only timestamp/snapshot `expiry_posture` warnings in
 status are documented in `docs/tuf-signer-custody.md`; private key custody
@@ -256,7 +261,7 @@ root role keys/threshold/PQC before acceptance.
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through the configured external signer (`tuf:write`, audited; body optional `{min_remaining_seconds?, lifetime_seconds?}`; fresh-skip `200`, created `201`, deterministic identical replay `200`; explicit `TUF_SIGNER_*`/threshold/PQC/expiry/version errors) |
-| POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
+| POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root mirrors authorization in `signet.mirrors_role` or legacy `roles.mirrors`) |
 | GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture plus read-only `expiry_posture` timestamp/snapshot warnings (`ok`/`expiring`/`expired`, `remaining_seconds`) and `external_updater` standard-updater compatibility posture (`compatible`, `blockers`, metadata/target base paths, target filename style) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |

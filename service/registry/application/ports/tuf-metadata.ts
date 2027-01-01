@@ -51,7 +51,13 @@ export type TufRootSigned = {
     mirrors?: TufRoleDefinition;
     [key: string]: unknown;
   };
-  signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    /** Standard-client-safe alternative to the Signet-only `roles.mirrors` role. */
+    mirrors_role?: TufRoleDefinition;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 };
 
