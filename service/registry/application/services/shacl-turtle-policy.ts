@@ -74,6 +74,7 @@ const NODE_EXPRESSION_PATH_OPERATORS = new Set([
   ZERO_OR_ONE_PATH,
 ]);
 const EXPRESSION = `${SHACL_NS}expression`;
+const NODE_BY_EXPRESSION = `${SHACL_NS}nodeByExpression`;
 const UNION = `${SHACL_NS}union`;
 const INTERSECTION = `${SHACL_NS}intersection`;
 const FILTER_SHAPE = `${SHACL_NS}filterShape`;
@@ -141,7 +142,6 @@ const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string; code?: stri
   { predicate: `${SHACL_NS}jsFunctionName`, label: 'sh:jsFunctionName (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
   { predicate: `${SHACL_NS}jsLibrary`, label: 'sh:jsLibrary (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
   { predicate: `${SHACL_NS}jsLibraryURL`, label: 'sh:jsLibraryURL (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
-  { predicate: `${SHACL_NS}nodeByExpression`, label: 'sh:nodeByExpression (SHACL 1.2 expression constraint, not implemented)' },
 ];
 const SHACL_JS_TYPE_IRIS = new Set([
   `${SHACL_NS}JSConstraint`,
@@ -1183,6 +1183,18 @@ function validateNodeExpressions(store: Store): Set<string> {
       expressionNodes,
     );
   }
+  for (const nodeByExpressionQuad of store.getQuads(null, NODE_BY_EXPRESSION, null, null)) {
+    validateNodeExpression(
+      store,
+      nodeByExpressionQuad.object,
+      functionIris,
+      `Shape ${nodeByExpressionQuad.subject.value} sh:nodeByExpression`,
+      budget,
+      0,
+      expressionPathSubjects,
+      expressionNodes,
+    );
+  }
   for (const ruleQuad of store.getQuads(null, RULE, null, null)) {
     if (!typeOf(store, ruleQuad.object).includes(TRIPLE_RULE)) continue;
     for (const predicate of [SUBJECT, PREDICATE, OBJECT]) {
@@ -1208,7 +1220,7 @@ function validateNodeExpressions(store: Store): Set<string> {
     if (!quad.predicate.value.startsWith(SHNEX_NS)) continue;
     if (!expressionNodes.has(quad.subject.value)) {
       throw new TurtlePolicyError(
-        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression or sh:TripleRule node expression.`,
+        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression, sh:nodeByExpression, or sh:TripleRule node expression.`,
       );
     }
   }

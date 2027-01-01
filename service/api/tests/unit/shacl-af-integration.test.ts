@@ -325,6 +325,11 @@ ex:v a sh:SPARQLSelectValidator ;
   sh:select "SELECT $this ?value WHERE { $this $PATH ?value . FILTER(!STRSTARTS(STR(?value), STR($startsWith))) }" .
 `;
     expect(turtleShapesRequireShaclRuntime(componentUsageOnly)).toBe(true);
+    const nodeByExpressionOnly = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:sg:shape:u> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:nodeByExpression sh:this .
+`;
+    expect(turtleShapesRequireShaclRuntime(nodeByExpressionOnly)).toBe(true);
   });
 
   it('accepts rules, SPARQL functions, and custom constraint components', () => {
@@ -418,6 +423,8 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:conformsToShape ( sh:this sh:this ) ] ;
   sh:expression [ shnex:conformsToShape ( sh:this ( <urn:example:ApprovedShape> ) ) ] ;
   sh:expression [ shnex:conformsToShape ( sh:this <urn:example:FilterClassShape> ) ] ;
+  sh:nodeByExpression [ shnex:pathValues <urn:sg:property:required_shape> ] ;
+  sh:property [ sh:path <urn:sg:property:description> ; sh:nodeByExpression [ shnex:instancesOf <urn:example:Thing> ] ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
 <urn:example:ApprovedShape> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] .
 <urn:example:FilterClassShape> a sh:NodeShape ; sh:class <urn:example:ClassTargetShape> .
@@ -630,14 +637,21 @@ ex:isTwo a sh:SPARQLFunction ;
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   shnex:count <urn:sg:property:a> .
 `,
-        /must appear inside a supported sh:expression or sh:TripleRule/,
+        /must appear inside a supported sh:expression, sh:nodeByExpression, or sh:TripleRule/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
-  sh:nodeByExpression sh:this .
+  sh:nodeByExpression [ sh:path <urn:example:foreign> ] .
 `,
-        /must not use sh:nodeByExpression/,
+        /path IRIs must use urn:sg:property:/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:nodeByExpression [ sh:message "only a message" ] .
+`,
+        /node expression is empty/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .

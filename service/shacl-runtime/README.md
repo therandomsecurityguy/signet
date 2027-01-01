@@ -4,11 +4,12 @@ Executes authored SHACL shapes with **pyshacl's advanced features** —
 SHACL-AF rules (`sh:TripleRule`, `sh:SPARQLRule`), SPARQL functions
 (`sh:SPARQLFunction`), custom SPARQL-based constraint components
 (`sh:ConstraintComponent` + `sh:parameter` + `sh:propertyValidator`), and
-bounded node-expression constraints (`sh:expression` and `sh:TripleRule`
-expressions with simple or nested property paths — sequence, inverse,
-alternative, zero-or-more, one-or-more, zero-or-one — `sh:union`/
-`sh:intersection`, `sh:filterShape`/`sh:nodes`, declared SPARQL functions,
-and bounded SHACL 1.2 `shnex:` operators `exists`, lazy `if`/`then`/`else`,
+bounded node-expression constraints (`sh:expression`, `sh:nodeByExpression`,
+and `sh:TripleRule` expressions with simple or nested property paths —
+sequence, inverse, alternative, zero-or-more, one-or-more, zero-or-one —
+`sh:union`/`sh:intersection`, `sh:filterShape`/`sh:nodes`, declared SPARQL
+functions, and bounded SHACL 1.2 `shnex:` operators `exists`, lazy
+`if`/`then`/`else`,
 `var`, `concat` with constant list expressions, `filterShape`/`nodes`,
 `instancesOf`, `min`/`max`/`sum`, `EmptyExpression`, `limit`/`offset`,
 `orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`,
@@ -98,9 +99,10 @@ normalizes) and deterministic ordering. Errors are structured:
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, `sh:deactivated`, and untyped shapes inside filter shapes
-  at registration and validates the supported expression graph before any
-  policy is stored; see `docs/shacl-node-expression-compatibility.md` for the
-  full matrix.
+  at registration, validates the supported expression graph before any
+  policy is stored, and executes `sh:nodeByExpression` with shape-IRI,
+  well-formedness, non-deactivation, and 1024-output caps; see
+  `docs/shacl-node-expression-compatibility.md` for the full matrix.
 - **Resource isolation is process-level.** Every validation runs in a worker
   subprocess (forkserver-preloaded, `engine`/`worker` imported once) under
   rlimits: memory cap (best-effort per platform), CPU backstop, bounded FDs,

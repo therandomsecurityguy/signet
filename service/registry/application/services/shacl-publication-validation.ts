@@ -75,6 +75,7 @@ const AF_PREDICATES = new Set([
   `${SHACL_NS}propertyValidator`,
   `${SHACL_NS}validator`,
   `${SHACL_NS}expression`,
+  `${SHACL_NS}nodeByExpression`,
   `${SHACL_NS}js`,
 ]);
 

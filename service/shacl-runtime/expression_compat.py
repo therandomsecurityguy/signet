@@ -47,11 +47,14 @@ from typing import Any, Callable, Iterator
 from rdflib import BNode, Literal, URIRef
 from rdflib.namespace import RDF, XSD
 from rdflib.plugins.sparql.aggregates import numeric, type_promotion
-from pyshacl.consts import SH_filterShape, SH_message, SH_nodes
-from pyshacl.errors import ReportableRuntimeError
+from pyshacl.consts import SH_detail, SH_filterShape, SH_message, SH_nodes
+from pyshacl.constraints.constraint_component import ConstraintComponent
+from pyshacl.errors import ConstraintLoadError, ReportableRuntimeError
+import pyshacl.constraints as constraints_module
 import pyshacl.constraints.advanced as advanced_constraints
 import pyshacl.helper.expression_helper as expression_helper
 import pyshacl.rules.triple as triple_rules
+import pyshacl.shape as shape_module
 
 SHNEX_NS = "http://www.w3.org/ns/shacl-node-expr#"
 SHNEX_EXISTS = SHNEX_NS + "exists"
@@ -127,6 +130,10 @@ SH_PATH = URIRef(SHACL_NS + "path")
 SH_PATTERN = URIRef(SHACL_NS + "pattern")
 SH_RULE = URIRef(SHACL_NS + "rule")
 SH_DEACTIVATED = URIRef(SHACL_NS + "deactivated")
+SH_NODE_BY_EXPRESSION = URIRef(SHACL_NS + "nodeByExpression")
+SH_NODE_BY_EXPRESSION_COMPONENT = URIRef(
+    SHACL_NS + "NodeByExpressionConstraintComponent"
+)
 SH_FILTER_DIRECT_LINK_PREDICATES = {
     URIRef(SHACL_NS + name)
     for name in ("property", "node", "not", "qualifiedValueShape", "condition")
@@ -1043,6 +1050,111 @@ def _nodes_from_node_expression_inner(
         return sorted(result, key=_term_key)
     return result
 
+class NodeByExpressionConstraint(ConstraintComponent):
+    """SHACL 1.2 sh:nodeByExpression constraint component."""
+
+    shacl_constraint_component = SH_NODE_BY_EXPRESSION_COMPONENT
+
+    def __init__(self, shape: Any) -> None:
+        super().__init__(shape)
+        self.expr_nodes = list(shape.objects(SH_NODE_BY_EXPRESSION))
+        if len(self.expr_nodes) < 1:
+            raise ConstraintLoadError(
+                "NodeByExpressionConstraintComponent must have at least one sh:nodeByExpression predicate.",
+                "https://www.w3.org/TR/shacl12-node-expr/#NodeByExpressionConstraintComponent",
+            )
+        if len(self.expr_nodes) > MAX_SHNEX_LIST_ITEMS:
+            raise ConstraintLoadError(
+                f"NodeByExpressionConstraintComponent supports at most {MAX_SHNEX_LIST_ITEMS} sh:nodeByExpression values per shape.",
+                "https://www.w3.org/TR/shacl12-node-expr/#NodeByExpressionConstraintComponent",
+            )
+
+    @classmethod
+    def constraint_parameters(cls) -> list[URIRef]:
+        return [SH_NODE_BY_EXPRESSION]
+
+    @classmethod
+    def constraint_name(cls) -> str:
+        return "NodeByExpressionConstraintComponent"
+
+    def make_generic_messages(self, datagraph: Any, focus_node: Any, value_node: Any) -> list[Literal]:
+        return [
+            Literal(
+                "Value does not conform to a shape produced by sh:nodeByExpression."
+            )
+        ]
+
+    def evaluate(
+        self,
+        executor: Any,
+        data_graph: Any,
+        focus_value_nodes: dict[Any, Any],
+        _evaluation_path: list[Any],
+    ) -> tuple[bool, list[Any]]:
+        reports: list[Any] = []
+        non_conformant = False
+        token = _CURRENT_EXECUTOR.set(executor)
+        try:
+            for expr in self.expr_nodes:
+                for focus, value_nodes in focus_value_nodes.items():
+                    for value_node in value_nodes:
+                        try:
+                            produced = expression_helper.nodes_from_node_expression(
+                                expr, value_node, data_graph, self.shape.sg
+                            )
+                        except ReportableRuntimeError:
+                            raise
+                        except Exception as err:  # noqa: BLE001 - fail closed
+                            raise ReportableRuntimeError(
+                                f"sh:nodeByExpression node expression evaluation failed: {err}"
+                            ) from err
+                        outputs = _shnex_sequence(produced)
+                        if len(outputs) > MAX_SHNEX_RESULT_NODES:
+                            raise ReportableRuntimeError(
+                                f"A sh:nodeByExpression expression exceeds the {MAX_SHNEX_RESULT_NODES}-node output limit."
+                            )
+                        for shape_iri in outputs:
+                            if not isinstance(shape_iri, URIRef):
+                                raise ReportableRuntimeError(
+                                    "A sh:nodeByExpression output node must be a shape IRI."
+                                )
+                            found = self.shape.get_other_shape(shape_iri)
+                            if found is None:
+                                raise ReportableRuntimeError(
+                                    f"The shape {shape_iri} produced by sh:nodeByExpression is not a well-formed shape in this shapes graph."
+                                )
+                            if found.deactivated:
+                                raise ReportableRuntimeError(
+                                    f"The shape {shape_iri} produced by sh:nodeByExpression must not be deactivated."
+                                )
+                            conforms, nested = found.validate(
+                                executor,
+                                data_graph,
+                                focus=value_node,
+                                _evaluation_path=_evaluation_path[:],
+                            )
+                            if not conforms or len(nested) > 0:
+                                non_conformant = True
+                                text, node, triples = self.make_v_result(
+                                    data_graph,
+                                    focus,
+                                    value_node=value_node,
+                                    source_constraint=shape_iri,
+                                    extra_messages=[
+                                        Literal(
+                                            f"Value does not conform to shape {shape_iri}."
+                                        )
+                                    ],
+                                )
+                                for sub_text, sub_node, sub_triples in nested:
+                                    triples.append((node, SH_detail, sub_node))
+                                    triples.extend(sub_triples)
+                                reports.append((text, node, triples))
+        finally:
+            _CURRENT_EXECUTOR.reset(token)
+        return (not non_conformant), reports
+
+
 def install_pyshacl_node_expression_compat() -> None:
     """Install the filter-shape execution fix once per worker process."""
     global _installed
@@ -1052,6 +1164,20 @@ def install_pyshacl_node_expression_compat() -> None:
     expression_helper.nodes_from_node_expression = wrapped
     advanced_constraints.nodes_from_node_expression = wrapped
     triple_rules.nodes_from_node_expression = wrapped
+
+    if NodeByExpressionConstraint not in constraints_module.ALL_CONSTRAINT_COMPONENTS:
+        constraints_module.ALL_CONSTRAINT_COMPONENTS.append(NodeByExpressionConstraint)
+    constraints_module.CONSTRAINT_PARAMETERS_MAP.setdefault(
+        SH_NODE_BY_EXPRESSION, NodeByExpressionConstraint
+    )
+    if SH_NODE_BY_EXPRESSION not in constraints_module.ALL_CONSTRAINT_PARAMETERS:
+        constraints_module.ALL_CONSTRAINT_PARAMETERS.append(SH_NODE_BY_EXPRESSION)
+    cached = getattr(shape_module, "CONSTRAINT_PARAMS", None)
+    if cached is not None:
+        cached_params, cached_map = cached
+        if SH_NODE_BY_EXPRESSION not in cached_params:
+            cached_params.append(SH_NODE_BY_EXPRESSION)
+        cached_map.setdefault(SH_NODE_BY_EXPRESSION, NodeByExpressionConstraint)
 
     original_expression_evaluate = advanced_constraints.ExpressionConstraint.evaluate
 
