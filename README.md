@@ -171,8 +171,8 @@ For the readiness battery and safe-to-use read surfaces, see
   recovery, a checked-in `python-tuf` interoperability fixture corpus, a
   checked-in standard-profile external-updater fixture using
   `signet.mirrors_role` extended mirrors authorization and exercised by the real
-  `python-tuf 7.0.1` updater (with literal multi-segment layout target URLs and
-  `status.external_updater` compatibility posture), and an
+  `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters (with literal multi-segment
+  layout target URLs and `status.external_updater` compatibility posture), and an
   opt-in external signer seam with bounded online timestamp renewal,
   disabled-default schedulers, and read-only expiry posture. See
   [`docs/tuf-metadata.md`](docs/tuf-metadata.md),

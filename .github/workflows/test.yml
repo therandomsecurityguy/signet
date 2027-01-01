@@ -480,6 +480,29 @@ jobs:
       - name: Run external python-tuf updater conformance
         run: python security/tuf-interop-vectors/verify_external_updater.py
 
+  tuf-go-tuf-interop:
+    name: security/tuf-interop-vectors (go-tuf external updater)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: security/tuf-interop-vectors/go-tuf-conformance/go.mod
+          cache-dependency-path: security/tuf-interop-vectors/go-tuf-conformance/go.sum
+
+      - name: Vet and run external go-tuf updater conformance
+        run: go vet ./... && go run .
+        working-directory: security/tuf-interop-vectors/go-tuf-conformance
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: security/tuf-interop-vectors/go-tuf-conformance
+
   registry-sdk:
     name: client/registry-sdk (typed read-first SDK)
     runs-on: ubuntu-latest

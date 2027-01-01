@@ -201,7 +201,8 @@ Verify the publication before relying on the artifact.
   the checked-in `python-tuf` interoperability fixture corpus lives under
   `security/tuf-interop-vectors/`; standard external-updater compatibility is
   started with a separate four-role Ed25519-profile fixture exercised by the
-  real `python-tuf 7.0.1` `Updater`, standard-client-safe `signet.mirrors_role`
+  real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters,
+  standard-client-safe `signet.mirrors_role`
   extended mirrors authorization, literal multi-segment repository layout
   target URLs, and read-only `status.external_updater` posture/blockers (legacy
   top-level `roles.mirrors` and unsupported key algorithms block standard
