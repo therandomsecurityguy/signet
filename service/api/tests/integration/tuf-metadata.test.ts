@@ -4046,6 +4046,68 @@ describe('TUF root/targets HTTP integration', () => {
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/targets`, fixture.targets.text);
   });
 
+  it('accepts standard-compatible signet.mirrors_role extension roots with mirrors metadata and status', async () => {
+    const rootKey = createTufKey();
+    const targetsKey = createTufKey();
+    const snapshotKey = createTufKey();
+    const timestampKey = createTufKey();
+    const mirrorsKey = createTufKey();
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      root_keys: [rootKey],
+      targets_keys: [targetsKey],
+      snapshot_keys: [snapshotKey],
+      timestamp_keys: [timestampKey],
+      mirrors_keys: [mirrorsKey],
+      mirrors_role_encoding: 'signet_extension',
+    });
+    expect(root.signed.roles.mirrors).toBeUndefined();
+    expect(root.signed.signet.mirrors_role).toEqual({
+      keyids: [mirrorsKey.keyid],
+      threshold: 1,
+    });
+    const targets = createTargetsDocument({ root, targets_keys: [targetsKey] });
+    const snapshot = createSnapshotDocument({ root, targets, snapshot_keys: [snapshotKey] });
+    const timestamp = createTimestampDocument({ root, snapshot, timestamp_keys: [timestampKey] });
+    const mirrors = createMirrorsDocument({ root, mirrors_keys: [mirrorsKey] });
+    const { app, deps } = await buildTufApp({ root });
+    const writer = await createScopedKey(deps, 'tuf-extension-mirrors-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, root, writer.token);
+    for (const [action, document] of [
+      ['targets', targets],
+      ['snapshot', snapshot],
+      ['timestamp', timestamp],
+      ['mirrors', mirrors],
+    ] as const) {
+      await expectStatus(
+        await postTuf(app, TUF_REPOSITORY_ID, action, writer.token, document.text),
+        201,
+        `submit ${action} for extension mirrors root`,
+      );
+    }
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(status, 200, 'status for extension mirrors root');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      mirrors_valid: true,
+      external_updater: {
+        compatible: true,
+        blockers: [],
+        metadata_base_path: `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/`,
+        target_base_path: `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/`,
+        target_filename_style: 'hash_prefixed_basename',
+      },
+    });
+    const layout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.mirrors.json`,
+    );
+    await expectStatus(layout, 200, 'consistent mirrors layout for extension mirrors root');
+    expect(await layout.text()).toBe(mirrors.text);
+  });
+
   it('accepts root-bound mirrors metadata with replay, version progression, raw/layout reads, and status', async () => {
     const fixture = createTufRepositoryWithMirrorsRoles();
     const { app, deps } = await buildTufApp({ root: fixture.root });

@@ -403,10 +403,18 @@ function parseRootSigned(
     );
   }
 
+  const signet = parseSignetBinding(value['signet'], expectedRepositoryId, 'root');
+  const hasLegacyMirrorsRole = Object.prototype.hasOwnProperty.call(roles, 'mirrors');
+  const hasExtensionMirrorsRole = Object.prototype.hasOwnProperty.call(signet, 'mirrors_role');
+  if (hasLegacyMirrorsRole && hasExtensionMirrorsRole) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID,
+      'TUF root must declare the mirrors role in exactly one of roles.mirrors or signet.mirrors_role.',
+    );
+  }
+
   const usedMaterialIds = new Set<string>();
-  for (const roleName of TUF_ROLES) {
-    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
-    const parsedRole = parseRoleDefinition(roles[roleName], keys, materials, roleName);
+  const recordRoleMaterials = (roleName: string, parsedRole: { materialIds: Set<string> }): void => {
     for (const materialId of parsedRole.materialIds) {
       if (usedMaterialIds.has(materialId)) {
         throw new RegistryCoreError(
@@ -416,13 +424,26 @@ function parseRootSigned(
       }
       usedMaterialIds.add(materialId);
     }
+  };
+  for (const roleName of TUF_ROLES) {
+    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
+    const parsedRole = parseRoleDefinition(roles[roleName], keys, materials, roleName);
+    recordRoleMaterials(roleName, parsedRole);
+  }
+  if (hasExtensionMirrorsRole) {
+    const parsedRole = parseRoleDefinition(signet['mirrors_role'], keys, materials, 'mirrors');
+    recordRoleMaterials('mirrors', parsedRole);
   }
 
-  const signet = parseSignetBinding(value['signet'], expectedRepositoryId, 'root');
   return {
     signed: { ...value, keys, roles: roles as unknown as TufRootSigned['roles'], signet } as TufRootSigned,
     keys,
   };
+}
+
+/** Resolve the root's mirrors role from either the legacy top-level role or the signet extension. */
+export function tufRootMirrorsRoleDefinition(root: TufRootSigned): TufRoleDefinition | undefined {
+  return root.roles.mirrors ?? root.signet.mirrors_role;
 }
 
 function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId: string): TufTargetsSigned {

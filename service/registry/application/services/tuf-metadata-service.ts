@@ -53,6 +53,7 @@ import {
   parseTufMetadataDocument,
   tufConsistentTargetFilename,
   tufDelegationMatchesPath,
+  tufRootMirrorsRoleDefinition,
 } from './tuf-metadata-format.js';
 import { verifyTufThreshold } from './tuf-metadata-verifier.js';
 
@@ -502,7 +503,7 @@ export class TufMetadataService {
     if (parsed.role !== 'mirrors') throw new RegistryCoreError('TUF_STATE_INVALID', 'Mirrors metadata has the wrong role.');
     const root = await this.verifiedRoot(input.repository_id);
     if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
-    const mirrorsRole = root.parsed.signed.roles.mirrors;
+    const mirrorsRole = tufRootMirrorsRoleDefinition(root.parsed.signed);
     if (!mirrorsRole) {
       throw new RegistryCoreError(
         'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
@@ -1175,7 +1176,11 @@ export class TufMetadataService {
             }
           }
         }
-        if (mirrorsClaim && root.parsed.role === 'root' && root.parsed.signed.roles.mirrors) {
+        if (
+          mirrorsClaim &&
+          root.parsed.role === 'root' &&
+          tufRootMirrorsRoleDefinition(root.parsed.signed)
+        ) {
           try {
             await this.loadVerifiedMirrorsForRoot(root);
             mirrorsValid = true;
@@ -1648,7 +1653,7 @@ export class TufMetadataService {
     if (root.parsed.role !== 'root') {
       throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
     }
-    const mirrorsRole = root.parsed.signed.roles.mirrors;
+    const mirrorsRole = tufRootMirrorsRoleDefinition(root.parsed.signed);
     if (!mirrorsRole) {
       throw new RegistryCoreError(
         'TUF_MIRRORS_ROLE_NOT_CONFIGURED',

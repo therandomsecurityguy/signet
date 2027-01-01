@@ -1,6 +1,6 @@
 {
   "generator": {
-    "note": "Signet-profile metadata extensions with standard root/targets/snapshot/timestamp top-level roles only (no mirrors role), generated with python-tuf/securesystemslib and suitable for a standard TUF 1.0 external updater.",
+    "note": "Signet-profile metadata extensions with standard root/targets/snapshot/timestamp top-level roles only; the mirrors role is carried inside the signed signet.mirrors_role extension so standard TUF 1.0 external updaters can parse roots that still authorize Signet mirrors metadata.",
     "script": "security/tuf-interop-vectors/generate_external_updater_fixtures.py",
     "securesystemslib": "1.6.0",
     "tool": "python-tuf",
@@ -13,7 +13,7 @@
       "delegated": {
         "skill-targets": {
           "length": 1516,
-          "sha256": "5fdfaef5be2bf8c60b9b715e0949ca68d3e924933b66c6100ae09bba71b11116",
+          "sha256": "4a88ad5f2994591179073068e394fa9224974893a282cca8d1160be3e3bd2307",
           "signed": {
             "_type": "targets",
             "expires": "2035-02-01T00:00:00Z",
@@ -21,7 +21,7 @@
               "profile": "signet-root-targets-v1",
               "repository_id": "signet-external-updater-fixture",
               "role_name": "skill-targets",
-              "root_sha256": "6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9",
+              "root_sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
               "root_version": 1
             },
             "spec_version": "1.0.37",
@@ -63,42 +63,82 @@
             },
             "version": 1
           },
-          "text": "{\"signatures\":[{\"keyid\":\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\",\"sig\":\"b007385dadaead16b87e078118a36d0c98d540fb42138ebb401bff059843bf996d347415ca07368e16c1cf170a3d28e5d427b3c628cf5cf92e3e401cfa8d8203\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2035-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\"},\"length\":99}},\"version\":1}}"
+          "text": "{\"signatures\":[{\"keyid\":\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\",\"sig\":\"02bceb001bde61652394049312cd872d82494b7a2786faf741bd701f8dc36c20bdbb7a4ddf64d18f372397a61574b7a489f9d19608da4cde660a36400c32050c\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2035-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\"},\"length\":99}},\"version\":1}}"
         }
       },
+      "mirrors": {
+        "length": 698,
+        "sha256": "5ea7d6200dbd69f1f062237d8085872ff284c46089ba982dff8a75c0383000a8",
+        "signed": {
+          "_type": "mirrors",
+          "expires": "2034-08-01T00:00:00Z",
+          "mirrors": [
+            {
+              "metacontent": [
+                "*.json",
+                "*/*.json"
+              ],
+              "metapath": "meta/",
+              "targetscontent": [
+                "*.json",
+                "*/*",
+                "*/*/*"
+              ],
+              "targetspath": "targets/",
+              "urlbase": "https://mirror.example.test"
+            }
+          ],
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-updater-fixture",
+            "root_sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
+            "root_version": 1
+          },
+          "spec_version": "1.0.37",
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\",\"sig\":\"ff3badfabe1b5c84e8e98f3a42676fda5b4a85f7e8762c13038a566c46d75a8b3fe9e06bec307fdf21e540d373aee5a7e328b867e2b9c6b66880e5d22d00be0b\"}],\"signed\":{\"_type\":\"mirrors\",\"expires\":\"2034-08-01T00:00:00Z\",\"mirrors\":[{\"metacontent\":[\"*.json\",\"*/*.json\"],\"metapath\":\"meta/\",\"targetscontent\":[\"*.json\",\"*/*\",\"*/*/*\"],\"targetspath\":\"targets/\",\"urlbase\":\"https://mirror.example.test\"}],\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+      },
       "root": {
-        "length": 1663,
-        "sha256": "6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9",
+        "length": 1967,
+        "sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
         "signed": {
           "_type": "root",
           "consistent_snapshot": true,
           "expires": "2035-01-01T00:00:00Z",
           "keys": {
-            "4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3": {
+            "0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "59b3e53b6ab22b8b2d5319f13577446d595003b2b52b600cff491e6952fa38c0"
+                "public": "dc311e18378ce4b77ba30bd69ba067bfcb20bb827cd327858b665b4c8b2d57d3"
               },
               "scheme": "ed25519"
             },
-            "82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95": {
+            "1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "3c89c14c6bbbd14911accbb54a6ba9bf5a42f2ee0938befa80fc1ff2701bf167"
+                "public": "1e073aa9e9613ea603eb3999f224f1730e47ab38baa66c3d029e87cdd88b528d"
               },
               "scheme": "ed25519"
             },
-            "9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72": {
+            "2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "25691590aa02b72ea564763a2c4eac1c45788733d4d8a448ba37d4be10a3c442"
+                "public": "da89901257f76702a20ce1f42985305bd8d531b69505414ec85dad9308ebc5b1"
               },
               "scheme": "ed25519"
             },
-            "b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50": {
+            "c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "74bcda290485f6af9b9fa167dbe1f6975b42f3820f2cda43c5f9a506458e839d"
+                "public": "df038c9d83f8c53a045d8124b48155835cc39957b3af7fe74b2592b306b9803e"
+              },
+              "scheme": "ed25519"
+            },
+            "e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf": {
+              "keytype": "ed25519",
+              "keyval": {
+                "public": "d178ba2430d217930300d617229746ed443e63d5db5101fccbeacde02d97d2be"
               },
               "scheme": "ed25519"
             }
@@ -106,55 +146,61 @@
           "roles": {
             "root": {
               "keyids": [
-                "b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50"
+                "e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf"
               ],
               "threshold": 1
             },
             "snapshot": {
               "keyids": [
-                "82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95"
+                "1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63"
               ],
               "threshold": 1
             },
             "targets": {
               "keyids": [
-                "9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72"
+                "0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164"
               ],
               "threshold": 1
             },
             "timestamp": {
               "keyids": [
-                "4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3"
+                "c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84"
               ],
               "threshold": 1
             }
           },
           "signet": {
+            "mirrors_role": {
+              "keyids": [
+                "2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138"
+              ],
+              "threshold": 1
+            },
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture"
           },
           "spec_version": "1.0.37",
           "version": 1
         },
-        "text": "{\"signatures\":[{\"keyid\":\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\",\"sig\":\"da69e75831c6c4b895a25b1bf780c03664dc2094d61324a406f81ecc5ce459d8536b87ff41c63aa56cd153a7a9bf38b71cea8baa80b0c300ec5e8cd2e55a9101\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2035-01-01T00:00:00Z\",\"keys\":{\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"59b3e53b6ab22b8b2d5319f13577446d595003b2b52b600cff491e6952fa38c0\"},\"scheme\":\"ed25519\"},\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"3c89c14c6bbbd14911accbb54a6ba9bf5a42f2ee0938befa80fc1ff2701bf167\"},\"scheme\":\"ed25519\"},\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"25691590aa02b72ea564763a2c4eac1c45788733d4d8a448ba37d4be10a3c442\"},\"scheme\":\"ed25519\"},\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"74bcda290485f6af9b9fa167dbe1f6975b42f3820f2cda43c5f9a506458e839d\"},\"scheme\":\"ed25519\"}},\"roles\":{\"root\":{\"keyids\":[\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\"],\"threshold\":1},\"targets\":{\"keyids\":[\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\"],\"threshold\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\"},\"spec_version\":\"1.0.37\",\"version\":1}}"
+        "text": "{\"signatures\":[{\"keyid\":\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\",\"sig\":\"4d6ae418975531147d24c89cf2ee1d199c144c1aef63136ef747150e53836296a278ecd9bb2ffe946b1aa08cd1220cbddf61f749d9ee264f2b43bbb7ae16bd0c\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2035-01-01T00:00:00Z\",\"keys\":{\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"dc311e18378ce4b77ba30bd69ba067bfcb20bb827cd327858b665b4c8b2d57d3\"},\"scheme\":\"ed25519\"},\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"1e073aa9e9613ea603eb3999f224f1730e47ab38baa66c3d029e87cdd88b528d\"},\"scheme\":\"ed25519\"},\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"da89901257f76702a20ce1f42985305bd8d531b69505414ec85dad9308ebc5b1\"},\"scheme\":\"ed25519\"},\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"df038c9d83f8c53a045d8124b48155835cc39957b3af7fe74b2592b306b9803e\"},\"scheme\":\"ed25519\"},\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"d178ba2430d217930300d617229746ed443e63d5db5101fccbeacde02d97d2be\"},\"scheme\":\"ed25519\"}},\"roles\":{\"root\":{\"keyids\":[\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\"],\"threshold\":1},\"targets\":{\"keyids\":[\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\"],\"threshold\":1}},\"signet\":{\"mirrors_role\":{\"keyids\":[\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\"],\"threshold\":1},\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\"},\"spec_version\":\"1.0.37\",\"version\":1}}"
       },
       "snapshot": {
         "length": 798,
-        "sha256": "f1e4ea35844b8f29a5a96d3d842411f1cadb07a4f5ed65113751066c873e75dd",
+        "sha256": "bf102dacb3db9d48b1cb5518851d0a2f70d6e21036224d67e6ce7044bae5a2d0",
         "signed": {
           "_type": "snapshot",
           "expires": "2035-06-01T00:00:00Z",
           "meta": {
             "skill-targets.json": {
               "hashes": {
-                "sha256": "5fdfaef5be2bf8c60b9b715e0949ca68d3e924933b66c6100ae09bba71b11116"
+                "sha256": "4a88ad5f2994591179073068e394fa9224974893a282cca8d1160be3e3bd2307"
               },
               "length": 1516,
               "version": 1
             },
             "targets.json": {
               "hashes": {
-                "sha256": "f0810157220a2a68d64178af1adada55c830dc24f00a4b32f33daf93ba52a3bf"
+                "sha256": "e747d4ea069916a3a6a230ad608db0a7c7a109d2f5db62be629e4f4241255bae"
               },
               "length": 1420,
               "version": 1
@@ -163,25 +209,25 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9",
+            "root_sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
             "root_version": 1
           },
           "spec_version": "1.0.37",
           "version": 1
         },
-        "text": "{\"signatures\":[{\"keyid\":\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\",\"sig\":\"0b614fd6db59e1c39813f4c252526bd2f738d12e481b9b1e18ded931e1de678222f366bdfa24594cd79c3a8b2f44ef914a5bb9c31ee6908a55b9aaeb4a896d03\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2035-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"5fdfaef5be2bf8c60b9b715e0949ca68d3e924933b66c6100ae09bba71b11116\"},\"length\":1516,\"version\":1},\"targets.json\":{\"hashes\":{\"sha256\":\"f0810157220a2a68d64178af1adada55c830dc24f00a4b32f33daf93ba52a3bf\"},\"length\":1420,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+        "text": "{\"signatures\":[{\"keyid\":\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\",\"sig\":\"68f3d0763c48efdf5b30e1d745fde87a1b9859d2bdaba537fa5c1a6ddbd82d6e6a5039b948ba249f72248e4b8a7bdc173862ec7d6412fcb173ddc40a61778704\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2035-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"4a88ad5f2994591179073068e394fa9224974893a282cca8d1160be3e3bd2307\"},\"length\":1516,\"version\":1},\"targets.json\":{\"hashes\":{\"sha256\":\"e747d4ea069916a3a6a230ad608db0a7c7a109d2f5db62be629e4f4241255bae\"},\"length\":1420,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
       },
       "targets": {
         "length": 1420,
-        "sha256": "f0810157220a2a68d64178af1adada55c830dc24f00a4b32f33daf93ba52a3bf",
+        "sha256": "e747d4ea069916a3a6a230ad608db0a7c7a109d2f5db62be629e4f4241255bae",
         "signed": {
           "_type": "targets",
           "delegations": {
             "keys": {
-              "ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee": {
+              "50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99": {
                 "keytype": "ed25519",
                 "keyval": {
-                  "public": "191aa8aeb0aa14475721a5a04174638271f9f9c5b1b3bbbcea49ddfacc602bd9"
+                  "public": "802f2ed084b9f8b10a70e725370da735283add9223ebe1501861a4963ebbca95"
                 },
                 "scheme": "ed25519"
               }
@@ -189,7 +235,7 @@
             "roles": [
               {
                 "keyids": [
-                  "ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee"
+                  "50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99"
                 ],
                 "name": "skill-targets",
                 "paths": [
@@ -205,7 +251,7 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9",
+            "root_sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
             "root_version": 1
           },
           "spec_version": "1.0.37",
@@ -230,7 +276,7 @@
           },
           "version": 1
         },
-        "text": "{\"signatures\":[{\"keyid\":\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\",\"sig\":\"f8f4d4c8860b3318b63ee6de05f2dfdd0dc1b742d59c963bc2ad2423f3ab35489a3c82b5ae2034c9bdf18f7de22b2dc2604ad5e353c90057b8635ab1e5eea10d\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"191aa8aeb0aa14475721a5a04174638271f9f9c5b1b3bbbcea49ddfacc602bd9\"},\"scheme\":\"ed25519\"}},\"roles\":[{\"keyids\":[\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2035-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\"},\"length\":97}},\"version\":1}}"
+        "text": "{\"signatures\":[{\"keyid\":\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\",\"sig\":\"36e6abfbf031ff7bb0041c2d5d484049b6914ccad82758ee321eb05151ffed01475665dfafbc0df018baf3faf56499ae7e474e6d1d52972bfea0878961d0b20e\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"802f2ed084b9f8b10a70e725370da735283add9223ebe1501861a4963ebbca95\"},\"scheme\":\"ed25519\"}},\"roles\":[{\"keyids\":[\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2035-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\"},\"length\":97}},\"version\":1}}"
       },
       "targets_files": {
         "delegated/file.json": {
@@ -254,14 +300,14 @@
       },
       "timestamp": {
         "length": 663,
-        "sha256": "845b0ce43f39c1cc091b0a13cf50f6a04b1f9bef87271ae3e0546a642c6cce46",
+        "sha256": "b5cb715cc4ab1b0074d07f7f6e8091510aa5b686c82204e1f37f30373d05a7ee",
         "signed": {
           "_type": "timestamp",
           "expires": "2035-01-01T00:00:00Z",
           "meta": {
             "snapshot.json": {
               "hashes": {
-                "sha256": "f1e4ea35844b8f29a5a96d3d842411f1cadb07a4f5ed65113751066c873e75dd"
+                "sha256": "bf102dacb3db9d48b1cb5518851d0a2f70d6e21036224d67e6ce7044bae5a2d0"
               },
               "length": 798,
               "version": 1
@@ -270,20 +316,20 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9",
+            "root_sha256": "c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49",
             "root_version": 1
           },
           "spec_version": "1.0.37",
           "version": 1
         },
-        "text": "{\"signatures\":[{\"keyid\":\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\",\"sig\":\"b02a1a2687aad24ff1fa7d31c5a029ea6a6e1beb529c26d92be46db7c517368fb4885e2b31ba74bf830c028114d290d8f2dd91e84600a6be92d94f544fe13209\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2035-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"f1e4ea35844b8f29a5a96d3d842411f1cadb07a4f5ed65113751066c873e75dd\"},\"length\":798,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"6a274e3e5d13eb754a63f51a1a2ceada42c60686296b87057b7cacf070b1b9c9\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+        "text": "{\"signatures\":[{\"keyid\":\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\",\"sig\":\"7a4ec8ba0281ba5fa5c868f8733f1ae11c9b080d1ced6952f8dd8e5435f277db054124e035c11e8d3a94aaff306c9961b2b9f7f3bc516d2df9556c540949be03\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2035-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"bf102dacb3db9d48b1cb5518851d0a2f70d6e21036224d67e6ce7044bae5a2d0\"},\"length\":798,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"c4b2765f407c3741be417f99c610194bb3634737d9d31493859c1ef234706d49\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
       }
     },
     "2": {
       "delegated": {
         "skill-targets": {
           "length": 1516,
-          "sha256": "83d7a5828a4af8831b4b1e82a422830c06b3e3cc0f63a689ed12e661c58a2fbf",
+          "sha256": "e36b0dcf45f94c1ca5d74174e712dbd5d02fec3a79082fd98af59d49a52addc6",
           "signed": {
             "_type": "targets",
             "expires": "2036-02-01T00:00:00Z",
@@ -291,7 +337,7 @@
               "profile": "signet-root-targets-v1",
               "repository_id": "signet-external-updater-fixture",
               "role_name": "skill-targets",
-              "root_sha256": "3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673",
+              "root_sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
               "root_version": 2
             },
             "spec_version": "1.0.37",
@@ -333,49 +379,89 @@
             },
             "version": 2
           },
-          "text": "{\"signatures\":[{\"keyid\":\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\",\"sig\":\"255e57f28175807f99127db494f19d171a0a6fba8af189f60cb5aa806a44e42094042d62723846c3888a31760340936bf82973eeb5744441a88c020327feb303\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2036-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\"},\"length\":99}},\"version\":2}}"
+          "text": "{\"signatures\":[{\"keyid\":\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\",\"sig\":\"34450276ae265da006cef90b08e449b41b4e7b1eadd480a071c166fdf0ea7d361f5da9bc7e4b145ee04c78a263e81a28db02dcee4266d0d6cf9c7e17490c1b03\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2036-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\"},\"length\":99}},\"version\":2}}"
         }
       },
+      "mirrors": {
+        "length": 698,
+        "sha256": "3c2c38ad45e357b058203195a2f958c10835b2c4058e9c4526a48fa6b19fa902",
+        "signed": {
+          "_type": "mirrors",
+          "expires": "2035-08-01T00:00:00Z",
+          "mirrors": [
+            {
+              "metacontent": [
+                "*.json",
+                "*/*.json"
+              ],
+              "metapath": "meta/",
+              "targetscontent": [
+                "*.json",
+                "*/*",
+                "*/*/*"
+              ],
+              "targetspath": "targets/",
+              "urlbase": "https://mirror.example.test"
+            }
+          ],
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-updater-fixture",
+            "root_sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
+            "root_version": 2
+          },
+          "spec_version": "1.0.37",
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\",\"sig\":\"4a7528f5c5a2db64283293b6ac5c230259a34a4176aed23d5c2fcf3629cdfba165567124268e9beb9be643bf2a0994011ac7468710c92b59765a9652547e0901\"}],\"signed\":{\"_type\":\"mirrors\",\"expires\":\"2035-08-01T00:00:00Z\",\"mirrors\":[{\"metacontent\":[\"*.json\",\"*/*.json\"],\"metapath\":\"meta/\",\"targetscontent\":[\"*.json\",\"*/*\",\"*/*/*\"],\"targetspath\":\"targets/\",\"urlbase\":\"https://mirror.example.test\"}],\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+      },
       "root": {
-        "length": 2139,
-        "sha256": "3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673",
+        "length": 2443,
+        "sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
         "signed": {
           "_type": "root",
           "consistent_snapshot": true,
           "expires": "2036-01-01T00:00:00Z",
           "keys": {
-            "4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3": {
+            "0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "59b3e53b6ab22b8b2d5319f13577446d595003b2b52b600cff491e6952fa38c0"
+                "public": "dc311e18378ce4b77ba30bd69ba067bfcb20bb827cd327858b665b4c8b2d57d3"
               },
               "scheme": "ed25519"
             },
-            "82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95": {
+            "0bbb5054c16649aee771e50cfffc9dd99a035ed4287b74b4c8185a82371d22c8": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "3c89c14c6bbbd14911accbb54a6ba9bf5a42f2ee0938befa80fc1ff2701bf167"
+                "public": "dd35c77e31bfd791f437bf63bb20d75e36b102b13101b522c8581fc72c2d2fcb"
               },
               "scheme": "ed25519"
             },
-            "9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72": {
+            "1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "25691590aa02b72ea564763a2c4eac1c45788733d4d8a448ba37d4be10a3c442"
+                "public": "1e073aa9e9613ea603eb3999f224f1730e47ab38baa66c3d029e87cdd88b528d"
               },
               "scheme": "ed25519"
             },
-            "b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50": {
+            "2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "74bcda290485f6af9b9fa167dbe1f6975b42f3820f2cda43c5f9a506458e839d"
+                "public": "da89901257f76702a20ce1f42985305bd8d531b69505414ec85dad9308ebc5b1"
               },
               "scheme": "ed25519"
             },
-            "cf098cfb63e0f024e34ea94fd0fb254842de6c04c6b9e3ad78c32924f725259d": {
+            "c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84": {
               "keytype": "ed25519",
               "keyval": {
-                "public": "200a2f4c82a864a3637feaf2921e2f49acab0bcc8d2e7aad56964d56a7320c56"
+                "public": "df038c9d83f8c53a045d8124b48155835cc39957b3af7fe74b2592b306b9803e"
+              },
+              "scheme": "ed25519"
+            },
+            "e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf": {
+              "keytype": "ed25519",
+              "keyval": {
+                "public": "d178ba2430d217930300d617229746ed443e63d5db5101fccbeacde02d97d2be"
               },
               "scheme": "ed25519"
             }
@@ -383,56 +469,62 @@
           "roles": {
             "root": {
               "keyids": [
-                "b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50",
-                "cf098cfb63e0f024e34ea94fd0fb254842de6c04c6b9e3ad78c32924f725259d"
+                "e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf",
+                "0bbb5054c16649aee771e50cfffc9dd99a035ed4287b74b4c8185a82371d22c8"
               ],
               "threshold": 1
             },
             "snapshot": {
               "keyids": [
-                "82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95"
+                "1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63"
               ],
               "threshold": 1
             },
             "targets": {
               "keyids": [
-                "9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72"
+                "0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164"
               ],
               "threshold": 1
             },
             "timestamp": {
               "keyids": [
-                "4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3"
+                "c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84"
               ],
               "threshold": 1
             }
           },
           "signet": {
+            "mirrors_role": {
+              "keyids": [
+                "2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138"
+              ],
+              "threshold": 1
+            },
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture"
           },
           "spec_version": "1.0.37",
           "version": 2
         },
-        "text": "{\"signatures\":[{\"keyid\":\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\",\"sig\":\"63ac6dd1c30f6e8c91bae0c910b840ff9fa1fabaea685a9130bda3429a6a1d0894382b2b25a05a973893f2f00038dc28f6a59f4c5aca07dbd8bc6b4d56252205\"},{\"keyid\":\"cf098cfb63e0f024e34ea94fd0fb254842de6c04c6b9e3ad78c32924f725259d\",\"sig\":\"77b906bbab575e21b140258aadd45f4baa8b8a2f559c29595dc8a8dc4cad31719d4181f206cae828b030a4b3d359adc587ffb8ac4d565200c5bbca9c18134f07\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2036-01-01T00:00:00Z\",\"keys\":{\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"59b3e53b6ab22b8b2d5319f13577446d595003b2b52b600cff491e6952fa38c0\"},\"scheme\":\"ed25519\"},\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"3c89c14c6bbbd14911accbb54a6ba9bf5a42f2ee0938befa80fc1ff2701bf167\"},\"scheme\":\"ed25519\"},\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"25691590aa02b72ea564763a2c4eac1c45788733d4d8a448ba37d4be10a3c442\"},\"scheme\":\"ed25519\"},\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"74bcda290485f6af9b9fa167dbe1f6975b42f3820f2cda43c5f9a506458e839d\"},\"scheme\":\"ed25519\"},\"cf098cfb63e0f024e34ea94fd0fb254842de6c04c6b9e3ad78c32924f725259d\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"200a2f4c82a864a3637feaf2921e2f49acab0bcc8d2e7aad56964d56a7320c56\"},\"scheme\":\"ed25519\"}},\"roles\":{\"root\":{\"keyids\":[\"b68308f856d2124f8ecc4034cf7b12573ba53628458df9c13e34828932573e50\",\"cf098cfb63e0f024e34ea94fd0fb254842de6c04c6b9e3ad78c32924f725259d\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\"],\"threshold\":1},\"targets\":{\"keyids\":[\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\"],\"threshold\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\"},\"spec_version\":\"1.0.37\",\"version\":2}}"
+        "text": "{\"signatures\":[{\"keyid\":\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\",\"sig\":\"db4e65f8c9e80dbe6624b34574fbbebb98b8a140de7050c8180a3fffa2ad4c7c9537b5a6740814a3d2c86589d479de3a4e69785a1b789e1dab4285b12a50d902\"},{\"keyid\":\"0bbb5054c16649aee771e50cfffc9dd99a035ed4287b74b4c8185a82371d22c8\",\"sig\":\"4c76b2723ce5b14845ab68f54d996a81ccd943f5f5f02f807cbded420ecd23292217c90c785c394004998d8d282758c2e0bb7a41495147a619339c7a6d0caa06\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2036-01-01T00:00:00Z\",\"keys\":{\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"dc311e18378ce4b77ba30bd69ba067bfcb20bb827cd327858b665b4c8b2d57d3\"},\"scheme\":\"ed25519\"},\"0bbb5054c16649aee771e50cfffc9dd99a035ed4287b74b4c8185a82371d22c8\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"dd35c77e31bfd791f437bf63bb20d75e36b102b13101b522c8581fc72c2d2fcb\"},\"scheme\":\"ed25519\"},\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"1e073aa9e9613ea603eb3999f224f1730e47ab38baa66c3d029e87cdd88b528d\"},\"scheme\":\"ed25519\"},\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"da89901257f76702a20ce1f42985305bd8d531b69505414ec85dad9308ebc5b1\"},\"scheme\":\"ed25519\"},\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"df038c9d83f8c53a045d8124b48155835cc39957b3af7fe74b2592b306b9803e\"},\"scheme\":\"ed25519\"},\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"d178ba2430d217930300d617229746ed443e63d5db5101fccbeacde02d97d2be\"},\"scheme\":\"ed25519\"}},\"roles\":{\"root\":{\"keyids\":[\"e7effdc0e3be62af75ae4f19fc704b9b042718fc0ae5bae0e99d01975be0d9bf\",\"0bbb5054c16649aee771e50cfffc9dd99a035ed4287b74b4c8185a82371d22c8\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\"],\"threshold\":1},\"targets\":{\"keyids\":[\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\"],\"threshold\":1}},\"signet\":{\"mirrors_role\":{\"keyids\":[\"2e248713855437d50af787ebaf27674a59e778599ecce6f3977004ae8d02d138\"],\"threshold\":1},\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\"},\"spec_version\":\"1.0.37\",\"version\":2}}"
       },
       "snapshot": {
         "length": 798,
-        "sha256": "0501541867f96a822e549f980cd34b5c4c57fde7fc8a47e9d49b604b2b1dcf53",
+        "sha256": "0def44c38682d23710815828237df7847c17c3b477e28881f6cfce409baf870f",
         "signed": {
           "_type": "snapshot",
           "expires": "2036-06-01T00:00:00Z",
           "meta": {
             "skill-targets.json": {
               "hashes": {
-                "sha256": "83d7a5828a4af8831b4b1e82a422830c06b3e3cc0f63a689ed12e661c58a2fbf"
+                "sha256": "e36b0dcf45f94c1ca5d74174e712dbd5d02fec3a79082fd98af59d49a52addc6"
               },
               "length": 1516,
               "version": 2
             },
             "targets.json": {
               "hashes": {
-                "sha256": "42d8e1dd7ce8f240cc9f9762c099c6b1ac0cdaf189380380ae130853e415b4e7"
+                "sha256": "1808faea69e57c1f2619de36621e6582f81a84da3bf1ab8d7d51d2cf57841032"
               },
               "length": 1420,
               "version": 2
@@ -441,25 +533,25 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673",
+            "root_sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
             "root_version": 2
           },
           "spec_version": "1.0.37",
           "version": 2
         },
-        "text": "{\"signatures\":[{\"keyid\":\"82f7b161a02cb0f6e95482a2c29b2efafd90917c92a689ed756b14b1fca28e95\",\"sig\":\"8ef5755300b0dc438e9d0c4f1a135e628c74c2d4f5e52fecc31b8ad0d958d996a50812a1d29dcaef394b9deee14c8bc3547401512b8b8d508176e9db84ff3b06\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2036-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"83d7a5828a4af8831b4b1e82a422830c06b3e3cc0f63a689ed12e661c58a2fbf\"},\"length\":1516,\"version\":2},\"targets.json\":{\"hashes\":{\"sha256\":\"42d8e1dd7ce8f240cc9f9762c099c6b1ac0cdaf189380380ae130853e415b4e7\"},\"length\":1420,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+        "text": "{\"signatures\":[{\"keyid\":\"1095caea2aa8bc68ce727464321c36ab5f90b11c823ea9fe068ecb3a97b73b63\",\"sig\":\"52dc8650812954a4ae5f88d24eef906986fe3e7b3057d7ebd4ad21bfba5377b4960c3d620af7e789a4adc9ddcdeae8beebb8d158993eebdde9c3883f0527d40b\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2036-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"e36b0dcf45f94c1ca5d74174e712dbd5d02fec3a79082fd98af59d49a52addc6\"},\"length\":1516,\"version\":2},\"targets.json\":{\"hashes\":{\"sha256\":\"1808faea69e57c1f2619de36621e6582f81a84da3bf1ab8d7d51d2cf57841032\"},\"length\":1420,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
       },
       "targets": {
         "length": 1420,
-        "sha256": "42d8e1dd7ce8f240cc9f9762c099c6b1ac0cdaf189380380ae130853e415b4e7",
+        "sha256": "1808faea69e57c1f2619de36621e6582f81a84da3bf1ab8d7d51d2cf57841032",
         "signed": {
           "_type": "targets",
           "delegations": {
             "keys": {
-              "ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee": {
+              "50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99": {
                 "keytype": "ed25519",
                 "keyval": {
-                  "public": "191aa8aeb0aa14475721a5a04174638271f9f9c5b1b3bbbcea49ddfacc602bd9"
+                  "public": "802f2ed084b9f8b10a70e725370da735283add9223ebe1501861a4963ebbca95"
                 },
                 "scheme": "ed25519"
               }
@@ -467,7 +559,7 @@
             "roles": [
               {
                 "keyids": [
-                  "ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee"
+                  "50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99"
                 ],
                 "name": "skill-targets",
                 "paths": [
@@ -483,7 +575,7 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673",
+            "root_sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
             "root_version": 2
           },
           "spec_version": "1.0.37",
@@ -508,7 +600,7 @@
           },
           "version": 2
         },
-        "text": "{\"signatures\":[{\"keyid\":\"9d39c5523444073d341b8b2bf7798b4c666901c05f9984e9f4d503b22849ad72\",\"sig\":\"8eb70bc6b4221de557959004414af1b27fb804badb787ff2a962fbf456962e4d2c5f5f4253efc9d95fece6109f069316126d5ad210e3ba4c6cabf9f84f1ffa00\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"191aa8aeb0aa14475721a5a04174638271f9f9c5b1b3bbbcea49ddfacc602bd9\"},\"scheme\":\"ed25519\"}},\"roles\":[{\"keyids\":[\"ede17e13dbd63ad1bf9594c2b88ef3cba63b9b3a80d8db5591683c3891a5b9ee\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2036-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\"},\"length\":97}},\"version\":2}}"
+        "text": "{\"signatures\":[{\"keyid\":\"0894cf03bd9e4d41bbc59ad308303866ed61105354aac2ffd206f17e67c7e164\",\"sig\":\"db34f9f88ed03bf5a58a7c2bf05bdfb9f6c15bdc3166f17ad3741893f5ace84a050a84832255435288ab6e026061a3ac90d3f643627a05b713c97229f45cca04\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\":{\"keytype\":\"ed25519\",\"keyval\":{\"public\":\"802f2ed084b9f8b10a70e725370da735283add9223ebe1501861a4963ebbca95\"},\"scheme\":\"ed25519\"}},\"roles\":[{\"keyids\":[\"50a23232c847fdc5f6e30b98ad65eb05097e88fa34271f6461281715b85e7c99\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2036-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-updater-fixture\"}},\"hashes\":{\"sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\"},\"length\":97}},\"version\":2}}"
       },
       "targets_files": {
         "delegated/file.json": {
@@ -532,14 +624,14 @@
       },
       "timestamp": {
         "length": 663,
-        "sha256": "80116486b3b142b01ce7688cc1d0c1373759488f178f6e394f0a7fb349f05f00",
+        "sha256": "44a65cb05e65d22f2bc7f4f15473c8b4c1247497303b64b0725b2bfec5199430",
         "signed": {
           "_type": "timestamp",
           "expires": "2036-01-01T00:00:00Z",
           "meta": {
             "snapshot.json": {
               "hashes": {
-                "sha256": "0501541867f96a822e549f980cd34b5c4c57fde7fc8a47e9d49b604b2b1dcf53"
+                "sha256": "0def44c38682d23710815828237df7847c17c3b477e28881f6cfce409baf870f"
               },
               "length": 798,
               "version": 2
@@ -548,13 +640,13 @@
           "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": "signet-external-updater-fixture",
-            "root_sha256": "3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673",
+            "root_sha256": "5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee",
             "root_version": 2
           },
           "spec_version": "1.0.37",
           "version": 2
         },
-        "text": "{\"signatures\":[{\"keyid\":\"4a6040ebdd2fb7cac1ab050b55fe1bc41c468cd1477e13c56782a23570e470a3\",\"sig\":\"513a12e2ac6104ccb8d13d0f513955feade8cffb4b40f104e025802328ae7852901040e50c728dac72308b0862638ffc96235230f3dc4d049a073e47731b5d0c\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2036-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"0501541867f96a822e549f980cd34b5c4c57fde7fc8a47e9d49b604b2b1dcf53\"},\"length\":798,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"3c777dad813bd3838d17ad64663eb9e478675ae22877bf270ff3976642611673\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+        "text": "{\"signatures\":[{\"keyid\":\"c0f51098b01b07796daf501c348a500b2217d8018088eee421c3fa41f5b0fb84\",\"sig\":\"71ae12f7c0dbb8547fdb76df8d97ad34e4511662d5e641256607f8931989807e1525e394a6187586c87a83c9d039c0e462f0c1d3617e4f601caba5728119440e\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2036-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"0def44c38682d23710815828237df7847c17c3b477e28881f6cfce409baf870f\"},\"length\":798,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-updater-fixture\",\"root_sha256\":\"5862c9a008518beaa9dc53ba593af5beef52f0fe08c298a5c9f4d38c4b4ebfee\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
       }
     }
   },

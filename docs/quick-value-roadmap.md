@@ -395,9 +395,10 @@ re-authenticated high-water checks, preserved-target self-contained copies, and
 non-atomic remote custody publication after local commit) with a checked-in
 external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
 corpus (`security/tuf-interop-vectors/`) plus a standard-profile fixture
-exercised by the real `python-tuf` `Updater` (classical four-role roots without
-`roles.mirrors`, literal multi-segment repository target URLs, and
-`status.external_updater` compatibility posture) covering root rotation, consistent
+exercised by the real `python-tuf` `Updater` (classical four-role roots using
+`signet.mirrors_role` extended mirrors authorization, literal multi-segment
+repository target URLs, and `status.external_updater` compatibility posture)
+covering root rotation, consistent
 snapshot, delegated roles/globs, nested target paths, mirrors, expiry,
 malformed/mismatch/rollback verdict tuples across core/API, SDK, staged updater,
 and CLI tests. Opt-in online timestamp renewal is delivered through an
@@ -418,8 +419,8 @@ protocol beyond this bounded staged updater, online signing of roles beyond
 timestamp/built-in production key custody, automatic old-generation deletion,
 automatic/unattended pruning or deletion, journaled crash recovery for
 unrecorded-file/entry pruning, and full external-updater feature parity
-(mirrors in standard roots, Ed448/ML-DSA external key encoding, go-tuf, and
-arbitrary updater profiles) remain follow-up work. See `docs/tuf-metadata.md`,
+(external consumption of Signet mirrors metadata, Ed448/ML-DSA external key
+encoding, go-tuf, and arbitrary updater profiles) remain follow-up work. See `docs/tuf-metadata.md`,
 `docs/tuf-staged-updater-design.md`, and `docs/tuf-signer-custody.md`.
 
 ## Opt-in automatic recertification jobs (delivered)

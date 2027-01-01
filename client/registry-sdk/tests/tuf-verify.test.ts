@@ -250,6 +250,7 @@ function createRootDocument(input: {
   rootThreshold?: number;
   targetsThreshold?: number;
   mirrorsThreshold?: number;
+  mirrorsRoleEncoding?: 'legacy' | 'signet_extension';
   consistent_snapshot?: boolean;
   signers?: GeneratedKey[];
 }) {
@@ -282,11 +283,22 @@ function createRootDocument(input: {
       ...(timestampKeys.length > 0
         ? { timestamp: { keyids: timestampKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
         : {}),
-      ...(mirrorsKeys.length > 0
+      ...(mirrorsKeys.length > 0 && input.mirrorsRoleEncoding !== 'signet_extension'
         ? { mirrors: { keyids: mirrorsKeys.map((entry) => keyId(entry.key)), threshold: input.mirrorsThreshold ?? 1 } }
         : {}),
     },
-    signet: { profile: 'signet-root-targets-v1', repository_id: repositoryId },
+    signet: {
+      profile: 'signet-root-targets-v1',
+      repository_id: repositoryId,
+      ...(mirrorsKeys.length > 0 && input.mirrorsRoleEncoding === 'signet_extension'
+        ? {
+            mirrors_role: {
+              keyids: mirrorsKeys.map((entry) => keyId(entry.key)),
+              threshold: input.mirrorsThreshold ?? 1,
+            },
+          }
+        : {}),
+    },
   };
   return serialize({
     signed,
@@ -2115,6 +2127,59 @@ describe('verifyTufMirrorsMetadata', () => {
       ]);
     },
   );
+
+  it('accepts signet.mirrors_role extension roots and rejects ambiguous or reused keys', () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      mirrorsRoleEncoding: 'signet_extension',
+    });
+    const mirrors = createMirrorsDocument({ root, mirrorsKeys: [mirrorsKey] });
+    expect(
+      verifyTufMirrorsMetadata({
+        root: root.text,
+        mirrors: mirrors.text,
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: { mirrors_role_configured: true, mirrors_threshold_verified: true },
+    });
+
+    const parsed = JSON.parse(root.text) as {
+      signed: { roles: Record<string, unknown>; signet: Record<string, unknown> };
+    };
+    expect(parsed.signed.roles['mirrors']).toBeUndefined();
+    expect(parsed.signed.signet['mirrors_role']).toBeDefined();
+    parsed.signed.roles['mirrors'] = parsed.signed.signet['mirrors_role'];
+    const dualText = JSON.stringify(parsed);
+    expect(
+      verifyTufRootMetadata({
+        root: dualText,
+        expectedSha256: sha256Hex(dualText),
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROLE_DEFINITION_INVALID' });
+
+    const reusedKeyRoot = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [targetsKey],
+      mirrorsRoleEncoding: 'signet_extension',
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: reusedKeyRoot.text,
+        expectedSha256: reusedKeyRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROLE_KEY_REUSE' });
+  });
 
   it('checks previous mirrors version progression, identical replay, and conflicts', () => {
     const repo = createMirrorsRepository();

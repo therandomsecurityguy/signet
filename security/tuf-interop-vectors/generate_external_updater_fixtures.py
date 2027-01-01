@@ -154,6 +154,7 @@ def build_root(
     targets_signer: CryptoSigner,
     snapshot_signer: CryptoSigner,
     timestamp_signer: CryptoSigner,
+    mirrors_signer: CryptoSigner,
     consistent_snapshot: bool,
 ) -> dict[str, Any]:
     keys = {
@@ -163,6 +164,7 @@ def build_root(
             targets_signer,
             snapshot_signer,
             timestamp_signer,
+            mirrors_signer,
         ]
     }
     # Deduplicate old/new root keys while preserving a deterministic map.
@@ -180,7 +182,16 @@ def build_root(
         },
         consistent_snapshot=consistent_snapshot,
         unrecognized_fields={
-            "signet": {"profile": PROFILE, "repository_id": REPOSITORY_ID}
+            "signet": {
+                "profile": PROFILE,
+                "repository_id": REPOSITORY_ID,
+                # Standard-compatible root shape: python-tuf rejects an extra
+                # top-level `roles.mirrors`, so Signet stores it in `signet`.
+                "mirrors_role": {
+                    "keyids": [mirrors_signer.public_key.keyid],
+                    "threshold": 1,
+                },
+            }
         },
     )
     signed = root.to_dict()
@@ -274,6 +285,37 @@ def build_timestamp_document(
     return {"signed": signed, "text": text, **document(text)}
 
 
+def build_mirrors_document(
+    *,
+    version: int,
+    expires_at: str,
+    root_document: dict[str, Any],
+    root_version: int,
+    signer: CryptoSigner,
+) -> dict[str, Any]:
+    signed = {
+        "_type": "mirrors",
+        "spec_version": SPEC_VERSION,
+        "version": version,
+        "expires": expires_at,
+        "mirrors": [
+            {
+                "urlbase": "https://mirror.example.test",
+                "metapath": "meta/",
+                "targetspath": "targets/",
+                "metacontent": ["*.json", "*/*.json"],
+                "targetscontent": ["*.json", "*/*", "*/*/*"],
+            }
+        ],
+        "signet": root_bound_signet(
+            root_version=root_version,
+            root_sha256=root_document["sha256"],
+        ),
+    }
+    text = envelope_text(signed, [signer])
+    return {"signed": signed, "text": text, **document(text)}
+
+
 def meta_for(document: dict[str, Any]) -> MetaFile:
     return MetaFile(
         version=document["signed"]["version"],
@@ -289,6 +331,7 @@ def build_release(
     targets_signer: CryptoSigner,
     snapshot_signer: CryptoSigner,
     timestamp_signer: CryptoSigner,
+    mirrors_signer: CryptoSigner,
     delegated_signer: CryptoSigner,
     paths: dict[str, str],
     contents: dict[str, str],
@@ -355,6 +398,13 @@ def build_release(
         signer=timestamp_signer,
         snapshot_document=snapshot,
     )
+    mirrors = build_mirrors_document(
+        version=version,
+        expires_at=f"203{3 + version}-08-01T00:00:00Z",
+        root_document=root,
+        root_version=version,
+        signer=mirrors_signer,
+    )
     target_files = {
         path: {
             "layout_path": target_layout_path(path, sha256_hex(contents[path].encode("utf-8"))),
@@ -370,6 +420,7 @@ def build_release(
         "delegated": {"skill-targets": delegated},
         "snapshot": snapshot,
         "timestamp": timestamp,
+        "mirrors": mirrors,
         "targets_files": target_files,
     }
 
@@ -380,6 +431,7 @@ def main() -> None:
     targets_key = CryptoSigner.generate_ed25519()
     snapshot_key = CryptoSigner.generate_ed25519()
     timestamp_key = CryptoSigner.generate_ed25519()
+    mirrors_key = CryptoSigner.generate_ed25519()
     delegated_key = CryptoSigner.generate_ed25519()
 
     root1 = build_root(
@@ -389,6 +441,7 @@ def main() -> None:
         targets_signer=targets_key,
         snapshot_signer=snapshot_key,
         timestamp_signer=timestamp_key,
+        mirrors_signer=mirrors_key,
         consistent_snapshot=True,
     )
     root2 = build_root(
@@ -398,6 +451,7 @@ def main() -> None:
         targets_signer=targets_key,
         snapshot_signer=snapshot_key,
         timestamp_signer=timestamp_key,
+        mirrors_signer=mirrors_key,
         consistent_snapshot=True,
     )
 
@@ -428,6 +482,7 @@ def main() -> None:
             targets_signer=targets_key,
             snapshot_signer=snapshot_key,
             timestamp_signer=timestamp_key,
+            mirrors_signer=mirrors_key,
             delegated_signer=delegated_key,
             paths=paths,
             contents=contents_v1,
@@ -439,6 +494,7 @@ def main() -> None:
             targets_signer=targets_key,
             snapshot_signer=snapshot_key,
             timestamp_signer=timestamp_key,
+            mirrors_signer=mirrors_key,
             delegated_signer=delegated_key,
             paths=paths,
             contents=contents_v2,
@@ -453,8 +509,9 @@ def main() -> None:
             "script": "security/tuf-interop-vectors/generate_external_updater_fixtures.py",
             "note": (
                 "Signet-profile metadata extensions with standard root/targets/snapshot/"
-                "timestamp top-level roles only (no mirrors role), generated with python-tuf/"
-                "securesystemslib and suitable for a standard TUF 1.0 external updater."
+                "timestamp top-level roles only; the mirrors role is carried inside the "
+                "signed signet.mirrors_role extension so standard TUF 1.0 external updaters "
+                "can parse roots that still authorize Signet mirrors metadata."
             ),
         },
         "repository_id": REPOSITORY_ID,

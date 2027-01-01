@@ -1591,6 +1591,14 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
             "TUF_ROLE_DEFINITION_INVALID",
             "TUF root roles must declare both snapshot and timestamp or neither.",
         )
+    signet = _parse_signet_binding(value.get("signet"), expected_repository_id)
+    has_legacy_mirrors_role = "mirrors" in roles
+    has_extension_mirrors_role = "mirrors_role" in signet
+    if has_legacy_mirrors_role and has_extension_mirrors_role:
+        _fail(
+            "TUF_ROLE_DEFINITION_INVALID",
+            "TUF root must declare the mirrors role in exactly one of roles.mirrors or signet.mirrors_role.",
+        )
     used_material_ids: set[str] = set()
     for role_name in role_names:
         if role_name not in roles:
@@ -1604,8 +1612,29 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
                 "TUF root roles must use distinct public key material.",
             )
         used_material_ids |= role_materials
-    _parse_signet_binding(value.get("signet"), expected_repository_id)
+    if has_extension_mirrors_role:
+        _, role_materials = _parse_role_definition(
+            signet["mirrors_role"], keys, materials, "mirrors"
+        )
+        if used_material_ids & role_materials:
+            _fail(
+                "TUF_ROLE_KEY_REUSE",
+                "TUF root roles must use distinct public key material.",
+            )
+        used_material_ids |= role_materials
     return value, keys
+
+
+def _root_mirrors_role(root_signed: dict[str, Any]) -> Optional[dict[str, Any]]:
+    role = root_signed["roles"].get("mirrors")
+    if role is not None:
+        return role
+    signet = root_signed.get("signet")
+    if isinstance(signet, dict):
+        extension = signet.get("mirrors_role")
+        if extension is not None:
+            return extension
+    return None
 
 
 def _is_valid_target_path(path: Any) -> bool:
@@ -3197,7 +3226,7 @@ def verify_tuf_mirrors_metadata(
         checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
         if not checks["root_not_expired"]:
             _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
-        mirrors_role = root_signed["roles"].get("mirrors")
+        mirrors_role = _root_mirrors_role(root_signed)
         checks["mirrors_role_configured"] = mirrors_role is not None
         if mirrors_role is None:
             _fail(

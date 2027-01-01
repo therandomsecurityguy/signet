@@ -151,6 +151,10 @@ def main() -> None:
     root1_text = release1["root"]["text"]
     root1_signed = json.loads(root1_text)["signed"]
     assert set(root1_signed["roles"]) == {"root", "targets", "snapshot", "timestamp"}
+    mirrors_role = root1_signed["signet"].get("mirrors_role")
+    assert isinstance(mirrors_role, dict)
+    assert len(mirrors_role["keyids"]) == 1
+    assert mirrors_role["keyids"][0] in root1_signed["keys"]
 
     server = RepositoryServer(fixture)
     base_url = server.start()
@@ -213,9 +217,10 @@ def main() -> None:
     finally:
         server.stop()
 
-    # Existing corpus root includes the Signet-only `mirrors` role, which
-    # python-tuf rejects as an unknown top-level role. This documents the
-    # compatibility boundary: standard-updater repositories must omit it.
+    # The legacy corpus root includes the Signet-only top-level `roles.mirrors`,
+    # which python-tuf rejects as an unknown top-level role. New roots can use
+    # signed `signet.mirrors_role` (as in the external-updater fixture above)
+    # to retain Signet mirrors authorization without breaking standard clients.
     existing = json.loads(SIGNET_FIXTURE_PATH.read_text(encoding="utf-8"))
     existing_root = json.loads(existing["root_rotation"]["root1"]["text"])
     try:
