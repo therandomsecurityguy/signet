@@ -20,6 +20,8 @@ export type ShaclValidationResult = {
   path?: string;
   sourceConstraintComponent: string;
   sourceShape?: string;
+  /** Produced shape IRI for SHACL 1.2 sh:nodeByExpression results. */
+  sourceConstraint?: string;
   message?: string;
   severity: string;
   /** Lexical form of the offending value node, when the engine reports one. */

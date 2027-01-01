@@ -46,11 +46,12 @@ registration is silently ignored during validation.
 | Nodes matching | `shnex:nodesMatching` | Supported | One explicitly typed `sh:NodeShape` (same restrictions as filter shapes); scans distinct graph subjects/predicates/objects (cap 1024 nodes), charges each triple scan to the evaluation budget, and returns conforming nodes deterministically sorted by exact term identity. |
 | Conforms to shape | `shnex:conformsToShape` (RDF list of 2 expressions) | Supported | Exactly two node-expression arguments: node expression and shape expression. Both arguments are evaluated and each must produce at most one value before empty-argument handling; an empty node or shape then returns empty. The shape must resolve to an IRI of an explicitly typed `sh:NodeShape` (same filter-shape restrictions) and returns `(true)`/`(false)`. Constant shape IRIs other than `sh:this` are validated at registration; `sh:this` and dynamic shape IRIs resolve fail-closed at runtime. |
 | Custom SHACL 1.2 functions | `shnex:` custom node-expression functions | Not supported | Use declared `sh:SPARQLFunction`s. |
-| Expression constraint | `sh:nodeByExpression` | Not supported | Refused at registration; use `sh:expression` + `sh:TripleRule`. |
+| Expression constraint | `sh:nodeByExpression` | Supported | Constraint on node/property shapes: evaluates one or more node expressions with each value node as focus, requires each produced node to be an IRI of a well-formed, non-deactivated shape in the shapes graph, and reports a violation with `sh:NodeByExpressionConstraintComponent` when the value does not conform. The runtime result carries `value` and sets `sh:sourceConstraint` to the produced shape IRI (propagated through sidecar results, registry violations, validation-report RDF export, and policy simulation); expression-level `sh:message` is honored. Up to 64 expressions per shape and 1024 output nodes per evaluation; evaluation failures, non-IRI/missing/deactivated shapes, and malformed expressions fail closed. |
 | JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
 
-Any `shnex:` predicate used outside a supported `sh:expression` or
-`sh:TripleRule` node expression is refused at registration.
+Any `shnex:` predicate used outside a supported `sh:expression`,
+`sh:nodeByExpression`, or `sh:TripleRule` node expression is refused at
+registration.
 
 ## Bounds and fail-closed behavior
 
@@ -75,6 +76,10 @@ enforces:
   only at the validated publication layer, and a deactivated filter would
   otherwise silently accept every candidate); all filter-shape operators use
   the same explicitly typed `sh:NodeShape` restrictions;
+- `sh:nodeByExpression` values are validated as node expressions (including
+  `shnex:` argument limits and graph budgets) and require the runtime; at
+  runtime every produced shape must resolve to a well-formed, non-deactivated
+  shape IRI and counts toward the shared expression budget;
 - order-sensitive operators (`limit`, `offset`, `orderBy`, `flatMap`,
   `findFirst`, `matchAll`) cap input/result sequences at 1024 nodes and fail
   closed when exceeded;
@@ -98,13 +103,15 @@ inputs, and order-sensitive input/result sequences to 1024 nodes, sorts
 `shnex:findFirst`/`shnex:matchAll`/`shnex:nodesMatching`/`shnex:conformsToShape`
 reference explicitly typed `sh:NodeShape`s (rejecting property shapes, root
 `sh:path`, `sh:deactivated`, targets, rules, patterns, and literal shape
-links in the filter-shape graph), caps per-evaluation expression work at 16384
-steps and cumulative per-validation work at 65536 steps across nested child
-evaluations, `nodesMatching` triple scans, filter-shape graph traversal
-(validated once per distinct shape per validation), and shape candidate
-checks, and evaluates without network or file access. The
-registry still sends prepared shapes only (targeting rewritten to focus nodes
-and `sh:pattern` stripped).
+links in the filter-shape graph), enforces `sh:nodeByExpression` shape-IRI,
+well-formedness, non-deactivation, and 1024-output-node checks, caps
+per-evaluation expression work at 16384 steps and cumulative per-validation
+work at 65536 steps across nested child evaluations, `nodesMatching` triple
+scans, filter-shape graph traversal (validated once per distinct shape per
+validation), shape candidate checks, and `sh:nodeByExpression` evaluations,
+and evaluates without network or file access. The registry still sends
+prepared shapes only (targeting rewritten to focus nodes and `sh:pattern`
+stripped).
 
 ## `sh:js` decision
 

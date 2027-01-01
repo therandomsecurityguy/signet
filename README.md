@@ -112,7 +112,8 @@ For the readiness battery and safe-to-use read surfaces, see
   bounded SHACL 1.2 `shnex:` `exists`/`if`/`distinct`/`remove`/`count`/
   `pathValues`/`var`/`concat`/`filterShape`/`instancesOf`/`min`/`max`/`sum`/
   `EmptyExpression`/`limit`/`offset`/`orderBy`/`flatMap`/`findFirst`/`matchAll`/
-  `nodesMatching`/`conformsToShape` operators plus constant list expressions) through the optional fail-closed pyshacl runtime
+  `nodesMatching`/`conformsToShape` operators plus constant list expressions,
+  and `sh:nodeByExpression` constraints) through the optional fail-closed pyshacl runtime
   sidecar (`service/shacl-runtime`); see
   [`docs/shacl-node-expression-compatibility.md`](docs/shacl-node-expression-compatibility.md).
 - Policy-driven publish/certify gates, non-throwing gate hints, zero-side-effect
@@ -302,8 +303,8 @@ for the AWS/EKS path. Deploy runbook:
 - SHACL-AF execution stays out-of-process on the optional pyshacl runtime
   sidecar; `sh:js` (permanent governance-policy non-feature, structured
   `SHACL_JS_UNSUPPORTED`), remaining unsupported SHACL 1.2 node-expression
-  operators, `sh:nodeByExpression`, and unsafe SPARQL are refused at
-  registration rather than silently skipped (see
+  operators, and unsafe SPARQL are refused at registration rather than
+  silently skipped (see
   [`docs/shacl-node-expression-compatibility.md`](docs/shacl-node-expression-compatibility.md)).
 - Automatic ontology-impact job creation on accepted current-head ontology
   declarations is delivered (a deterministic planned, non-destructive

@@ -103,6 +103,8 @@ const KNOWN_SHACL_COMPONENT_NAMES = new Set([
   'ClosedConstraintComponent',
   'HasValueConstraintComponent',
   'SPARQLConstraintComponent',
+  'ExpressionConstraintComponent',
+  'NodeByExpressionConstraintComponent',
 ]);
 
 export function buildValidationReportTriples(input: ValidationReportExportInput): RdfTriple[] {
@@ -179,6 +181,16 @@ export function buildValidationReportTriples(input: ValidationReportExportInput)
         triples.push(property(resultIri, 'source_shape', violation.sourceShape));
         if (isIriLike(violation.sourceShape)) {
           triples.push({ subject: resultIri, predicate: `${SH}sourceShape`, object: iri(violation.sourceShape) });
+        }
+      }
+      if (violation.sourceConstraint) {
+        triples.push(property(resultIri, 'source_constraint', violation.sourceConstraint));
+        if (isIriLike(violation.sourceConstraint)) {
+          triples.push({
+            subject: resultIri,
+            predicate: `${SH}sourceConstraint`,
+            object: iri(violation.sourceConstraint),
+          });
         }
       }
     });

@@ -1072,6 +1072,174 @@ def test_shnex_filter_shape_validation_budget_reused(service):
     assert ok["results"] == []
 
 
+def test_node_by_expression_constraint_runtime(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:description> "hello" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:required_shape> <urn:shape:demo-approved> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:1> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:2> .
+<urn:item:1> <urn:sg:property:shape> <urn:shape:state-approved> .
+<urn:item:1> <urn:sg:property:state> "approved" .
+<urn:item:2> <urn:sg:property:shape> <urn:shape:state-approved> .
+<urn:item:2> <urn:sg:property:shape> <urn:shape:state-pending> .
+<urn:item:2> <urn:sg:property:state> "approved" .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:nodeByExpression [ shnex:pathValues <urn:sg:property:required_shape> ] ;
+    sh:property [
+        sh:path <urn:sg:property:item> ;
+        sh:nodeByExpression [ shnex:pathValues <urn:sg:property:shape> ]
+    ] .
+<urn:shape:demo-approved> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:description> ; sh:hasValue "hello" ] .
+<urn:shape:state-approved> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .
+<urn:shape:state-pending> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "pending" ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is False
+    assert len(body["results"]) == 1
+    result = body["results"][0]
+    assert result["focusNode"] == "urn:sg:skill-version:demo@v1"
+    assert result["path"] == "urn:sg:property:item"
+    assert result["value"] == "urn:item:2"
+    assert result["sourceConstraintComponent"].endswith("NodeByExpressionConstraintComponent")
+    assert result["sourceConstraint"] == "urn:shape:state-pending"
+    assert result["message"] == "Value does not conform to shape urn:shape:state-pending."
+
+
+def test_node_by_expression_node_shape_message_and_multiple_results(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:description> "wrong" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:required_shape> <urn:shape:requires-hello> .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:nodeByExpression [
+        shnex:pathValues <urn:sg:property:required_shape> ;
+        sh:message "custom node-shape message"
+    ] ;
+    sh:nodeByExpression ( <urn:shape:requires-hello> ) .
+<urn:shape:requires-hello> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:description> ; sh:hasValue "hello" ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is False
+    assert len(body["results"]) == 2
+    assert all(
+        result["sourceConstraintComponent"].endswith("NodeByExpressionConstraintComponent")
+        for result in body["results"]
+    )
+    assert all(result["focusNode"] == "urn:sg:skill-version:demo@v1" for result in body["results"])
+    assert all(result["value"] == "urn:sg:skill-version:demo@v1" for result in body["results"])
+    assert all(result.get("path") is None for result in body["results"])
+    assert all(result["sourceConstraint"] == "urn:shape:requires-hello" for result in body["results"])
+    assert sorted(result["message"] for result in body["results"]) == [
+        "Value does not conform to shape urn:shape:requires-hello.",
+        "custom node-shape message",
+    ]
+
+
+def test_node_by_expression_runtime_fail_closed(service):
+    base_data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:1> .
+<urn:item:1> <urn:sg:property:state> "approved" .
+"""
+    cases = [
+        (
+            base_data + '<urn:item:1> <urn:sg:property:shape> "not-a-shape" .',
+            "[ shnex:pathValues <urn:sg:property:shape> ]",
+            "",
+        ),
+        (
+            base_data + "<urn:item:1> <urn:sg:property:shape> <urn:shape:missing> .",
+            "[ shnex:pathValues <urn:sg:property:shape> ]",
+            "",
+        ),
+        (
+            base_data + "<urn:item:1> <urn:sg:property:shape> <urn:item:1> .",
+            "[ shnex:pathValues <urn:sg:property:shape> ]",
+            "",
+        ),
+        (
+            base_data
+            + "<urn:item:1> <urn:sg:property:shape> _:shapeB .\n"
+            + '_:shapeB <urn:sg:property:state> "approved" .',
+            "[ shnex:pathValues <urn:sg:property:shape> ]",
+            "",
+        ),
+        (
+            base_data + "<urn:item:1> <urn:sg:property:shape> <urn:shape:deactivated> .",
+            "[ shnex:pathValues <urn:sg:property:shape> ]",
+            "<urn:shape:deactivated> a sh:NodeShape ; sh:deactivated true .",
+        ),
+        (
+            base_data + "<urn:item:1> <urn:sg:property:shape> <urn:shape:state-approved> .",
+            "[ shnex:conformsToShape ( <urn:item:1> ) ]",
+            '<urn:shape:state-approved> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .',
+        ),
+        (
+            base_data,
+            "[ shnex:unknownOperator <urn:item:1> ]",
+            "",
+        ),
+    ]
+    for data, expression, extra_shape in cases:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:property [
+        sh:path <urn:sg:property:item> ;
+        sh:nodeByExpression {expression}
+    ] .
+{extra_shape}
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, extra_shape, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    too_many = "\n".join(
+        "    sh:nodeByExpression [ shnex:exists [ shnex:pathValues <urn:sg:property:state> ] ] ;"
+        for _ in range(65)
+    )
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+{too_many}
+    sh:property [ sh:path <urn:sg:property:item> ] .
+"""
+    status, body = validate(service[0], base_data, shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    recursive_shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:loop> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:nodeByExpression <urn:shape:loop> .
+"""
+    status, body = validate(service[0], base_data, recursive_shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
 def test_shnex_conforms_to_shape_runtime_fail_closed(service):
     data = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .

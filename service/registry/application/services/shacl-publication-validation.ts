@@ -75,6 +75,7 @@ const AF_PREDICATES = new Set([
   `${SHACL_NS}propertyValidator`,
   `${SHACL_NS}validator`,
   `${SHACL_NS}expression`,
+  `${SHACL_NS}nodeByExpression`,
   `${SHACL_NS}js`,
 ]);
 
@@ -532,6 +533,7 @@ export async function validatePublicationGraphWithTurtleShapes(
         ...(path ? { resultPath: path } : {}),
         sourceConstraintComponent: result.sourceConstraintComponent,
         sourceShape,
+        ...(result.sourceConstraint ? { sourceConstraint: result.sourceConstraint } : {}),
         message: result.message ?? result.sourceConstraintComponent,
         severity: normalizeSeverity(result.severity),
       },

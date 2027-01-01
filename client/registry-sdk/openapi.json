@@ -10324,6 +10324,9 @@
                                 "sourceShape": {
                                   "type": "string"
                                 },
+                                "sourceConstraint": {
+                                  "type": "string"
+                                },
                                 "message": {
                                   "type": "string"
                                 },

@@ -37,6 +37,7 @@ export class RdfValidateShaclEngine implements ShaclExecutionPort {
         ...(result.path ? { path: result.path.value } : {}),
         sourceConstraintComponent: result.sourceConstraintComponent.value.replace(SHACL_NS, ''),
         ...(result.sourceShape ? { sourceShape: result.sourceShape.value } : {}),
+        ...(result.sourceConstraint ? { sourceConstraint: result.sourceConstraint.value } : {}),
         ...(result.message?.[0] ? { message: result.message[0].value } : {}),
         severity: result.severity.value.replace(SHACL_NS, ''),
         ...(result.value ? { value: result.value.value } : {}),

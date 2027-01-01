@@ -88,6 +88,8 @@ export type ValidationViolation = {
   resultPath?: string;
   sourceConstraintComponent: string;
   sourceShape: string;
+  /** Produced shape IRI for SHACL 1.2 sh:nodeByExpression results. */
+  sourceConstraint?: string;
   message: string;
   severity: ShapeSeverity;
 };

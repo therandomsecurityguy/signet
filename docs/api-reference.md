@@ -1487,11 +1487,19 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   triple scans, filter-shape graph traversal (deduplicated per shape within
   one validation), and shape candidate checks against a 16384-step
   per-evaluation budget and a 65536-step cumulative per-validation budget. Unsupported SHACL 1.2 operators
-  (custom node-expression functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
+  (custom node-expression functions), `shnex:` predicates outside a supported
   expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function
   references, zero-argument function calls, and extra/mixed expression
-  predicates are refused at registration. Non-expression shape constraints
+  predicates are refused at registration. `sh:nodeByExpression` constraints
+  (node or property shapes) evaluate one or more supported node expressions
+  with each value node as focus, require each output to be an IRI of a
+  well-formed, non-deactivated shape (max 64 expressions per shape, 1024
+  outputs per evaluation), and report `sh:NodeByExpressionConstraintComponent`
+  violations with the produced shape in `sourceConstraint` (propagated through
+  validation-report export and policy simulation; expression-level
+  `sh:message` is honored); missing, non-IRI, deactivated, or malformed
+  outputs fail closed. Non-expression shape constraints
   still require simple `sh:path` IRIs. The full matrix and evaluation bounds
   are recorded in `docs/shacl-node-expression-compatibility.md`.
 
