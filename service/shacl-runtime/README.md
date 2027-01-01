@@ -28,8 +28,9 @@ which would read as "conforms".
 
 `POST /v1/validate` with `{ data_nquads, shapes_turtle }` returns
 `{ conforms, results: [{ focusNode, path?, sourceConstraintComponent,
-severity, message?, value? }] }` with **raw IRIs** (the registry adapter
-normalizes) and deterministic ordering. Errors are structured:
+sourceConstraint?, sourceShape?, severity, message?, value? }] }` with
+**raw IRIs** (the registry adapter normalizes) and deterministic ordering.
+Errors are structured:
 
 - `400 SHAPES_PARSE_ERROR` / `400 DATA_PARSE_ERROR` / `400 VALIDATION_ERROR`
 - `400 FEDERATED_QUERY_REJECTED` (any `SERVICE` clause in a SPARQL-bearing

@@ -1142,10 +1142,18 @@ class NodeByExpressionConstraint(ConstraintComponent):
                                 )
                                 if len(expression_messages) > 1 or any(
                                     not isinstance(message, Literal)
+                                    or (
+                                        message.language is None
+                                        and message.datatype not in (None, XSD.string)
+                                    )
+                                    or (
+                                        message.language is not None
+                                        and message.datatype not in (None, RDF.langString)
+                                    )
                                     for message in expression_messages
                                 ):
                                     raise ReportableRuntimeError(
-                                        "A sh:nodeByExpression expression sh:message must be at most one string literal."
+                                        "A sh:nodeByExpression expression sh:message must be at most one string or language-tagged string literal."
                                     )
                                 messages = (
                                     expression_messages

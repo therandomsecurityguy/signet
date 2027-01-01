@@ -16,7 +16,8 @@ The HTTP process never executes pyshacl itself.
 Contract (matched by the registry's pyshacl sidecar adapter):
 - POST /v1/validate  { data_nquads, shapes_turtle }
     -> 200 { conforms, results: [{focusNode, path?, sourceConstraintComponent,
-             severity, message?, value?}] }  (raw IRIs; deterministic order)
+             sourceConstraint?, sourceShape?, severity, message?, value?}] }
+             (raw IRIs; deterministic order)
     -> 400 SHAPES_PARSE_ERROR / DATA_PARSE_ERROR / FEDERATED_QUERY_REJECTED
     -> 413 PAYLOAD_TOO_LARGE
     -> 422 VALIDATION_FAILURE   (pyshacl reported a spec-level failure)
