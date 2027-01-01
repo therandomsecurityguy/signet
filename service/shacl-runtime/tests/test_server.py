@@ -1292,6 +1292,7 @@ def test_custom_node_expression_functions_fail_closed(service):
     common = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix ex: <urn:example:fn#> .
 ex:countArg a sh:NamedParameterExpressionFunction ;
     sh:parameter [ sh:path ex:input ; sh:keyParameter true ] ;
@@ -1301,9 +1302,6 @@ ex:firstArg a sh:ListParameterExpressionFunction ;
     sh:bodyExpression [ shnex:arg 0 ] .
 ex:passThrough a sh:ListParameterExpressionFunction ;
     sh:bodyExpression [ shnex:pathValues <urn:sg:property:score> ] .
-ex:recursive a sh:NamedParameterExpressionFunction ;
-    sh:parameter [ sh:path ex:input ; sh:keyParameter true ] ;
-    sh:bodyExpression [ ex:input [ ex:input "x" ] ] .
 ex:keyA a sh:NamedParameterExpressionFunction ;
     sh:parameter [ sh:path ex:keyA ; sh:keyParameter true ] ;
     sh:bodyExpression sh:this .
@@ -1318,8 +1316,9 @@ ex:keyB a sh:NamedParameterExpressionFunction ;
         "[ ex:firstArg ( [ shnex:pathValues <urn:sg:property:score> ] ) ]",
         "[ ex:firstArg ( [ shnex:var \"unbound\" ] [ shnex:pathValues <urn:sg:property:score> ] ) ]",
         "[ ex:passThrough () ]",
-        "[ ex:input [ ex:input \"x\" ] ]",
         "[ shnex:arg \"not-a-key\" ]",
+        "[ shnex:arg -1 ]",
+        "[ shnex:arg \"999999999999999999999999999999\"^^<http://www.w3.org/2001/XMLSchema#integer> ]",
     ]
     for expression in expressions:
         shapes = common + f"""
@@ -1330,6 +1329,38 @@ ex:keyB a sh:NamedParameterExpressionFunction ;
         status, body = validate(service[0], data, shapes)
         assert status == 422, (expression, body)
         assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    huge_integer = "9" * 5000
+    shapes = common + f"""
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:arg "{huge_integer}"^^<http://www.w3.org/2001/XMLSchema#integer> ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    tail_extra = common + """
+_:list1 rdf:first "a" ; rdf:rest _:list2 .
+_:list2 rdf:first "b" ; rdf:rest rdf:nil ; ex:extra "x" .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ ex:firstArg _:list1 ] ] .
+"""
+    status, body = validate(service[0], data, tail_extra)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    reserved_function = common + """
+<http://www.w3.org/ns/shacl#path> a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression "custom" .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ ex:firstArg "x" ] ] .
+"""
+    status, body = validate(service[0], data, reserved_function)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
 
     malformed_declarations = [
         """
@@ -1365,6 +1396,48 @@ ex:reserved a sh:NamedParameterExpressionFunction ;
         status, body = validate(service[0], data, shapes)
         assert status == 422, (declaration, body)
         assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+
+
+def test_custom_node_expression_functions_recursion_and_call_depth(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    recursive = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:recursive a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:recurse ; sh:keyParameter true ] ;
+    sh:bodyExpression [ ex:recurse "x" ] .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ ex:recurse "x" ] .
+"""
+    status, body = validate(service[0], data, recursive)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    chain_defs = []
+    for index in range(20):
+        body_expr = "sh:this" if index == 19 else f'[ ex:chain{index + 1} "x" ]'
+        chain_defs.append(
+            f"""ex:chain{index} a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression {body_expr} ."""
+        )
+    chain = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+""" + "\n".join(chain_defs) + """
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ ex:chain0 "x" ] .
+"""
+    status, body = validate(service[0], data, chain)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
 
 
 def test_shnex_conforms_to_shape_runtime_fail_closed(service):

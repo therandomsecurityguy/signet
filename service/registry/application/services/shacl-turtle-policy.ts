@@ -90,6 +90,15 @@ const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 const RDF_FIRST = `${RDF_NS}first`;
 const RDF_REST = `${RDF_NS}rest`;
 const RDF_NIL = `${RDF_NS}nil`;
+const SPARQL_NODE_EXPR_NS = 'http://www.w3.org/ns/sparql#';
+const CUSTOM_FUNCTION_RESERVED_NAMESPACES = [
+  SHACL_NS,
+  SHNEX_NS,
+  RDF_NS,
+  RDFS_NS,
+  SPARQL_NODE_EXPR_NS,
+];
+
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
 const XSD_BOOLEAN = 'http://www.w3.org/2001/XMLSchema#boolean';
@@ -371,6 +380,16 @@ function readNodeExpressionList(
         `${context} ${label} exceeds the ${maxItems}-item node-expression limit.`,
       );
     }
+    const cellQuads = store.getQuads(current, null, null, null);
+    if (
+      cellQuads.some(
+        (quad) => quad.predicate.value !== RDF_FIRST && quad.predicate.value !== RDF_REST,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} ${label} RDF list cells must declare only rdf:first and rdf:rest.`,
+      );
+    }
     const first = store.getQuads(current, RDF_FIRST, null, null);
     const rest = store.getQuads(current, RDF_REST, null, null);
     if (first.length !== 1 || rest.length !== 1) {
@@ -647,6 +666,7 @@ type NodeExpressionFunctionRegistry = {
   sparqlIris: Set<string>;
   namedByKey: Map<string, NamedExpressionFunctionInfo>;
   listByIri: Map<string, ListExpressionFunctionInfo>;
+  callCollector: Set<string> | null;
 };
 
 function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFunctionRegistry {
@@ -674,6 +694,11 @@ function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFuncti
     const value = key.slice(colon + 1);
     if (termType !== 'NamedNode') {
       throw new TurtlePolicyError('Custom node expression functions must be named IRIs.');
+    }
+    if (CUSTOM_FUNCTION_RESERVED_NAMESPACES.some((namespace) => value.startsWith(namespace))) {
+      throw new TurtlePolicyError(
+        `Custom node expression function ${value} must not use a reserved namespace.`,
+      );
     }
     if (namedIris.has(key) && listIris.has(key)) {
       throw new TurtlePolicyError(
@@ -719,12 +744,7 @@ function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFuncti
         );
       }
       const path = paths[0].object.value;
-      if (
-        path.startsWith(SHACL_NS) ||
-        path.startsWith(SHNEX_NS) ||
-        path.startsWith(RDF_NS) ||
-        path.startsWith(RDFS_NS)
-      ) {
+      if (CUSTOM_FUNCTION_RESERVED_NAMESPACES.some((namespace) => path.startsWith(namespace))) {
         throw new TurtlePolicyError(
           `Custom named parameter function ${fn.value} parameter path ${path} must not use a reserved namespace.`,
         );
@@ -838,6 +858,7 @@ function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFuncti
     sparqlIris,
     namedByKey,
     listByIri,
+    callCollector: null,
   };
 }
 
@@ -930,11 +951,11 @@ function validateShnexNodeExpression(
     const validInteger =
       value.termType === 'Literal' &&
       value.datatype.value === XSD_INTEGER &&
-      /^-?[0-9]+$/.test(value.value) &&
+      /^[0-9]+$/.test(value.value) &&
       Number.isSafeInteger(Number(value.value));
     if (!validIri && !validInteger) {
       throw new TurtlePolicyError(
-        `${context} shnex:arg node expression requires one parameter IRI or safe xsd:integer literal.`,
+        `${context} shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal.`,
       );
     }
     return;
@@ -1404,6 +1425,7 @@ function validateNodeExpression(
       throw new TurtlePolicyError(`${context} invalid custom named parameter predicate.`);
     }
     const fn = functions.namedByKey.get(matched.predicate.value)!;
+    functions.callCollector?.add(fn.iri);
     if (
       namedKeyMatches.some(
         (quad) =>
@@ -1471,6 +1493,9 @@ function validateNodeExpression(
     throw new TurtlePolicyError(
       `${context} function expression must call a declared sh:SPARQLFunction or custom node-expression function (got ${fnQuad.predicate.value}).`,
     );
+  }
+  if (listFunction) {
+    functions.callCollector?.add(listFunction.iri);
   }
   if (listFunction && allQuads.length !== 1) {
     throw new TurtlePolicyError(
@@ -1548,17 +1573,54 @@ function validateNodeExpressions(store: Store): Set<string> {
       expressionNodes,
     );
   }
+  const functionDependencies = new Map<string, Set<string>>();
   for (const bodyQuad of store.getQuads(null, BODY_EXPRESSION, null, null)) {
-    validateNodeExpression(
-      store,
-      bodyQuad.object,
-      functions,
-      `Function ${bodyQuad.subject.value} sh:bodyExpression`,
-      budget,
-      0,
-      expressionPathSubjects,
-      expressionNodes,
-    );
+    const collector = new Set<string>();
+    functions.callCollector = collector;
+    try {
+      validateNodeExpression(
+        store,
+        bodyQuad.object,
+        functions,
+        `Function ${bodyQuad.subject.value} sh:bodyExpression`,
+        budget,
+        0,
+        expressionPathSubjects,
+        expressionNodes,
+      );
+    } finally {
+      functions.callCollector = null;
+    }
+    functionDependencies.set(bodyQuad.subject.value, collector);
+  }
+  const visiting = new Set<string>();
+  const depthMemo = new Map<string, number>();
+  const checkFunctionDepth = (fn: string, stack: string[]): number => {
+    if (visiting.has(fn)) {
+      throw new TurtlePolicyError(
+        `Custom node expression function call cycle detected: ${[...stack, fn].join(' -> ')}.`,
+      );
+    }
+    const memo = depthMemo.get(fn);
+    if (memo !== undefined) return memo;
+    visiting.add(fn);
+    let maxChild = 0;
+    for (const dep of functionDependencies.get(fn) ?? []) {
+      if (!functionDependencies.has(dep)) continue;
+      maxChild = Math.max(maxChild, checkFunctionDepth(dep, [...stack, fn]));
+    }
+    visiting.delete(fn);
+    const depth = 1 + maxChild;
+    if (depth > MAX_NODE_EXPRESSION_DEPTH) {
+      throw new TurtlePolicyError(
+        `Custom node expression function call depth exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit at ${fn}.`,
+      );
+    }
+    depthMemo.set(fn, depth);
+    return depth;
+  };
+  for (const fn of functionDependencies.keys()) {
+    checkFunctionDepth(fn, []);
   }
   for (const ruleQuad of store.getQuads(null, RULE, null, null)) {
     if (!typeOf(store, ruleQuad.object).includes(TRIPLE_RULE)) continue;

@@ -1443,7 +1443,7 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   `shnex:remove` + `shnex:nodes`, `shnex:count`, `shnex:pathValues` with
   optional `shnex:focusNode` (reusing the bounded property-path grammar),
   `shnex:var` (`"focusNode"` only; other names yield empty), `shnex:arg`
-  (parameter IRI or safe `xsd:integer`: named-function arguments resolve to
+  (parameter IRI or nonnegative safe `xsd:integer`: named-function arguments resolve to
   the passed node expression evaluated with empty scope; list-function
   integer indexes return the pre-evaluated node; unresolved/out-of-scope keys
   yield empty),
@@ -1475,12 +1475,16 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   empty arguments yield empty, otherwise `(true)`/`(false)`), and custom
   named/list parameter node-expression functions (`sh:NamedParameterExpressionFunction`
   / `sh:ListParameterExpressionFunction` with exactly one `sh:bodyExpression`;
-  named functions declare 1–64 unique parameter paths, at least one key
-  parameter, globally disjoint key parameters outside reserved namespaces;
-  list functions accept 0–64 list arguments or a single-expression shorthand
-  and validate optional `shnex:argN` parameter docs; arguments/body share
-  evaluation budgets and fail closed on multi-valued/unknown/malformed
-  forms). Every leaf path IRI must remain under
+  named functions use IRIs outside reserved SHACL/SHNEX/RDF/RDFS/SPARQL
+  namespaces, declare 1–64 unique localname-derivable parameter paths
+  containing `#` or `/` outside reserved namespaces, at least one key
+  parameter, and globally disjoint key parameters; list functions accept
+  0–64 list arguments (strict `rdf:first`/`rdf:rest` cells) or a
+  single-expression shorthand and validate optional `shnex:argN` parameter
+  docs; custom call cycles and call chains deeper than 16 are rejected at
+  registration and fail closed at runtime; arguments/body share evaluation
+  budgets and fail closed on multi-valued/unknown/malformed forms). Every leaf
+  path IRI in `sh:path`/`shnex:pathValues` must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`,
   `sh:pattern`, or `sh:deactivated` (patterns are not evaluated inside filter

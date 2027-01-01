@@ -948,7 +948,7 @@ ex:B a sh:NamedParameterExpressionFunction ;
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ shnex:arg "not-a-key" ] .
 `,
-        /shnex:arg node expression requires one parameter IRI or safe xsd:integer literal/,
+        /shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -987,10 +987,69 @@ ex:L a sh:ListParameterExpressionFunction ;
 `,
         /custom list parameter expression must be a blank node with exactly one function call triple/,
       ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ex: <urn:example:fn#> .
+ex:L a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
+_:l1 rdf:first "a" ; rdf:rest _:l2 .
+_:l2 rdf:first "b" ; rdf:rest rdf:nil ; ex:extra "x" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:L _:l1 ] .
+`,
+        /RDF list cells must declare only rdf:first and rdf:rest/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:arg -1 ] .
+`,
+        /shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<http://www.w3.org/ns/shacl#path> a sh:ListParameterExpressionFunction ;
+  sh:bodyExpression "custom" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path <urn:sg:property:a> ] .
+`,
+        /Custom node expression function .* must not use a reserved namespace/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:recursive a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:recurse ; sh:keyParameter true ] ;
+  sh:bodyExpression [ ex:recurse "x" ] .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:recurse "x" ] .
+`,
+        /Custom node expression function call cycle detected/,
+      ],
     ];
     for (const [turtle, pattern] of cases) {
       expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 40)).toThrow(pattern);
     }
+
+    const customChain = Array.from({ length: 17 }, (_, index) => {
+      const body = index === 16 ? 'sh:this' : `[ ex:chain${index + 1} "x" ]`;
+      return `ex:chain${index} a sh:ListParameterExpressionFunction ; sh:bodyExpression ${body} .`;
+    }).join('\n');
+    expect(() =>
+      parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+${customChain}
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:chain0 "x" ] .
+`),
+    ).toThrow(/Custom node expression function call depth exceeds the 16-level limit/);
 
     const shnexChain = (depth: number, leaf: string): string => {
       let expression = leaf;

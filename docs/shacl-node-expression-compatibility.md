@@ -45,9 +45,9 @@ registration is silently ignored during validation.
 | Instances of | `shnex:instancesOf` | Supported | One node expression producing class IRIs (non-IRI fails closed); returns distinct SHACL instances including `rdfs:subClassOf` subclasses, deterministically sorted, capped at 1024 class/result nodes. |
 | Nodes matching | `shnex:nodesMatching` | Supported | One explicitly typed `sh:NodeShape` (same restrictions as filter shapes); scans distinct graph subjects/predicates/objects (cap 1024 nodes), charges each triple scan to the evaluation budget, and returns conforming nodes deterministically sorted by exact term identity. |
 | Conforms to shape | `shnex:conformsToShape` (RDF list of 2 expressions) | Supported | Exactly two node-expression arguments: node expression and shape expression. Both arguments are evaluated and each must produce at most one value before empty-argument handling; an empty node or shape then returns empty. The shape must resolve to an IRI of an explicitly typed `sh:NodeShape` (same filter-shape restrictions) and returns `(true)`/`(false)`. Constant shape IRIs other than `sh:this` are validated at registration; `sh:this` and dynamic shape IRIs resolve fail-closed at runtime. |
-| Custom named parameter functions | `sh:NamedParameterExpressionFunction` + `sh:bodyExpression` + `sh:parameter` / `sh:keyParameter` | Supported | User-defined named-parameter node-expression functions (IRI only, exactly one body expression, 1–64 unique parameter paths, at least one key parameter with key parameters globally disjoint and outside reserved SHACL/SHNEX/RDF/RDFS namespaces). The expression is a blank node keyed by parameter predicates (optionally `sh:message`), each parameter appears at most once; bodies may use supported node expressions including `shnex:arg`. |
-| Custom list parameter functions | `sh:ListParameterExpressionFunction` + `sh:bodyExpression` | Supported | User-defined list-parameter functions: expression blank node has exactly one triple with the function IRI predicate and an RDF argument list (0–64 members), `rdf:nil`, or a single-expression shorthand; optional parameter docs must be `shnex:argN` (`N < 64`). Arguments evaluate in caller scope; >1 output fails closed, all arguments evaluated before empty short-circuit, failure precedence preserved, body must produce at most one node. |
-| Arg expression | `shnex:arg` | Supported | One parameter IRI or safe `xsd:integer` literal. Named-function IRI arguments resolve to the passed argument node expression evaluated with the same focus and an empty scope; list-function integer arguments resolve to the pre-evaluated node at that index; unresolved keys and use outside a custom function return empty. |
+| Custom named parameter functions | `sh:NamedParameterExpressionFunction` + `sh:bodyExpression` + `sh:parameter` / `sh:keyParameter` | Supported | User-defined named-parameter node-expression functions (IRI outside reserved SHACL/SHNEX/RDF/RDFS/SPARQL namespaces only, exactly one body expression, 1–64 unique localname-derivable parameter paths containing `#` or `/` and outside reserved namespaces, at least one key parameter with key parameters globally disjoint). The expression is a blank node keyed by parameter predicates (optionally `sh:message`), each parameter appears at most once; bodies may use supported node expressions including `shnex:arg`; function call cycles and call chains deeper than 16 are rejected at registration and fail closed at runtime. |
+| Custom list parameter functions | `sh:ListParameterExpressionFunction` + `sh:bodyExpression` | Supported | User-defined list-parameter functions (IRI outside reserved namespaces): expression blank node has exactly one triple with the function IRI predicate and an RDF argument list (0–64 members, cells limited to `rdf:first`/`rdf:rest`), `rdf:nil`, or a single-expression shorthand; optional parameter docs must be `shnex:argN` (`N < 64`). Arguments evaluate in caller scope; >1 output fails closed, all arguments evaluated before empty short-circuit, failure precedence preserved, body must produce at most one node; call cycles/depth >16 fail closed. |
+| Arg expression | `shnex:arg` | Supported | One parameter IRI or nonnegative safe `xsd:integer` literal. Named-function IRI arguments resolve to the passed argument node expression evaluated with the same focus and an empty scope; list-function integer arguments resolve to the pre-evaluated node at that index; unresolved keys and use outside a custom function return empty. |
 | Expression constraint | `sh:nodeByExpression` | Supported | Constraint on node/property shapes: evaluates one or more node expressions with each value node as focus, requires each produced node to be an IRI of a well-formed, non-deactivated shape in the shapes graph, and reports a violation with `sh:NodeByExpressionConstraintComponent` when the value does not conform. The runtime result carries `value` and sets `sh:sourceConstraint` to the produced shape IRI (propagated through sidecar results, registry violations, validation-report RDF export, and policy simulation); expression-level `sh:message` is honored. Up to 64 expressions per shape and 1024 output nodes per evaluation; evaluation failures, non-IRI/missing/deactivated shapes, and malformed expressions fail closed. |
 | SPARQL node-expression library | `sparql:` list-parameter functions | Not supported | Use declared `sh:SPARQLFunction`s or custom node-expression functions built from the supported `shnex:` operators. |
 | JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
@@ -75,8 +75,9 @@ enforces:
   0–64 expressions, `shnex:var` non-empty `xsd:string` names,
   `shnex:limit`/`shnex:offset` nonnegative `xsd:integer` literals, and
   `shnex:desc` `xsd:boolean` literals;
-- every leaf path IRI remains under `urn:sg:property:` or
-  `urn:sg:predicate:`;
+- every leaf path IRI in `sh:path`/`shnex:pathValues` expressions remains under
+  `urn:sg:property:` or `urn:sg:predicate:` (custom function parameter key
+  IRIs follow the function rules above; list parameter docs use `shnex:argN`);
 - no `sh:pattern` or `sh:deactivated` inside filter shapes (RE2 owns patterns
   only at the validated publication layer, and a deactivated filter would
   otherwise silently accept every candidate); all filter-shape operators use
@@ -97,9 +98,11 @@ enforces:
   registration, and resolves `sh:this`/dynamic shape IRIs fail-closed at
   runtime;
 - custom node-expression function declarations and calls are validated as
-  bounded above; `shnex:arg` requires one parameter IRI or safe integer
-  literal; SPARQLFunction calls remain 1–32 list arguments while custom list
-  function calls support 0–64 list members or a single-expression shorthand.
+  bounded above; `shnex:arg` requires one parameter IRI or nonnegative safe
+  integer literal; custom function call cycles and chains deeper than 16 are
+  rejected at registration; SPARQLFunction calls remain 1–32 list arguments
+  while custom list function calls support 0–64 list members or a
+  single-expression shorthand.
 
 The runtime sidecar (`service/shacl-runtime/expression_compat.py`) enforces
 malformed/unsupported `shnex:` graphs fail closed with

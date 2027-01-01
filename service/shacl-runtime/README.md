@@ -98,8 +98,9 @@ Errors are structured:
   16384-step per-evaluation budget, and a 65536-step cumulative per-validation
   budget across top-level expressions. `nodesMatching` triple scans,
   filter-shape graph traversal (validated once per distinct shape per
-  validation), custom argument/body evaluations, nested child evaluations,
-  and shape candidate checks all consume that budget.
+  validation), custom function call/argument/body evaluations (with
+  recursion depth 16 and reserved-namespace/key-collision checks), nested
+  child evaluations, and shape candidate checks all consume that budget.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, `sh:deactivated`, and untyped shapes inside filter shapes

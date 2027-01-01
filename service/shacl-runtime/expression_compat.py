@@ -151,6 +151,7 @@ CUSTOM_FUNCTION_RESERVED_NAMESPACES = (
     SHNEX_NS,
     "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
     "http://www.w3.org/2000/01/rdf-schema#",
+    "http://www.w3.org/ns/sparql#",
 )
 SH_FILTER_DIRECT_LINK_PREDICATES = {
     URIRef(SHACL_NS + name)
@@ -348,6 +349,14 @@ def _iter_shacl_list(
         if len(items) >= max_items:
             raise ReportableRuntimeError(
                 f"A {label} exceeds the {max_items}-item limit."
+            )
+        cell_pairs = list(graph.predicate_objects(current))
+        if any(
+            str(predicate) not in (RDF_FIRST, RDF_REST)
+            for predicate, _value in cell_pairs
+        ):
+            raise ReportableRuntimeError(
+                f"A {label} RDF list cells may declare only rdf:first and rdf:rest."
             )
         firsts = list(graph.objects(current, RDF.first))
         rests = list(graph.objects(current, RDF.rest))
@@ -588,6 +597,10 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
     for subject in named_subjects | list_subjects:
         if not isinstance(subject, URIRef):
             raise ReportableRuntimeError("A custom node expression function must be an IRI.")
+        if str(subject).startswith(CUSTOM_FUNCTION_RESERVED_NAMESPACES):
+            raise ReportableRuntimeError(
+                f"Custom node expression function {subject} must not use a reserved namespace."
+            )
         if subject in named_subjects and subject in list_subjects:
             raise ReportableRuntimeError(
                 "A custom node expression function cannot be both named-parameter and list-parameter."
@@ -691,8 +704,12 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
             path = paths[0]
             prefix = SHNEX_NS + "arg"
             suffix = str(path)[len(prefix):] if str(path).startswith(prefix) else ""
-            if not suffix or not suffix.isascii() or not suffix.isdigit() or (
-                len(suffix) > 1 and suffix.startswith("0")
+            if (
+                not suffix
+                or not suffix.isascii()
+                or not suffix.isdigit()
+                or len(suffix) > 16
+                or (len(suffix) > 1 and suffix.startswith("0"))
             ):
                 raise ReportableRuntimeError(
                     f"Custom list parameter function {fn} parameter path must be shnex:argN with a nonnegative integer N."
@@ -809,13 +826,14 @@ def _evaluate_shnex_expression(
             if not (
                 lexical
                 and lexical.isascii()
-                and (lexical.isdigit() or (lexical[0] == "-" and lexical[1:].isdigit()))
+                and lexical.isdigit()
+                and len(lexical) <= 16
             ):
                 raise ReportableRuntimeError(
-                    "A shnex:arg node expression requires one parameter IRI or xsd:integer literal."
+                    "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
                 )
             index = int(lexical)
-            if abs(index) > MAX_SHNEX_SAFE_INTEGER:
+            if index > MAX_SHNEX_SAFE_INTEGER:
                 raise ReportableRuntimeError(
                     "A shnex:arg integer literal is outside the supported safe range."
                 )
@@ -826,7 +844,7 @@ def _evaluate_shnex_expression(
                 return []
             return [scope[key]]
         raise ReportableRuntimeError(
-            "A shnex:arg node expression requires one parameter IRI or xsd:integer literal."
+            "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
         )
 
     if keys == {SHNEX_VAR}:
@@ -1308,6 +1326,11 @@ def _nodes_from_node_expression_inner(
             if isinstance(pred, URIRef) and pred in functions["named_by_key"]
         ]
         if list_matches or key_matches:
+            if recurse_depth > MAX_SHNEX_EXPRESSION_DEPTH:
+                raise ReportableRuntimeError(
+                    f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
+                )
+            _consume_shnex_budget()
             if list_matches and key_matches:
                 raise ReportableRuntimeError(
                     "A custom node expression cannot combine list-parameter and named-parameter function predicates."
@@ -1349,6 +1372,7 @@ def _nodes_from_node_expression_inner(
                 }
                 scope_token = _SHNEX_ARG_SCOPE.set(scope)
                 try:
+                    _consume_shnex_budget()
                     body_result = evaluate_child(
                         function["body"],
                         focus_node,
@@ -1399,6 +1423,7 @@ def _nodes_from_node_expression_inner(
                 )
             scope_token = _SHNEX_ARG_SCOPE.set(scope)
             try:
+                _consume_shnex_budget()
                 body_result = evaluate_child(
                     function["body"],
                     focus_node,
