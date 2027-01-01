@@ -1484,9 +1484,9 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   filter-shape graphs and property paths) is capped at 1024 validation
   visits per document; order-sensitive sequence inputs/results are capped at
   1024 nodes. The runtime charges nested child evaluation, `nodesMatching`
-  triple scans, filter-shape graph traversal, and shape candidate checks
-  against a 16384-step per-evaluation budget and a 65536-step cumulative
-  per-validation budget. Unsupported SHACL 1.2 operators
+  triple scans, filter-shape graph traversal (deduplicated per shape within
+  one validation), and shape candidate checks against a 16384-step
+  per-evaluation budget and a 65536-step cumulative per-validation budget. Unsupported SHACL 1.2 operators
   (custom node-expression functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
   expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function

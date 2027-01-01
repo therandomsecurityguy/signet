@@ -161,19 +161,27 @@ _SHNEX_EVALUATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
 _SHNEX_VALIDATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
     contextvars.ContextVar("signet_shnex_validation_budget", default=None)
 )
+_VALIDATED_FILTER_SHAPES: contextvars.ContextVar[set[tuple[Any, ...]] | None] = (
+    contextvars.ContextVar("signet_shacl_validated_filter_shapes", default=None)
+)
 
 
 @contextmanager
 def shnex_validation_budget() -> Iterator[None]:
     """Bound cumulative shnex work across all expressions in one validation."""
-    token = None
+    budget_token = None
+    cache_token = None
     if _SHNEX_VALIDATION_BUDGET.get() is None:
-        token = _SHNEX_VALIDATION_BUDGET.set([MAX_SHNEX_VALIDATION_STEPS])
+        budget_token = _SHNEX_VALIDATION_BUDGET.set([MAX_SHNEX_VALIDATION_STEPS])
+    if _VALIDATED_FILTER_SHAPES.get() is None:
+        cache_token = _VALIDATED_FILTER_SHAPES.set(set())
     try:
         yield
     finally:
-        if token is not None:
-            _SHNEX_VALIDATION_BUDGET.reset(token)
+        if cache_token is not None:
+            _VALIDATED_FILTER_SHAPES.reset(cache_token)
+        if budget_token is not None:
+            _SHNEX_VALIDATION_BUDGET.reset(budget_token)
 
 
 def _consume_shnex_budget(steps: int = 1) -> None:
@@ -343,6 +351,10 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         raise ReportableRuntimeError(
             "A filter shape expression must reference a shape node."
         )
+    cache = _VALIDATED_FILTER_SHAPES.get()
+    cache_key = _term_key(shape_node)
+    if cache is not None and cache_key in cache:
+        return
     root_types = set(sg.objects(shape_node, RDF.type))
     if SH_NODE_SHAPE not in root_types or SH_PROPERTY_SHAPE in root_types:
         raise ReportableRuntimeError(
@@ -392,19 +404,21 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
                 stack.append((obj, depth + 1))
         for predicate in SH_FILTER_LIST_LINK_PREDICATES:
             for head in sg.objects(node, predicate):
-                _consume_shnex_budget()
                 items = _iter_shacl_list(
                     sg.graph,
                     head,
                     max_items=MAX_SHNEX_LIST_ITEMS,
                     label=f"sh:{str(predicate).rsplit('#', 1)[-1]} list",
                 )
+                _consume_shnex_budget(len(items) + 1)
                 if len(items) == 0:
                     raise ReportableRuntimeError(
                         f"A filter shape {str(predicate).replace(SHACL_NS, 'sh:')} list must contain at least one shape."
                     )
                 for item in items:
                     stack.append((item, depth + 1))
+    if cache is not None:
+        cache.add(cache_key)
 
 
 def _filter_nodes_by_shape(

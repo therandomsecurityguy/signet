@@ -92,8 +92,9 @@ normalizes) and deterministic ordering. Errors are structured:
   exact-term matching, 1024-node result/traversal/aggregate/sequence bounds,
   a 16384-step per-evaluation budget, and a 65536-step cumulative
   per-validation budget across top-level expressions. `nodesMatching` triple
-  scans, filter-shape graph traversal, nested child evaluations, and shape
-  candidate checks all consume that budget.
+  scans, filter-shape graph traversal (validated once per distinct shape per
+  validation), nested child evaluations, and shape candidate checks all
+  consume that budget.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, `sh:deactivated`, and untyped shapes inside filter shapes

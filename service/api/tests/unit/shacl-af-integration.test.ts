@@ -612,6 +612,14 @@ ex:isTwo a sh:SPARQLFunction ;
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:property "not-a-shape" ] ] .
+`,
+        /filter shape graph must not contain literal shape nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:a> ; sh:deactivated true ] ] ] .
 `,
         /shnex:nodesMatching filter shape must not declare sh:deactivated/,

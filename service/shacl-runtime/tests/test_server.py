@@ -1020,6 +1020,56 @@ def test_shnex_validation_budget_shared_across_top_level_expressions(service):
     status, result = validate(service[0], data, shapes)
     assert status == 422
     assert result["error"]["code"] == "VALIDATION_FAILURE"
+    # The validation-wide budget must reset for the next validation in the
+    # same reused worker process.
+    reset_shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:budget-reset> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] .
+"""
+    status, ok = validate(service[0], EXPRESSION_OK_DATA, reset_shapes)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+
+
+def test_shnex_filter_shape_validation_budget_reused(service):
+    items = [f"<urn:item:{index}>" for index in range(1024)]
+    data = "\n".join(
+        f"<urn:sg:skill-version:demo@v1> <urn:sg:property:item> {item} ."
+        for item in items
+    )
+    data += "\n<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .\n"
+    properties = "\n".join(
+        "    sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ] ;"
+        for _ in range(20)
+    )
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:find-first-cached> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [
+            shnex:exists [
+                shnex:findFirst [
+                    a sh:NodeShape ;
+{properties}
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ]
+                ] ;
+                shnex:nodes [ shnex:pathValues <urn:sg:property:item> ]
+            ]
+        ] ;
+        shnex:then "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        shnex:else "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ;
+        sh:message "filter shape validation must be cached per validation"
+    ] .
+"""
+    status, ok = validate(service[0], data, shapes)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+    assert ok["results"] == []
 
 
 def test_shnex_conforms_to_shape_runtime_fail_closed(service):

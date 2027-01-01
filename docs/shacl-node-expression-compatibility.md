@@ -100,8 +100,9 @@ reference explicitly typed `sh:NodeShape`s (rejecting property shapes, root
 `sh:path`, `sh:deactivated`, targets, rules, patterns, and literal shape
 links in the filter-shape graph), caps per-evaluation expression work at 16384
 steps and cumulative per-validation work at 65536 steps across nested child
-evaluations, `nodesMatching` triple scans, filter-shape graph traversal, and
-shape candidate checks, and evaluates without network or file access. The
+evaluations, `nodesMatching` triple scans, filter-shape graph traversal
+(validated once per distinct shape per validation), and shape candidate
+checks, and evaluates without network or file access. The
 registry still sends prepared shapes only (targeting rewritten to focus nodes
 and `sh:pattern` stripped).
 
