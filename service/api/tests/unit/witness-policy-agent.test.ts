@@ -1,5 +1,6 @@
 import {
   createHash,
+  createPublicKey,
   generateKeyPairSync,
   sign as signBytes,
   verify as verifyBytes,
@@ -12,6 +13,7 @@ import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import {
+  buildWitnessCosignatureSignedNote,
   runWitnessAgent,
   type WitnessAgentResult,
 } from '../../../tessera-sidecar/src/witness-agent.js';
@@ -407,5 +409,331 @@ describe('sidecar witness agent', () => {
         fetchImpl: makeFetch(verificationPayload()),
       }),
     ).rejects.toThrow(/private key/);
+  });
+
+  it('emits signed-note witness cosignatures and configured witness gossip', async () => {
+    const existingNoteLine = Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.alloc(64, 7)]).toString('base64');
+    const signedNote = `${body}\n— policy-log ${existingNoteLine}\n`;
+    const payloadWithNote = verificationPayload({
+      transparency_log: {
+        transparency_log: {
+          urn: 'urn:sg:transparency-log:policy-log',
+          properties: { trust_status: 'trusted' },
+        },
+        current_checkpoint: {
+          checkpoint_artifact_urn: 'urn:sg:artifact:sha256:old-checkpoint',
+          checkpoint_body: body,
+          checkpoint_signature: 'base64:sig',
+          tree_size: 7,
+          signed_note: signedNote,
+          note_format: 'raw_signed_note',
+        },
+      },
+    });
+    const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({
+        url,
+        method: init?.method ?? 'GET',
+        ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
+      });
+      if (url.endsWith('/verification')) {
+        return new Response(JSON.stringify(payloadWithNote), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/checkpoints')) {
+        return new Response(JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/gossip-events')) {
+        return new Response(JSON.stringify({ gossip_event_urn: 'urn:sg:transparency-gossip-event:event-1' }), {
+          status: 200,
+        });
+      }
+      throw new Error(`unexpected request ${url}`);
+    }) as typeof fetch;
+
+    const cosigned = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      signatureMode: 'cosignature',
+      fetchImpl,
+    });
+    expect(cosigned).toEqual([
+      { logId: 'policy-log', status: 'cosigned', detail: 'cosigned checkpoint at tree size 7', treeSize: 7 },
+    ]);
+    const cosignSubmit = requests.find((request) => request.url.endsWith('/checkpoints'));
+    expect(Object.keys(cosignSubmit?.body ?? {})).toEqual(['signed_note']);
+    const cosignedNote = String(cosignSubmit?.body?.['signed_note']);
+    expect(cosignedNote.startsWith(signedNote)).toBe(true);
+    const lastLine = cosignedNote.trimEnd().split('\n').at(-1)!;
+    expect(lastLine).toMatch(/^— witness-agent /u);
+    const blob = Buffer.from(lastLine.split(' ')[2]!, 'base64');
+    const publicDer = createPublicKey(privateKeyPem).export({ type: 'spki', format: 'der' }) as Buffer;
+    const keyData = Buffer.concat([Buffer.from([0x01]), publicDer.subarray(publicDer.length - 32)]);
+    const expectedHint = createHash('sha256').update('witness-agent').update('\n').update(keyData).digest().subarray(0, 4);
+    expect(blob.subarray(0, 4).equals(expectedHint)).toBe(true);
+    expect(verifyBytes(null, Buffer.from(body, 'utf8'), publicKeyPem, blob.subarray(4))).toBe(true);
+
+    requests.length = 0;
+    const both = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      signatureMode: 'both',
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl,
+    });
+    expect(both).toEqual([
+      {
+        logId: 'policy-log',
+        status: 'attested_and_cosigned',
+        detail: 'attested and cosigned checkpoint at tree size 7',
+        treeSize: 7,
+        gossip: [
+          {
+            targetWitnessId: 'witness-b',
+            status: 'gossiped',
+            gossipEventUrn: 'urn:sg:transparency-gossip-event:event-1',
+          },
+        ],
+      },
+    ]);
+    const bothSubmit = requests.find((request) => request.url.endsWith('/checkpoints'));
+    expect(bothSubmit?.body?.['signed_note']).toEqual(expect.any(String));
+    const attestations = bothSubmit?.body?.['witness_attestations'] as Array<{ witness_id: string; signature: string }>;
+    expect(attestations[0]?.witness_id).toBe('witness-agent');
+    expect(
+      verifyBytes(
+        null,
+        Buffer.from(body, 'utf8'),
+        publicKeyPem,
+        Buffer.from(attestations[0]!.signature.replace(/^base64:/, ''), 'base64'),
+      ),
+    ).toBe(true);
+    const gossipRequest = requests.find((request) => request.url.endsWith('/gossip-events'));
+    expect(gossipRequest?.body).toEqual({
+      from_witness_id: 'witness-agent',
+      to_witness_id: 'witness-b',
+      checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint',
+      source_channel: 'witness_agent',
+    });
+
+    requests.length = 0;
+    const missingNote = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      signatureMode: 'cosignature',
+      fetchImpl: (async () => new Response(JSON.stringify(verificationPayload()), { status: 200 })) as typeof fetch,
+    });
+    expect(missingNote[0]).toMatchObject({ status: 'failed' });
+    expect(missingNote[0]?.detail).toContain('signed_note');
+
+    await expect(
+      runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem,
+        logIds: ['policy-log'],
+        signatureMode: 'bogus' as never,
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/signature mode/);
+    await expect(
+      runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem,
+        logIds: ['policy-log'],
+        gossipTargets: { 'other-log': ['witness-b'] },
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/not present in logIds/);
+    await expect(
+      runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem,
+        logIds: ['policy-log'],
+        gossipTargets: { 'policy-log': ['witness-agent'] },
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/must differ/);
+
+    // Direct helper validation for the signed-note path.
+    const signer = generateKeyPairSync('ed25519');
+    const helperNote = buildWitnessCosignatureSignedNote({
+      signedNote,
+      checkpointBody: body,
+      witnessId: 'witness-agent',
+      privateKey: signer.privateKey,
+      algorithm: 'ed25519',
+    });
+    expect(helperNote.startsWith(signedNote)).toBe(true);
+    expect(() =>
+      buildWitnessCosignatureSignedNote({
+        signedNote,
+        checkpointBody: `${body}mismatch`,
+        witnessId: 'witness-agent',
+        privateKey: signer.privateKey,
+        algorithm: 'ed25519',
+      }),
+    ).toThrow(/does not match/);
+    const ecPair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const ecNote = buildWitnessCosignatureSignedNote({
+      signedNote,
+      checkpointBody: body,
+      witnessId: 'witness-agent',
+      privateKey: ecPair.privateKey,
+      algorithm: 'ecdsa-p256-sha256',
+    });
+    const ecLine = ecNote.trimEnd().split('\n').at(-1)!;
+    const ecBlob = Buffer.from(ecLine.split(' ')[2]!, 'base64');
+    const ecPublicDer = createPublicKey(ecPair.privateKey).export({ type: 'spki', format: 'der' }) as Buffer;
+    const expectedEcHint = createHash('sha256').update(ecPublicDer).digest().subarray(0, 4);
+    expect(ecBlob.subarray(0, 4).equals(expectedEcHint)).toBe(true);
+    expect(verifyBytes('sha256', Buffer.from(body, 'utf8'), ecPair.publicKey, ecBlob.subarray(4))).toBe(true);
+  });
+
+  it('submits registry-accepted signed-note cosignatures and witness gossip end to end', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointPair = generateKeyPairSync('ed25519');
+    const witnessPair = generateKeyPairSync('ed25519');
+    const targetWitnessPair = generateKeyPairSync('ed25519');
+    const registerKey = async (keyRef: string, publicKey: KeyObject) => {
+      const response = await app.request('/v1/public-keys', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({
+          key_ref: keyRef,
+          algorithm: 'ed25519',
+          public_key_pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+          owner: 'operator',
+        }),
+      });
+      expect(response.status).toBe(201);
+    };
+    await registerKey('kms://test/checkpoint', checkpointPair.publicKey);
+    await registerKey('kms://test/witness-a', witnessPair.publicKey);
+    await registerKey('kms://test/witness-b', targetWitnessPair.publicKey);
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        log_id: 'policy-log',
+        origin: 'policy-log',
+        checkpoint_key_ref: 'kms://test/checkpoint',
+        witness_quorum: 1,
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    for (const [witnessId, keyRef] of [
+      ['witness-a', 'kms://test/witness-a'],
+      ['witness-b', 'kms://test/witness-b'],
+    ] as const) {
+      const attach = await app.request('/v1/transparency-logs/policy-log/witnesses', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ witness_id: witnessId, key_ref: keyRef, witness_type: 'witness' }),
+      });
+      expect(attach.status).toBe(201);
+    }
+    const leaf = createHash('sha256')
+      .update(Buffer.concat([Buffer.from([0x00]), Buffer.from('witness-agent-entry', 'utf8')]))
+      .digest();
+    const body = `policy-log\n1\nbase64:${leaf.toString('base64')}\n`;
+    const logSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointPair.privateKey).toString('base64')}`;
+    const logPublicDer = createPublicKey(checkpointPair.privateKey).export({ type: 'spki', format: 'der' }) as Buffer;
+    const logKeyData = Buffer.concat([Buffer.from([0x01]), logPublicDer.subarray(logPublicDer.length - 32)]);
+    const logHint = createHash('sha256').update('policy-log').update('\n').update(logKeyData).digest().subarray(0, 4);
+    const logBlob = Buffer.concat([logHint, Buffer.from(logSignature.replace(/^base64:/, ''), 'base64')]);
+    const signedNote = `${body}\n— policy-log ${logBlob.toString('base64')}\n`;
+    const targetWitnessSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), targetWitnessPair.privateKey).toString('base64')}`;
+    const createCheckpoint = await app.request('/v1/transparency-logs/policy-log/checkpoints', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        signed_note: signedNote,
+        witness_attestations: [{ witness_id: 'witness-b', signature: targetWitnessSignature }],
+      }),
+    });
+    expect(createCheckpoint.status).toBe(200);
+    const verification = await app.request('/v1/transparency-logs/policy-log/verification');
+    expect(verification.status).toBe(200);
+    const verified = (await verification.json()) as {
+      transparency_log: { current_checkpoint?: { signed_note?: string; note_format?: string } };
+    };
+    expect(verified.transparency_log.current_checkpoint).toMatchObject({
+      signed_note: signedNote,
+      note_format: 'raw_signed_note',
+    });
+
+    const appFetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      return await app.request(`${url.pathname}${url.search}`, {
+        method: init?.method ?? 'GET',
+        ...(init?.headers ? { headers: init.headers as Record<string, string> } : {}),
+        ...(typeof init?.body === 'string' ? { body: init.body } : {}),
+      });
+    }) as typeof fetch;
+    const results = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: token,
+      witnessId: 'witness-a',
+      privateKeyPem: witnessPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      logIds: ['policy-log'],
+      signatureMode: 'cosignature',
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: appFetch,
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      logId: 'policy-log',
+      status: 'cosigned',
+      gossip: [{ targetWitnessId: 'witness-b', status: 'gossiped' }],
+    });
+    const after = await app.request('/v1/transparency-logs/policy-log/verification');
+    expect(after.status).toBe(200);
+    const afterBody = (await after.json()) as {
+      verification_status: string;
+      witness_quorum_met: boolean;
+      witness_checks: Array<Record<string, unknown>>;
+      gossip_events: Array<Record<string, unknown>>;
+    };
+    expect(afterBody.verification_status).toBe('verified');
+    expect(afterBody.witness_quorum_met).toBe(true);
+    expect(afterBody.witness_checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          witness_id: 'witness-a',
+          note_cosignature_verified: true,
+          verification_status: 'verified',
+        }),
+      ]),
+    );
+    expect(afterBody.gossip_events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          from_witness_id: 'witness-a',
+          to_witness_id: 'witness-b',
+          source_channel: 'witness_agent',
+        }),
+      ]),
+    );
   });
 });

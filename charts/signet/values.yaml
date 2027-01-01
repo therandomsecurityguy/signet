@@ -272,9 +272,12 @@ witnessGossip:
   observerId: signet-gossip-dialer
   apiTokenSecretKey: witness-gossip-api-key
 
-# Optional sidecar witness-agent mode (attestation only; disabled default).
+# Optional sidecar witness-agent mode (disabled default).
 # The witness private key and identity are operator-seeded release-secret keys,
 # supplied only as process env at runtime and never persisted to graph/CAS.
+# signatureMode: attestation (default), cosignature (signed-note), or both.
+# gossipTargets is an optional JSON object mapping log ids to attached target
+# witness id arrays (bounded 32 logs, 8 targets per log).
 witnessAgent:
   enabled: false
   schedule: "*/15 * * * *"
@@ -282,6 +285,8 @@ witnessAgent:
   witnessIdSecretKey: witness-agent-witness-id
   privateKeySecretKey: witness-agent-private-key
   algorithm: ed25519
+  signatureMode: attestation
+  gossipTargets: ""
   maxSubmissions: 32
   apiTokenSecretKey: witness-gossip-api-key
 

@@ -1,4 +1,4 @@
-import { runWitnessAgent } from './witness-agent.js';
+import { runWitnessAgent, type WitnessAgentSignatureMode } from './witness-agent.js';
 
 // Optional bounded sidecar witness-agent CronJob entry point (disabled by
 // default; opt-in via chart `witnessAgent.enabled` or explicit env). Holds the
@@ -22,19 +22,28 @@ const algorithmRaw = process.env['TESSERA_WITNESS_ALGORITHM'] ?? 'ed25519';
 const algorithm = algorithmRaw === 'ecdsa-p256-sha256' ? 'ecdsa-p256-sha256' : algorithmRaw === 'ed25519' ? 'ed25519' : null;
 const logIds = parseLogIds(process.env['TESSERA_WITNESS_AGENT_LOG_IDS']);
 const maxSubmissionsRaw = process.env['TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS'];
+const signatureModeRaw = process.env['TESSERA_WITNESS_AGENT_SIGNATURE_MODE'] ?? 'attestation';
+const signatureMode: WitnessAgentSignatureMode | null =
+  signatureModeRaw === 'attestation' ||
+  signatureModeRaw === 'cosignature' ||
+  signatureModeRaw === 'both'
+    ? signatureModeRaw
+    : null;
+const gossipTargetsRaw = process.env['TESSERA_WITNESS_AGENT_GOSSIP_TARGETS'];
 
 if (
   !apiToken ||
   !witnessId ||
   !privateKeyPem ||
   !algorithm ||
+  !signatureMode ||
   logIds.length === 0
 ) {
   console.error(
     JSON.stringify({
       ok: false,
       detail:
-        'TESSERA_GOSSIP_API_TOKEN, TESSERA_WITNESS_ID, TESSERA_WITNESS_PRIVATE_KEY_PEM, a valid TESSERA_WITNESS_ALGORITHM (ed25519|ecdsa-p256-sha256), and non-empty TESSERA_WITNESS_AGENT_LOG_IDS are required',
+        'TESSERA_GOSSIP_API_TOKEN, TESSERA_WITNESS_ID, TESSERA_WITNESS_PRIVATE_KEY_PEM, a valid TESSERA_WITNESS_ALGORITHM (ed25519|ecdsa-p256-sha256), a valid TESSERA_WITNESS_AGENT_SIGNATURE_MODE (attestation|cosignature|both), and non-empty TESSERA_WITNESS_AGENT_LOG_IDS are required',
     }),
   );
   process.exit(1);
@@ -50,6 +59,25 @@ if (maxSubmissionsRaw !== undefined && maxSubmissionsRaw.trim() !== '') {
   maxSubmissions = parsed;
 }
 
+let gossipTargets: Record<string, string[]> | undefined;
+if (gossipTargetsRaw !== undefined && gossipTargetsRaw.trim() !== '') {
+  try {
+    const parsed = JSON.parse(gossipTargetsRaw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error('must be a JSON object mapping log ids to witness id arrays');
+    }
+    gossipTargets = parsed as Record<string, string[]>;
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        ok: false,
+        detail: `TESSERA_WITNESS_AGENT_GOSSIP_TARGETS invalid: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+    );
+    process.exit(1);
+  }
+}
+
 try {
   const results = await runWitnessAgent({
     apiOrigin: process.env['TESSERA_GOSSIP_API_ORIGIN'] ?? 'http://127.0.0.1:3100',
@@ -57,10 +85,16 @@ try {
     witnessId,
     privateKeyPem,
     algorithm,
+    signatureMode,
+    ...(gossipTargets !== undefined ? { gossipTargets } : {}),
     logIds,
     ...(maxSubmissions !== undefined ? { maxSubmissions } : {}),
   });
-  const ok = results.every((result) => result.status !== 'failed');
+  const ok = results.every(
+    (result) =>
+      result.status !== 'failed' &&
+      (result.gossip?.every((gossip) => gossip.status === 'gossiped') ?? true),
+  );
   console.log(JSON.stringify({ ok, results }, null, 2));
   process.exit(ok ? 0 : 1);
 } catch (error) {

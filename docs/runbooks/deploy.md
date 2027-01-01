@@ -29,7 +29,11 @@ that owns Terraform state and applies them.
   directory verification; `witnessGossip.registryPeerAnnouncements` opts into
   signed registry-hosted peer announcements); optional `witnessAgent` CronJob
   (disabled default; needs operator-seeded `witness-agent-witness-id` and
-  `witness-agent-private-key` plus a `transparency-logs:write` API key). Backing stores: RDS Postgres, ElastiCache
+  `witness-agent-private-key` plus a `transparency-logs:write` API key;
+  `witnessAgent.signatureMode` selects `attestation` (default),
+  `cosignature`, or `both`, and optional `witnessAgent.gossipTargets` is a
+  JSON object mapping log ids to attached target witness ids for bounded
+  witness-to-witness gossip). Backing stores: RDS Postgres, ElastiCache
   Redis, S3 artifacts, Secrets Manager — all provisioned by the `signet-data`
   module.
   - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the

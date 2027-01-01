@@ -67,20 +67,27 @@ External witness gossip transport (implemented):
   (secret env only; never graph/CAS), `TESSERA_WITNESS_ALGORITHM`
   (`ed25519` default or `ecdsa-p256-sha256`), `TESSERA_WITNESS_AGENT_LOG_IDS`
   (comma-separated ≤32), `TESSERA_GOSSIP_API_ORIGIN`/`TESSERA_GOSSIP_API_TOKEN`
-  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS`
-  (1..64, default 32). Observes `GET /v1/transparency-logs/{logId}/verification`,
-  refuses untrusted/revoked/clean-checkpoint-failed logs, skips already-verified
-  or policy-excluded witness identities/algorithms, and submits detached
-  attestations through the API-only checkpoint route. Attestation only (no
-  signed-note cosignature or independent gossip).
+  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_SIGNATURE_MODE`
+  (`attestation` default, `cosignature`, or `both`), optional
+  `TESSERA_WITNESS_AGENT_GOSSIP_TARGETS` (JSON object mapping log ids to
+  attached target witness-id arrays, bounded 32 logs / 8 targets per log),
+  and optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS` (1..64, default 32).
+  Observes `GET /v1/transparency-logs/{logId}/verification`, refuses
+  untrusted/revoked/clean-checkpoint-failed logs, skips already-verified or
+  policy-excluded witness identities/algorithms, and submits detached
+  attestations and/or signed-note witness cosignatures through the API-only
+  checkpoint route (Ed25519 name-bound spec hints or legacy ECDSA SPKI hints).
+  When configured, it emits bounded witness-to-witness gossip events
+  (`source_channel: "witness_agent"`) to attached trusted target witnesses for
+  the evidenced checkpoint artifact. The registry still verifies attachment,
+  trust, policy, signatures, cosignatures, and gossip provenance fail-closed.
 
 Not implemented yet:
 - witness-policy storage/evaluation is owned by the registry; the sidecar only
   reads verification output to avoid excluded submissions
-- witness-agent signed-note cosignature emission and independent gossip beyond
-  attestation submission
 - arbitrary peer-to-peer exchange or unauthenticated URL discovery beyond static
-  peers, signed directories, and registry announcements
+  peers, signed directories, registry announcements, and explicit configured
+  witness-to-witness gossip targets
 
 ### Why it exists
 

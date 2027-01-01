@@ -189,18 +189,20 @@ Implemented since (gossip transport):
   graph/CAS), observes configured logs (≤32) through the registry verification
   endpoint, fails closed on untrusted/revoked/invalid checkpoints, skips
   witness identities/algorithms excluded by the active policy or already
-  verified, submits detached witness attestations (ed25519 or ecdsa-p256-sha256)
-  through the API-only checkpoint route with a bounded per-run submission cap;
-  registry still verifies attachment/trust/policy/signature fail-closed. This
-  bounded mode submits attestations only (no signed-note cosignature or
-  independent gossip).
+  verified, and submits detached witness attestations and/or signed-note
+  witness cosignatures (`TESSERA_WITNESS_AGENT_SIGNATURE_MODE` =
+  `attestation` default / `cosignature` / `both`) through the API-only
+  checkpoint route for ed25519 or ecdsa-p256-sha256 with a bounded per-run
+  submission cap. Optional bounded witness-to-witness gossip targets
+  (`TESSERA_WITNESS_AGENT_GOSSIP_TARGETS`) emit attested/cosigned checkpoint
+  gossip events (`source_channel: "witness_agent"`) to configured attached
+  target witnesses. The registry still verifies
+  attachment/trust/policy/signature/cosignature/gossip provenance fail-closed.
 
 Not implemented yet:
 - open peer-to-peer gossip discovery beyond static peers, signed directories,
-  and registry-hosted signed announcements (no arbitrary unauthenticated peer
-  exchange)
-- witness-agent signed-note cosignature emission and independent witness gossip
-  beyond bounded attestation submission
+  registry-hosted signed announcements, and explicit configured witness-agent
+  gossip targets (no arbitrary unauthenticated peer exchange)
 - split-view forensics beyond the registered checkpoint/observation evidence
   set (per-log deterministic observation provenance and split-view summary are
   implemented; cross-network discovery/monitoring remains proposed)

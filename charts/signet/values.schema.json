@@ -935,6 +935,14 @@
           "type": "string",
           "enum": ["ed25519", "ecdsa-p256-sha256"]
         },
+        "signatureMode": {
+          "type": "string",
+          "enum": ["attestation", "cosignature", "both"]
+        },
+        "gossipTargets": {
+          "type": "string",
+          "description": "Optional JSON object mapping log ids to attached target witness id arrays (bounded 32 logs, 8 targets per log)."
+        },
         "maxSubmissions": {
           "type": "integer",
           "minimum": 1,

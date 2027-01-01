@@ -571,7 +571,9 @@ plus MCP log/verification schemas carry the fields. Optional disabled-default
 sidecar witness-agent mode (`witnessAgent` chart CronJob) uses operator-secret
 env refs for witness identity/private key (never graph/CAS), verifies registry
 verification output, skips already-verified or policy-excluded witnesses, and
-submits bounded detached attestations through the API-only checkpoint route.
+submits bounded detached attestations and/or signed-note witness cosignatures
+through the API-only checkpoint route, with optional bounded configured
+witness-to-witness gossip events to attached trusted target witnesses.
 
 ## Immutable ontology supersession lineage (delivered)
 

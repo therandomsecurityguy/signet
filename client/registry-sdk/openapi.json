@@ -31448,6 +31448,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -31490,6 +31509,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -31683,6 +31721,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -31725,6 +31782,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -33863,6 +33939,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -33905,6 +34000,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -34177,6 +34291,25 @@
                             },
                             "witness_quorum_satisfied": {
                               "type": "boolean"
+                            },
+                            "note_format": {
+                              "type": "string",
+                              "enum": [
+                                "raw_signed_note",
+                                "normalized_checkpoint"
+                              ]
+                            },
+                            "signature_count": {
+                              "type": "number"
+                            },
+                            "signed_note": {
+                              "type": "string"
+                            },
+                            "signed_note_signer": {
+                              "type": "string"
+                            },
+                            "signed_note_key_hint": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -34438,6 +34571,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -35537,6 +35689,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -35579,6 +35750,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -35948,6 +36138,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -35990,6 +36199,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -36183,6 +36411,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -36225,6 +36472,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -36586,6 +36852,25 @@
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -36628,6 +36913,25 @@
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
+                          },
+                          "signed_note": {
+                            "type": "string"
+                          },
+                          "signed_note_signer": {
+                            "type": "string"
+                          },
+                          "signed_note_key_hint": {
+                            "type": "string"
                           }
                         },
                         "required": [

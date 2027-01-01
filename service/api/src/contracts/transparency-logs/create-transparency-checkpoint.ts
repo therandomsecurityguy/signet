@@ -134,6 +134,11 @@ export const TransparencyLogVerificationSchema = z.object({
         checkpoint_signature_valid: z.boolean(),
         append_only_verified: z.boolean().optional(),
         witness_quorum_satisfied: z.boolean().optional(),
+        note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
+        signature_count: z.number().optional(),
+        signed_note: z.string().optional(),
+        signed_note_signer: z.string().optional(),
+        signed_note_key_hint: z.string().optional(),
       })
       .optional(),
     witnesses: z.array(
@@ -175,6 +180,11 @@ export const TransparencyLogVerificationSchema = z.object({
       checkpoint_signature_valid: z.boolean(),
       append_only_verified: z.boolean().optional(),
       witness_quorum_satisfied: z.boolean().optional(),
+      note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
+      signature_count: z.number().optional(),
+      signed_note: z.string().optional(),
+      signed_note_signer: z.string().optional(),
+      signed_note_key_hint: z.string().optional(),
     }),
   ),
   observations: z.array(

@@ -1,8 +1,10 @@
 {{- if and .Values.tesseraSidecar.enabled .Values.witnessAgent.enabled }}
 # Optional bounded witness-agent mode: observes configured logs through the
-# registry verification endpoint and submits detached witness attestations
-# through the API-only checkpoint route. The witness private key is provided
-# only as a release-secret env ref (never persisted to graph/CAS).
+# registry verification endpoint and submits detached witness attestations,
+# signed-note witness cosignatures, or both through the API-only checkpoint
+# route, optionally gossiping the evidenced checkpoint to configured attached
+# target witnesses. The witness private key is provided only as a
+# release-secret env ref (never persisted to graph/CAS).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -49,6 +51,12 @@ spec:
                   value: {{ .Values.witnessAgent.logIds | quote }}
                 - name: TESSERA_WITNESS_ALGORITHM
                   value: {{ .Values.witnessAgent.algorithm | quote }}
+                - name: TESSERA_WITNESS_AGENT_SIGNATURE_MODE
+                  value: {{ .Values.witnessAgent.signatureMode | default "attestation" | quote }}
+                {{- if .Values.witnessAgent.gossipTargets }}
+                - name: TESSERA_WITNESS_AGENT_GOSSIP_TARGETS
+                  value: {{ .Values.witnessAgent.gossipTargets | quote }}
+                {{- end }}
                 - name: TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS
                   value: {{ .Values.witnessAgent.maxSubmissions | quote }}
                 - name: TESSERA_WITNESS_ID
