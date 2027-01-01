@@ -396,6 +396,14 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ ex:isTwo ( [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ) ] ;
   sh:expression [ shnex:pathValues [ sh:inversePath <urn:sg:property:parent> ] ; shnex:focusNode sh:this ] ;
   sh:expression [ shnex:pathValues ( <urn:sg:property:a> <urn:sg:property:b> ) ] ;
+  sh:expression [ shnex:var "focusNode" ] ;
+  sh:expression [ shnex:concat ( [ shnex:pathValues <urn:sg:property:tag> ] ( <urn:example:a> "b" ) ) ] ;
+  sh:expression [ shnex:concat () ] ;
+  sh:expression [ shnex:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
+  sh:expression [ shnex:instancesOf <urn:example:Thing> ] ;
+  sh:expression [ shnex:min [ shnex:pathValues <urn:sg:property:score> ] ] ;
+  sh:expression [ shnex:max [ shnex:pathValues <urn:sg:property:score> ] ] ;
+  sh:expression [ shnex:sum [ shnex:pathValues <urn:sg:property:score> ] ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
@@ -497,6 +505,56 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:if sh:this ; shnex:then "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ; shnex:pathValues <urn:sg:property:a> ] .
 `,
         /may declare only shnex:if, shnex:then, and shnex:else/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:var "focusNode"@en ] .
+`,
+        /shnex:var node expression requires one non-empty xsd:string variable name/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:concat "not-a-list" ] .
+`,
+        /shnex:concat list must be an RDF list/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ rdf:first [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ; rdf:rest rdf:nil ] .
+`,
+        /list expression members must be constant IRIs or literals/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ rdf:first <urn:example:x> ; rdf:rest rdf:nil ; sh:message "x" ] .
+`,
+        /list expression must declare only rdf:first and rdf:rest/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:filterShape [ a sh:NodeShape ] ] .
+`,
+        /shnex:filterShape node expression must declare exactly shnex:filterShape, shnex:nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:sum [ shnex:pathValues <urn:sg:property:a> ] ; shnex:sum [ shnex:pathValues <urn:sg:property:b> ] ] .
+`,
+        /exactly shnex:sum and no other expression predicates/,
       ],
     ];
     for (const [turtle, pattern] of cases) {

@@ -37,6 +37,13 @@ const SHNEX_NODES = `${SHNEX_NS}nodes`;
 const SHNEX_COUNT = `${SHNEX_NS}count`;
 const SHNEX_PATH_VALUES = `${SHNEX_NS}pathValues`;
 const SHNEX_FOCUS_NODE = `${SHNEX_NS}focusNode`;
+const SHNEX_VAR = `${SHNEX_NS}var`;
+const SHNEX_CONCAT = `${SHNEX_NS}concat`;
+const SHNEX_FILTER_SHAPE = `${SHNEX_NS}filterShape`;
+const SHNEX_INSTANCES_OF = `${SHNEX_NS}instancesOf`;
+const SHNEX_MIN = `${SHNEX_NS}min`;
+const SHNEX_MAX = `${SHNEX_NS}max`;
+const SHNEX_SUM = `${SHNEX_NS}sum`;
 
 const TARGET_CLASS = `${SHACL_NS}targetClass`;
 const TARGET_NODE = `${SHACL_NS}targetNode`;
@@ -141,6 +148,13 @@ const SUPPORTED_SHNEX_PREDICATES = new Set([
   SHNEX_COUNT,
   SHNEX_PATH_VALUES,
   SHNEX_FOCUS_NODE,
+  SHNEX_VAR,
+  SHNEX_CONCAT,
+  SHNEX_FILTER_SHAPE,
+  SHNEX_INSTANCES_OF,
+  SHNEX_MIN,
+  SHNEX_MAX,
+  SHNEX_SUM,
 ]);
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
@@ -343,14 +357,15 @@ function validateFilterShape(
   shapeNode: Term,
   context: string,
   budget: { visits: number },
+  label = 'sh:filterShape',
 ): void {
   if (shapeNode.termType === 'Literal') {
-    throw new TurtlePolicyError(`${context} sh:filterShape must reference a shape node, not a literal.`);
+    throw new TurtlePolicyError(`${context} ${label} must reference a shape node, not a literal.`);
   }
   const rootTypes = typeOf(store, shapeNode);
   if (!rootTypes.includes(NODE_SHAPE) || rootTypes.includes(PROPERTY_SHAPE)) {
     throw new TurtlePolicyError(
-      `${context} sh:filterShape must be an explicitly typed sh:NodeShape (not a property shape).`,
+      `${context} ${label} must be an explicitly typed sh:NodeShape (not a property shape).`,
     );
   }
   if (store.getQuads(shapeNode, PATH, null, null).length > 0) {
@@ -417,6 +432,69 @@ function validateFilterShape(
       }
     }
   }
+}
+
+function readStrictNodeExpressionList(
+  store: Store,
+  head: Term,
+  context: string,
+  label: string,
+  maxItems: number,
+  minItems: number,
+): Term[] {
+  if (head.termType === 'Literal') {
+    throw new TurtlePolicyError(`${context} ${label} must be an RDF list, not a literal.`);
+  }
+  if (head.termType === 'NamedNode' && head.value === RDF_NIL) {
+    if (minItems > 0) {
+      throw new TurtlePolicyError(`${context} ${label} must contain at least ${minItems} item(s).`);
+    }
+    return [];
+  }
+  if (head.termType !== 'BlankNode' && head.termType !== 'NamedNode') {
+    throw new TurtlePolicyError(`${context} ${label} must be an RDF list.`);
+  }
+  const seen = new Set<string>();
+  const items: Term[] = [];
+  let current: Term = head;
+  while (!(current.termType === 'NamedNode' && current.value === RDF_NIL)) {
+    if (current.termType !== 'BlankNode' && current.termType !== 'NamedNode') {
+      throw new TurtlePolicyError(`${context} ${label} RDF list is malformed.`);
+    }
+    const key = `${current.termType}:${current.value}`;
+    if (seen.has(key)) {
+      throw new TurtlePolicyError(`${context} ${label} RDF list contains a cycle.`);
+    }
+    seen.add(key);
+    if (items.length >= maxItems) {
+      throw new TurtlePolicyError(
+        `${context} ${label} exceeds the ${maxItems}-item node-expression limit.`,
+      );
+    }
+    const cellQuads = store.getQuads(current, null, null, null);
+    if (
+      cellQuads.some(
+        (quad) => quad.predicate.value !== RDF_FIRST && quad.predicate.value !== RDF_REST,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} ${label} RDF list cells must declare only rdf:first and rdf:rest.`,
+      );
+    }
+    const first = store.getQuads(current, RDF_FIRST, null, null);
+    const rest = store.getQuads(current, RDF_REST, null, null);
+    if (first.length !== 1 || rest.length !== 1) {
+      throw new TurtlePolicyError(`${context} ${label} RDF list is malformed.`);
+    }
+    items.push(first[0]!.object);
+    current = rest[0]!.object;
+  }
+  if (items.length < minItems) {
+    throw new TurtlePolicyError(
+      `${context} ${label} must contain at least ${minItems} item(s).`,
+    );
+  }
+  return items;
 }
 
 function validateNodeExpressionPath(
@@ -538,7 +616,7 @@ function validateShnexNodeExpression(
     }
     if (!SUPPORTED_SHNEX_PREDICATES.has(quad.predicate.value)) {
       throw new TurtlePolicyError(
-        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, and pathValues/focusNode.`,
+        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, and sum.`,
       );
     }
   }
@@ -566,7 +644,59 @@ function validateShnexNodeExpression(
       expressionNodes,
     );
 
-  for (const unary of [SHNEX_EXISTS, SHNEX_DISTINCT, SHNEX_COUNT]) {
+  if (keys.has(SHNEX_VAR)) {
+    requireExactKeys([SHNEX_VAR], 'shnex:var');
+    const value = predicateValues(SHNEX_VAR)[0]!;
+    if (
+      value.termType !== 'Literal' ||
+      value.datatype.value !== XSD_STRING ||
+      value.value.length < 1
+    ) {
+      throw new TurtlePolicyError(
+        `${context} shnex:var node expression requires one non-empty xsd:string variable name.`,
+      );
+    }
+    return;
+  }
+  if (keys.has(SHNEX_CONCAT)) {
+    requireExactKeys([SHNEX_CONCAT], 'shnex:concat');
+    const items = readStrictNodeExpressionList(
+      store,
+      predicateValues(SHNEX_CONCAT)[0]!,
+      context,
+      'shnex:concat list',
+      MAX_NODE_EXPRESSION_LIST_ITEMS,
+      0,
+    );
+    for (const item of items) validateOperand(item, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_FILTER_SHAPE)) {
+    requireExactKeys([SHNEX_FILTER_SHAPE, SHNEX_NODES], 'shnex:filterShape');
+    if (depth > MAX_NODE_EXPRESSION_UNION_DEPTH) {
+      throw new TurtlePolicyError(
+        `${context} shnex:filterShape at node-expression depth ${depth} exceeds the depth-${MAX_NODE_EXPRESSION_UNION_DEPTH} node-expression evaluation limit.`,
+      );
+    }
+    validateFilterShape(
+      store,
+      predicateValues(SHNEX_FILTER_SHAPE)[0]!,
+      context,
+      budget,
+      'shnex:filterShape',
+    );
+    validateOperand(predicateValues(SHNEX_NODES)[0]!, depth + 1);
+    return;
+  }
+  for (const unary of [
+    SHNEX_EXISTS,
+    SHNEX_DISTINCT,
+    SHNEX_COUNT,
+    SHNEX_INSTANCES_OF,
+    SHNEX_MIN,
+    SHNEX_MAX,
+    SHNEX_SUM,
+  ]) {
     if (!keys.has(unary)) continue;
     const label = unary.replace(SHNEX_NS, 'shnex:');
     requireExactKeys([unary], label);
@@ -648,7 +778,7 @@ function validateShnexNodeExpression(
     return;
   }
   throw new TurtlePolicyError(
-    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, or shnex:pathValues/focusNode.`,
+    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum.`,
   );
 }
 
@@ -700,6 +830,41 @@ function validateNodeExpression(
   }
   const byPredicate = (predicate: string) =>
     quads.filter((quad) => quad.predicate.value === predicate);
+
+  if (
+    quads.some(
+      (quad) =>
+        quad.predicate.value === RDF_FIRST || quad.predicate.value === RDF_REST,
+    )
+  ) {
+    if (
+      quads.length !== allQuads.length ||
+      quads.some(
+        (quad) =>
+          quad.predicate.value !== RDF_FIRST && quad.predicate.value !== RDF_REST,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} list expression must declare only rdf:first and rdf:rest.`,
+      );
+    }
+    const items = readStrictNodeExpressionList(
+      store,
+      expression,
+      context,
+      'list expression',
+      MAX_NODE_EXPRESSION_LIST_ITEMS,
+      1,
+    );
+    for (const item of items) {
+      if (item.termType !== 'NamedNode' && item.termType !== 'Literal') {
+        throw new TurtlePolicyError(
+          `${context} list expression members must be constant IRIs or literals.`,
+        );
+      }
+    }
+    return;
+  }
 
   if (quads.some((quad) => quad.predicate.value.startsWith(SHNEX_NS))) {
     validateShnexNodeExpression(
@@ -799,7 +964,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode).`,
+      `${context} node expression must use one supported form: a constant, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum).`,
     );
   }
   const fnQuad = quads[0]!;

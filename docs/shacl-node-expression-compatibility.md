@@ -34,14 +34,16 @@ registration is silently ignored during validation.
 | Distinct | `shnex:distinct` | Supported | One expression; removes duplicate RDF terms using exact term identity (lexical form, datatype, language). |
 | Remove | `shnex:remove` + `shnex:nodes` | Supported | Exactly one of each; removes matching RDF terms from the input preserving input order where the input is ordered. |
 | Count | `shnex:count` | Supported | One expression; returns one `xsd:integer` literal equal to the output node count (0 when empty). |
-| Empty / list expression | `shnex:EmptyExpression`, RDF list | Not supported | Refused at registration. |
-| Var expression | `shnex:var` | Not supported | Refused at registration. |
-| Concat | `shnex:concat` | Not supported | Refused at registration. |
+| Empty expression | `shnex:EmptyExpression` | Not supported | Refused at registration. |
+| List expression | RDF list (`rdf:first`/`rdf:rest`) | Supported | One or more constant IRI/literal members (max 64); returns members in order; non-constant members, cycles, extra predicates, and `sh:message` are refused. |
+| Var expression | `shnex:var` | Supported | One non-empty `xsd:string` name; `"focusNode"` returns the focus node (fails closed when absent); other names return empty because no variable scope is exposed. |
+| Concat | `shnex:concat` | Supported | RDF list of 0–64 node expressions concatenated left-to-right preserving order; output capped at 1024 nodes. |
 | Ordering/slicing | `shnex:orderBy`, `shnex:limit`, `shnex:offset` | Not supported | Refused at registration because pyshacl path/set results have no portable evaluation order across engines. |
 | Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Not supported | Refused at registration (unbounded traversal/sequence surface). |
-| Aggregates | `shnex:min`, `shnex:max`, `shnex:sum` | Not supported | Refused at registration. |
-| SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Not supported | Use the supported legacy `sh:filterShape` + `sh:nodes` form. |
-| Reflection/misc. | `shnex:instancesOf`, `shnex:nodesMatching`, `shnex:conformsToShape` | Not supported | Refused at registration. |
+| Aggregates | `shnex:min`, `shnex:max`, `shnex:sum` | Supported | One expression; inputs capped at 1024 nodes; `min`/`max` use SPARQL term ordering, `sum` uses SPARQL numeric promotion and yields `0` (`xsd:integer`) for empty input; aggregate errors fail closed. |
+| SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Supported | Same bounded restrictions as legacy `sh:filterShape` + `sh:nodes` (explicitly typed `sh:NodeShape`, no targets/rules/patterns, depth 8); output preserves input order. |
+| Instances of | `shnex:instancesOf` | Supported | One node expression producing class IRIs (non-IRI fails closed); returns distinct SHACL instances including `rdfs:subClassOf` subclasses, deterministically sorted, capped at 1024 class/result nodes. |
+| Reflection/misc. | `shnex:nodesMatching`, `shnex:conformsToShape` | Not supported | Refused at registration. |
 | Custom SHACL 1.2 functions | `shnex:` custom node-expression functions | Not supported | Use declared `sh:SPARQLFunction`s. |
 | Expression constraint | `sh:nodeByExpression` | Not supported | Refused at registration; use `sh:expression` + `sh:TripleRule`. |
 | JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
@@ -60,8 +62,10 @@ enforces:
 - total node-expression graph (including filter shapes and property paths) at
   most 1024 validation visits per document;
 - expression nesting depth 16, with `sh:union` / `sh:intersection` /
-  `sh:filterShape` refused beyond evaluation depth 8;
-- union/intersection lists 1–64 items, function argument lists 1–32 items;
+  `sh:filterShape` / `shnex:filterShape` refused beyond evaluation depth 8;
+- union/intersection lists 1–64 items, function argument lists 1–32 items,
+  list expressions 1–64 constant IRI/literal members, `shnex:concat` lists
+  0–64 expressions, and `shnex:var` non-empty `xsd:string` names;
 - every leaf path IRI remains under `urn:sg:property:` or
   `urn:sg:predicate:`;
 - no `sh:pattern` inside filter shapes (RE2 owns patterns only at the
@@ -71,9 +75,12 @@ The runtime sidecar (`service/shacl-runtime/expression_compat.py`) enforces
 malformed/unsupported `shnex:` graphs fail closed with
 `ReportableRuntimeError` (mapped to `422 VALIDATION_FAILURE` on the sidecar
 contract), bounds `shnex:` recursion depth to 16, ignores no unknown
-expression predicates, keeps `shnex:if` branch evaluation lazy, and evaluates
-without network or file access. The registry still sends prepared shapes only
-(targeting rewritten to focus nodes and `sh:pattern` stripped).
+expression predicates, keeps `shnex:if` branch evaluation lazy, bounds
+`shnex:concat` outputs, `shnex:instancesOf` class/result traversal, and
+aggregate inputs to 1024 nodes, sorts `shnex:instancesOf` results
+deterministically, and evaluates without network or file access. The registry
+still sends prepared shapes only (targeting rewritten to focus nodes and
+`sh:pattern` stripped).
 
 ## `sh:js` decision
 
