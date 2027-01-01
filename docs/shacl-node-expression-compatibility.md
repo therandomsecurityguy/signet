@@ -34,12 +34,12 @@ registration is silently ignored during validation.
 | Distinct | `shnex:distinct` | Supported | One expression; removes duplicate RDF terms using exact term identity (lexical form, datatype, language). |
 | Remove | `shnex:remove` + `shnex:nodes` | Supported | Exactly one of each; removes matching RDF terms from the input preserving input order where the input is ordered. |
 | Count | `shnex:count` | Supported | One expression; returns one `xsd:integer` literal equal to the output node count (0 when empty). |
-| Empty expression | `shnex:EmptyExpression` | Not supported | Refused at registration. |
+| Empty expression | `shnex:EmptyExpression` | Supported | Empty blank node (`[]`) returns the empty output sequence; a blank node with only `sh:message` is refused as not an empty expression. |
 | List expression | RDF list (`rdf:first`/`rdf:rest`) | Supported | One or more constant IRI/literal members (max 64); returns members in order; non-constant members, cycles, extra predicates, and `sh:message` are refused. |
 | Var expression | `shnex:var` | Supported | One non-empty `xsd:string` name; `"focusNode"` returns the focus node (fails closed when absent); other names return empty because no variable scope is exposed. |
 | Concat | `shnex:concat` | Supported | RDF list of 0–64 node expressions concatenated left-to-right preserving order; output capped at 1024 nodes. |
-| Ordering/slicing | `shnex:orderBy`, `shnex:limit`, `shnex:offset` | Not supported | Refused at registration because pyshacl path/set results have no portable evaluation order across engines. |
-| Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Not supported | Refused at registration (unbounded traversal/sequence surface). |
+| Ordering/slicing | `shnex:orderBy`, `shnex:limit`, `shnex:offset` | Supported | `limit`/`offset` require one nonnegative `xsd:integer` literal and one `shnex:nodes` expression; `orderBy` requires `shnex:orderBy` + `shnex:nodes` and optional `shnex:desc` (`xsd:boolean`, default false). Inputs capped at 1024 nodes; `orderBy` uses SPARQL term ordering (unbound sort keys smaller), preserving sequence order. Set-valued inputs are normalized deterministically by exact term identity before order-sensitive slicing/ordering. |
+| Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Supported | `flatMap` requires `shnex:flatMap` + optional `shnex:nodes` (default focus node), applies the expression with each input node as focus node, preserves duplicates, and caps input/result at 1024 nodes. `findFirst`/`matchAll` require an explicitly typed `sh:NodeShape` (same restrictions as filter shapes: no targets/rules/patterns), optional `shnex:nodes` (default focus node), and a 1024-node input cap; `matchAll` returns `(true)` for empty input. |
 | Aggregates | `shnex:min`, `shnex:max`, `shnex:sum` | Supported | One expression; inputs capped at 1024 nodes; `min`/`max` use SPARQL term ordering, `sum` uses SPARQL numeric promotion and yields `0` (`xsd:integer`) for empty input; aggregate errors fail closed. |
 | SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Supported | Same bounded restrictions as legacy `sh:filterShape` + `sh:nodes` (explicitly typed `sh:NodeShape`, no targets/rules/patterns, depth 8); output preserves input order. |
 | Instances of | `shnex:instancesOf` | Supported | One node expression producing class IRIs (non-IRI fails closed); returns distinct SHACL instances including `rdfs:subClassOf` subclasses, deterministically sorted, capped at 1024 class/result nodes. |
@@ -65,20 +65,31 @@ enforces:
   `sh:filterShape` / `shnex:filterShape` refused beyond evaluation depth 8;
 - union/intersection lists 1–64 items, function argument lists 1–32 items,
   list expressions 1–64 constant IRI/literal members, `shnex:concat` lists
-  0–64 expressions, and `shnex:var` non-empty `xsd:string` names;
+  0–64 expressions, `shnex:var` non-empty `xsd:string` names,
+  `shnex:limit`/`shnex:offset` nonnegative `xsd:integer` literals, and
+  `shnex:desc` `xsd:boolean` literals;
 - every leaf path IRI remains under `urn:sg:property:` or
   `urn:sg:predicate:`;
 - no `sh:pattern` inside filter shapes (RE2 owns patterns only at the
-  validated publication layer).
+  validated publication layer); `shnex:findFirst`/`shnex:matchAll` shapes
+  follow the same explicitly-typed `sh:NodeShape` filter restrictions;
+- order-sensitive operators (`limit`, `offset`, `orderBy`, `flatMap`,
+  `findFirst`, `matchAll`) cap input/result sequences at 1024 nodes and fail
+  closed when exceeded.
 
 The runtime sidecar (`service/shacl-runtime/expression_compat.py`) enforces
 malformed/unsupported `shnex:` graphs fail closed with
 `ReportableRuntimeError` (mapped to `422 VALIDATION_FAILURE` on the sidecar
 contract), bounds `shnex:` recursion depth to 16, ignores no unknown
 expression predicates, keeps `shnex:if` branch evaluation lazy, bounds
-`shnex:concat` outputs, `shnex:instancesOf` class/result traversal, and
-aggregate inputs to 1024 nodes, sorts `shnex:instancesOf` results
-deterministically, and evaluates without network or file access. The registry
+`shnex:concat` outputs, `shnex:instancesOf` class/result traversal, aggregate
+inputs, and order-sensitive input/result sequences to 1024 nodes, sorts
+`shnex:instancesOf` results deterministically, validates that
+`shnex:findFirst`/`shnex:matchAll` reference explicitly typed `sh:NodeShape`s
+(rejecting property shapes, root `sh:path`, targets, rules, and patterns in
+the filter-shape graph), caps total per-evaluation expression work at 16384
+steps across nested child evaluations and shape candidate checks, and
+evaluates without network or file access. The registry
 still sends prepared shapes only (targeting rewritten to focus nodes and
 `sh:pattern` stripped).
 

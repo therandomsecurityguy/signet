@@ -44,6 +44,13 @@ const SHNEX_INSTANCES_OF = `${SHNEX_NS}instancesOf`;
 const SHNEX_MIN = `${SHNEX_NS}min`;
 const SHNEX_MAX = `${SHNEX_NS}max`;
 const SHNEX_SUM = `${SHNEX_NS}sum`;
+const SHNEX_LIMIT = `${SHNEX_NS}limit`;
+const SHNEX_OFFSET = `${SHNEX_NS}offset`;
+const SHNEX_ORDER_BY = `${SHNEX_NS}orderBy`;
+const SHNEX_DESC = `${SHNEX_NS}desc`;
+const SHNEX_FLAT_MAP = `${SHNEX_NS}flatMap`;
+const SHNEX_FIND_FIRST = `${SHNEX_NS}findFirst`;
+const SHNEX_MATCH_ALL = `${SHNEX_NS}matchAll`;
 
 const TARGET_CLASS = `${SHACL_NS}targetClass`;
 const TARGET_NODE = `${SHACL_NS}targetNode`;
@@ -73,6 +80,8 @@ const RDF_FIRST = `${RDF_NS}first`;
 const RDF_REST = `${RDF_NS}rest`;
 const RDF_NIL = `${RDF_NS}nil`;
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+const XSD_BOOLEAN = 'http://www.w3.org/2001/XMLSchema#boolean';
 const RDF_LANG_STRING = `${RDF_NS}langString`;
 const PATTERN = `${SHACL_NS}pattern`;
 const SPARQL = `${SHACL_NS}sparql`;
@@ -155,6 +164,13 @@ const SUPPORTED_SHNEX_PREDICATES = new Set([
   SHNEX_MIN,
   SHNEX_MAX,
   SHNEX_SUM,
+  SHNEX_LIMIT,
+  SHNEX_OFFSET,
+  SHNEX_ORDER_BY,
+  SHNEX_DESC,
+  SHNEX_FLAT_MAP,
+  SHNEX_FIND_FIRST,
+  SHNEX_MATCH_ALL,
 ]);
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
@@ -616,7 +632,7 @@ function validateShnexNodeExpression(
     }
     if (!SUPPORTED_SHNEX_PREDICATES.has(quad.predicate.value)) {
       throw new TurtlePolicyError(
-        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, and sum.`,
+        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, and matchAll.`,
       );
     }
   }
@@ -656,6 +672,102 @@ function validateShnexNodeExpression(
         `${context} shnex:var node expression requires one non-empty xsd:string variable name.`,
       );
     }
+    return;
+  }
+  if (keys.has(SHNEX_LIMIT) || keys.has(SHNEX_OFFSET)) {
+    const predicate = keys.has(SHNEX_LIMIT) ? SHNEX_LIMIT : SHNEX_OFFSET;
+    const label = predicate.replace(SHNEX_NS, 'shnex:');
+    requireExactKeys([predicate, SHNEX_NODES], label);
+    const count = predicateValues(predicate)[0]!;
+    if (
+      count.termType !== 'Literal' ||
+      count.datatype.value !== XSD_INTEGER ||
+      !/^[0-9]+$/.test(count.value) ||
+      !Number.isSafeInteger(Number(count.value))
+    ) {
+      throw new TurtlePolicyError(
+        `${context} ${label} node expression requires one nonnegative xsd:integer literal.`,
+      );
+    }
+    validateOperand(predicateValues(SHNEX_NODES)[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_ORDER_BY)) {
+    const descValues = predicateValues(SHNEX_DESC);
+    if (descValues.length > 1) {
+      throw new TurtlePolicyError(
+        `${context} shnex:orderBy node expression must declare at most one shnex:desc.`,
+      );
+    }
+    if (
+      predicateValues(SHNEX_ORDER_BY).length !== 1 ||
+      predicateValues(SHNEX_NODES).length !== 1 ||
+      quads.length !== 2 + descValues.length
+    ) {
+      throw new TurtlePolicyError(
+        `${context} shnex:orderBy node expression must declare exactly shnex:orderBy, shnex:nodes, optional shnex:desc, and no other expression predicates.`,
+      );
+    }
+    if (descValues.length === 1) {
+      const desc = descValues[0]!;
+      if (
+        desc.termType !== 'Literal' ||
+        desc.datatype.value !== XSD_BOOLEAN ||
+        !['true', 'false', '1', '0'].includes(desc.value)
+      ) {
+        throw new TurtlePolicyError(
+          `${context} shnex:desc must be an xsd:boolean literal.`,
+        );
+      }
+    }
+    validateOperand(predicateValues(SHNEX_ORDER_BY)[0]!, depth + 1);
+    validateOperand(predicateValues(SHNEX_NODES)[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_FLAT_MAP)) {
+    const nodesValues = predicateValues(SHNEX_NODES);
+    if (nodesValues.length > 1) {
+      throw new TurtlePolicyError(
+        `${context} shnex:flatMap node expression must declare at most one shnex:nodes.`,
+      );
+    }
+    if (
+      predicateValues(SHNEX_FLAT_MAP).length !== 1 ||
+      quads.length !== 1 + nodesValues.length
+    ) {
+      throw new TurtlePolicyError(
+        `${context} shnex:flatMap node expression must declare exactly shnex:flatMap, optional shnex:nodes, and no other expression predicates.`,
+      );
+    }
+    validateOperand(predicateValues(SHNEX_FLAT_MAP)[0]!, depth + 1);
+    if (nodesValues.length === 1) validateOperand(nodesValues[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_FIND_FIRST) || keys.has(SHNEX_MATCH_ALL)) {
+    const predicate = keys.has(SHNEX_FIND_FIRST) ? SHNEX_FIND_FIRST : SHNEX_MATCH_ALL;
+    const label = predicate.replace(SHNEX_NS, 'shnex:');
+    const nodesValues = predicateValues(SHNEX_NODES);
+    if (nodesValues.length > 1) {
+      throw new TurtlePolicyError(
+        `${context} ${label} node expression must declare at most one shnex:nodes.`,
+      );
+    }
+    if (
+      predicateValues(predicate).length !== 1 ||
+      quads.length !== 1 + nodesValues.length
+    ) {
+      throw new TurtlePolicyError(
+        `${context} ${label} node expression must declare exactly ${label}, optional shnex:nodes, and no other expression predicates.`,
+      );
+    }
+    validateFilterShape(
+      store,
+      predicateValues(predicate)[0]!,
+      context,
+      budget,
+      label,
+    );
+    if (nodesValues.length === 1) validateOperand(nodesValues[0]!, depth + 1);
     return;
   }
   if (keys.has(SHNEX_CONCAT)) {
@@ -778,7 +890,7 @@ function validateShnexNodeExpression(
     return;
   }
   throw new TurtlePolicyError(
-    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum.`,
+    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum, shnex:limit, shnex:offset, shnex:orderBy/desc, shnex:flatMap, shnex:findFirst, or shnex:matchAll.`,
   );
 }
 
@@ -825,6 +937,7 @@ function validateNodeExpression(
     );
   }
   const quads = allQuads.filter((quad) => quad.predicate.value !== MESSAGE);
+  if (allQuads.length === 0) return;
   if (quads.length === 0) {
     throw new TurtlePolicyError(`${context} node expression is empty.`);
   }
@@ -964,7 +1077,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum).`,
+      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll).`,
     );
   }
   const fnQuad = quads[0]!;
