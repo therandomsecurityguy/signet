@@ -232,7 +232,15 @@ with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
 recovery, high-water checks, and non-atomic remote client-state custody
 publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
-`security/tuf-interop-vectors/`. Opt-in online timestamp renewal through an
+`security/tuf-interop-vectors/`. Standard external-updater compatibility is
+started with a standalone classical-profile fixture exercised by the real
+`python-tuf 7.0.1` `Updater`, literal multi-segment repository layout target
+URLs, and read-only `status.external_updater` compatibility posture
+(`compatible`, `blockers`, metadata/target base paths, target filename style;
+blockers cover invalid posture, missing snapshot/timestamp roles, a
+`roles.mirrors` top-level role, and key algorithms unsupported by standard
+external clients; repositories using it require `TUF_REQUIRE_PQC=false` for
+classical metadata and must omit `roles.mirrors`). Opt-in online timestamp renewal through an
 external `signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare
 schedulers, and read-only timestamp/snapshot `expiry_posture` warnings in
 status are documented in `docs/tuf-signer-custody.md`; private key custody
@@ -249,7 +257,7 @@ root role keys/threshold/PQC before acceptance.
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through the configured external signer (`tuf:write`, audited; body optional `{min_remaining_seconds?, lifetime_seconds?}`; fresh-skip `200`, created `201`, deterministic identical replay `200`; explicit `TUF_SIGNER_*`/threshold/PQC/expiry/version errors) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture plus read-only `expiry_posture` timestamp/snapshot warnings (`ok`/`expiring`/`expired`, `remaining_seconds`) |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture plus read-only `expiry_posture` timestamp/snapshot warnings (`ok`/`expiring`/`expired`, `remaining_seconds`) and `external_updater` standard-updater compatibility posture (`compatible`, `blockers`, metadata/target base paths, target filename style) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -265,7 +273,7 @@ root role keys/threshold/PQC before acceptance.
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles); encode a nested canonical target path as one URL path segment (slashes as `%2F`) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles); encode a nested canonical target path as one URL path segment |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`timestamp`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<parent-dirs>/<sha256>.<basename>` when `consistent_snapshot` is true; encode the entire relative layout path as one URL path segment, decoding once and validating against the canonical layout) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<parent-dirs>/<sha256>.<basename>` when `consistent_snapshot` is true, otherwise the logical target path). Nested paths may be sent as literal slash-separated URL segments (standard external TUF updater requests) or as one percent-encoded segment; either form is decoded once and validated against the canonical layout |
 | GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current TUF client-state custody record |
 | PUT | `/v1/tuf-client-state/{repositoryId}` | Create/replace caller TUF client state (`expected_revision` for live state; optional when recreating after clear; `tuf:write`) |
 | DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision={n}` | Clear caller TUF client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain) |

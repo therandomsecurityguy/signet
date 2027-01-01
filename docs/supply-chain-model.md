@@ -412,7 +412,11 @@ Honest boundaries:
   re-authenticated high-water checks, preserved-target copies, and non-atomic
   remote custody publication) with a checked-in `python-tuf 7.0.1` +
   `securesystemslib 1.6.0` interoperability fixture corpus consumed by
-  core/API, SDK, staged updater, and CLI tests. Opt-in online timestamp renewal
+  core/API, SDK, staged updater, and CLI tests, plus a standard-profile
+  classical fixture exercised by the real `python-tuf` `Updater` (v1/v2 root
+  rotation, consistent snapshot, top-level/delegated/nested targets via literal
+  multi-segment repository target URLs, and `status.external_updater`
+  compatibility posture/blockers). Opt-in online timestamp renewal
   uses an external `signet-tuf-signer-v1` signer/key-custody seam (strict
   HTTPS/origin/token/timeout/retry bounds; signer output is untrusted input
   re-verified against current root role keys/threshold/PQC; monotonic version
@@ -424,8 +428,10 @@ Honest boundaries:
   beyond this bounded staged updater, online signing of roles beyond timestamp
   plus built-in production key custody, automatic old-generation deletion,
   automatic/unattended pruning or deletion, crash-atomic multi-file prune
-  transactions, and `python-tuf`/`go-tuf` updater interoperability remain
-  proposed; see `docs/tuf-metadata.md`, `docs/tuf-staged-updater-design.md`,
+  transactions, and full `python-tuf`/`go-tuf` feature parity (Signet mirrors
+  in standard roots, Ed448/ML-DSA external key encodings, `go-tuf`, arbitrary
+  updater profiles) remain follow-up work; see `docs/tuf-metadata.md`,
+  `docs/tuf-staged-updater-design.md`,
   and `docs/tuf-signer-custody.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,

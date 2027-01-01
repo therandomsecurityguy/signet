@@ -939,6 +939,13 @@ export type TufRepositoryStatus = {
     timestamp?: TufExpiryPosture;
     snapshot?: TufExpiryPosture;
   };
+  external_updater?: {
+    compatible: boolean;
+    blockers: string[];
+    metadata_base_path: string;
+    target_base_path: string;
+    target_filename_style: 'hash_prefixed_basename' | 'logical_path';
+  };
 };
 
 export type TufTargetVerification = {

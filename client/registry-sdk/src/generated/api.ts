@@ -10370,6 +10370,14 @@ export interface paths {
                                     state: "ok" | "expiring" | "expired";
                                 };
                             };
+                            external_updater: {
+                                compatible: boolean;
+                                blockers: ("root_invalid" | "targets_invalid" | "snapshot_invalid" | "timestamp_invalid" | "missing_snapshot_timestamp_roles" | "mirrors_role_present" | "unsupported_key_algorithm")[];
+                                metadata_base_path: string;
+                                target_base_path: string;
+                                /** @enum {string} */
+                                target_filename_style: "hash_prefixed_basename" | "logical_path";
+                            };
                         };
                     };
                 };
@@ -11737,7 +11745,7 @@ export interface paths {
                 header?: never;
                 path: {
                     repositoryId: string;
-                    /** @description Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use. */
+                    /** @description Canonical target layout path. Nested paths may be sent as literal slash-separated URL path segments (standard TUF updater request style) or as one percent-encoded segment; either form is decoded once and validated against the repository consistent-snapshot layout before use. */
                     filename: string;
                 };
                 cookie?: never;

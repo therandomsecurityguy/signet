@@ -168,7 +168,10 @@ For the readiness battery and safe-to-use read surfaces, see
   verification plus bounded refresh/update/fetch/install-state tooling
   (including nested target install, verification, scan, and pruning), a
   bounded local staged updater with immutable generations/lock/journal
-  recovery, a checked-in `python-tuf` interoperability fixture corpus, and an
+  recovery, a checked-in `python-tuf` interoperability fixture corpus, a
+  checked-in standard-profile external-updater fixture exercised by the real
+  `python-tuf 7.0.1` updater (with literal multi-segment layout target URLs and
+  `status.external_updater` compatibility posture), and an
   opt-in external signer seam with bounded online timestamp renewal,
   disabled-default schedulers, and read-only expiry posture. See
   [`docs/tuf-metadata.md`](docs/tuf-metadata.md),
@@ -306,8 +309,9 @@ for the AWS/EKS path. Deploy runbook:
   (`REVALIDATION_AUTO_RECERTIFY` + policy `recertification_renewal` metadata;
   default disabled, deterministic UTC-day jobs, verified snapshot drain), while
   explicit `mode=recertify` remains separate; mutable report pointers, legacy
-  Trillian backend support, and full TUF updater interoperability remain
-  deferred; corpus-wide latest strict-report selection
+  Trillian backend support, and full external TUF updater feature parity
+  (beyond the started standard classical-profile compatibility fixture and
+  posture) remain deferred; corpus-wide latest strict-report selection
   is delivered as a separate bounded read-only surface (local TUF
   client state can be
   re-authenticated offline against a pinned root and stored through

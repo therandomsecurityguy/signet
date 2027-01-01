@@ -109,6 +109,13 @@ const statusFixture: TufRepositoryStatus = {
   snapshot_valid: false,
   timestamp_valid: false,
   mirrors_valid: false,
+  external_updater: {
+    compatible: false,
+    blockers: ['missing_snapshot_timestamp_roles', 'targets_invalid'],
+    metadata_base_path: '/v1/tuf/repositories/signet/repository/metadata/',
+    target_base_path: '/v1/tuf/repositories/signet/repository/targets/',
+    target_filename_style: 'logical_path',
+  },
 };
 
 const verificationFixture: TufTargetVerification = {
@@ -563,6 +570,12 @@ describe('GET /tuf', () => {
     expect(html).toContain('snapshot_valid');
     expect(html).toContain('timestamp_valid');
     expect(html).toContain('mirrors_valid');
+    expect(html).toContain('external_updater');
+    expect(html).toContain('external_updater_blockers');
+    expect(html).toContain('missing_snapshot_timestamp_roles');
+    expect(html).toContain('/v1/tuf/repositories/signet/repository/metadata/');
+    expect(html).toContain('/v1/tuf/repositories/signet/repository/targets/');
+    expect(html).toContain('logical_path');
     expect(html).toContain('id="tuf-metadata-status-table"');
     expect(html).toContain('<span class="chip">root</span>');
     expect(html).toContain('<span class="chip">targets</span>');

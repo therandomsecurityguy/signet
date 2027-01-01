@@ -426,13 +426,36 @@ export function registerTufRoutes(
 
   app.openapi(repositoryTargetRoute, async (c) => {
     const { repositoryId, filename } = c.req.valid('param');
-    try {
-      const target = await deps.tuf.getRepositoryTargetBytes({ repository_id: repositoryId, filename });
-      return metadataBytes(c, target.text, target.target_sha256, target.length, target.filename);
-    } catch (err) {
-      return errorResponse(c, err);
-    }
+    return await handleRepositoryTargetRead(c, deps, repositoryId, filename);
   });
+
+  // Standard TUF updaters request nested consistent-snapshot target filenames
+  // as literal slash-separated path segments (for example
+  // nested/dir/<sha256>.file.json) rather than one %2F-encoded segment. Keep
+  // the OpenAPI single-segment route above for documented clients and accept
+  // the standard multi-segment request form here.
+  app.get('/v1/tuf/repositories/:repositoryId/repository/targets/:filename{.+}', async (c) => {
+    return await handleRepositoryTargetRead(
+      c,
+      deps,
+      c.req.param('repositoryId') ?? '',
+      c.req.param('filename') ?? '',
+    );
+  });
+}
+
+async function handleRepositoryTargetRead(
+  c: Context<AppEnv>,
+  deps: { tuf: TufMetadataService; audit: AuditPublisher; env: Env },
+  repositoryId: string,
+  filename: string,
+) {
+  try {
+    const target = await deps.tuf.getRepositoryTargetBytes({ repository_id: repositoryId, filename });
+    return metadataBytes(c, target.text, target.target_sha256, target.length, target.filename);
+  } catch (err) {
+    return errorResponse(c, err);
+  }
 }
 
 async function handleTimestampRenewal(

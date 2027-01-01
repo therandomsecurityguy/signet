@@ -9,6 +9,8 @@ import {
   type TufDelegationRole,
   type TufDelegations,
   type TufEnvelope,
+  type TufExternalUpdaterBlocker,
+  type TufExternalUpdaterCompatibility,
   type TufKey,
   type TufMetaFileEntry,
   type TufMirrorEntry,
@@ -1097,6 +1099,65 @@ export function tufConsistentTargetFilename(sha256: string, targetPath: string):
   const slash = targetPath.lastIndexOf('/');
   if (slash === -1) return `${sha256}.${targetPath}`;
   return `${targetPath.slice(0, slash + 1)}${sha256}.${targetPath.slice(slash + 1)}`;
+}
+
+/**
+ * Key type/scheme pairs accepted by the external python-tuf 7.0.1 +
+ * securesystemslib 1.6.0 updater for Signet's wire key format. Signet-specific
+ * ML-DSA keytype names/schemes and Ed448 remain Signet-profile extensions.
+ */
+const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set([
+  'ed25519/ed25519',
+  'ecdsa/ecdsa-sha2-nistp256',
+  'ecdsa/ecdsa-sha2-nistp384',
+  'rsa/rsassa-pss-sha256',
+]);
+
+/**
+ * Assess whether a standard TUF 1.0 updater can parse/refresh this repository.
+ * This is deliberately conservative: the standard top-level role set must be
+ * exactly root/targets/snapshot/timestamp (extra `mirrors` roles are rejected
+ * by python-tuf), all root/delegation keys must be standard key types, and the
+ * Signet validity flags must all pass (including the deployment PQC policy).
+ */
+export function assessTufExternalUpdaterCompatibility(input: {
+  repository_id: string;
+  consistent_snapshot: boolean;
+  root: TufRootSigned | null;
+  keys: readonly TufKey[];
+  root_valid: boolean;
+  targets_valid: boolean;
+  snapshot_valid: boolean;
+  timestamp_valid: boolean;
+}): TufExternalUpdaterCompatibility {
+  const blockers: TufExternalUpdaterBlocker[] = [];
+  if (!input.root_valid) blockers.push('root_invalid');
+  if (input.root) {
+    if (!input.root.roles.snapshot || !input.root.roles.timestamp) {
+      blockers.push('missing_snapshot_timestamp_roles');
+    }
+    if (input.root.roles.mirrors) blockers.push('mirrors_role_present');
+  }
+  if (input.keys.some((key) => !TUF_EXTERNAL_UPDATER_KEY_PAIRS.has(`${key.keytype}/${key.scheme}`))) {
+    blockers.push('unsupported_key_algorithm');
+  }
+  if (input.root_valid) {
+    if (!input.targets_valid) blockers.push('targets_invalid');
+    if (input.root?.roles.snapshot && input.root.roles.timestamp) {
+      if (!input.snapshot_valid) blockers.push('snapshot_invalid');
+      if (!input.timestamp_valid) blockers.push('timestamp_invalid');
+    }
+  }
+  const repositoryId = input.repository_id;
+  return {
+    compatible: blockers.length === 0,
+    blockers,
+    metadata_base_path: `/v1/tuf/repositories/${repositoryId}/repository/metadata/`,
+    target_base_path: `/v1/tuf/repositories/${repositoryId}/repository/targets/`,
+    target_filename_style: input.consistent_snapshot
+      ? 'hash_prefixed_basename'
+      : 'logical_path',
+  };
 }
 
 export function isValidTufDelegatedRoleName(value: unknown): value is string {

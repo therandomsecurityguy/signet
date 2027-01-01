@@ -4052,11 +4052,28 @@ function renderTufStatusPanel(status: TufRepositoryStatus): string {
       ${kvRow('mirrors_valid', renderTufValidityBadge(status.mirrors_valid))}
       ${renderTufExpiryPosture('timestamp_expiry', status.expiry_posture?.timestamp)}
       ${renderTufExpiryPosture('snapshot_expiry', status.expiry_posture?.snapshot)}
+      ${renderTufExternalUpdater(status.external_updater)}
     </div>
     <h3>Accepted metadata</h3>
     ${detailsTable}
     ${renderTufDelegatedPanel(status.delegated_targets ?? [])}
   </section>`;
+}
+
+function renderTufExternalUpdater(
+  external: TufRepositoryStatus['external_updater'],
+): string {
+  if (!external) return '';
+  const blockers = external.blockers.length > 0
+    ? external.blockers.map((blocker) => `<code>${escapeHtml(blocker)}</code>`).join(' ')
+    : 'none';
+  return [
+    kvRow('external_updater', renderTufValidityBadge(external.compatible)),
+    kvRow('external_updater_blockers', blockers),
+    kvRow('external_updater_metadata_path', `<code>${escapeHtml(external.metadata_base_path)}</code>`),
+    kvRow('external_updater_target_path', `<code>${escapeHtml(external.target_base_path)}</code>`),
+    kvRow('external_updater_target_layout', `<code>${escapeHtml(external.target_filename_style)}</code>`),
+  ].join('\n');
 }
 
 function renderTufDelegatedPanel(delegated: TufDelegatedTargetsStatus[]): string {

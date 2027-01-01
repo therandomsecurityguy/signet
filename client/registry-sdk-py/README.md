@@ -574,7 +574,9 @@ What you get:
   `TUF_STAGED_UPDATE_*`, `TUF_GENERATION_CORRUPT`). The same checked-in
   `python-tuf 7.0.1`/`securesystemslib 1.6.0` fixture corpus under
   `security/tuf-interop-vectors/` is exercised by the Python SDK verifier
-  tests.
+  tests; the directory also contains a standard-profile fixture verified with
+  the real `python-tuf` `Updater`, and `get_tuf_status` returns the read-only
+  `external_updater` compatibility posture/blockers.
 - Bounded local TUF client state — `create_tuf_client_state(metadata),
   `serialize_tuf_client_state(state)`, `parse_tuf_client_state(document)`, and
   `tuf_client_state_previous_inputs(state)` persist/restore a successful

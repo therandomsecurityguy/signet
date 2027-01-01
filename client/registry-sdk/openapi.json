@@ -26467,6 +26467,49 @@
                           ]
                         }
                       }
+                    },
+                    "external_updater": {
+                      "type": "object",
+                      "properties": {
+                        "compatible": {
+                          "type": "boolean"
+                        },
+                        "blockers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "root_invalid",
+                              "targets_invalid",
+                              "snapshot_invalid",
+                              "timestamp_invalid",
+                              "missing_snapshot_timestamp_roles",
+                              "mirrors_role_present",
+                              "unsupported_key_algorithm"
+                            ]
+                          }
+                        },
+                        "metadata_base_path": {
+                          "type": "string"
+                        },
+                        "target_base_path": {
+                          "type": "string"
+                        },
+                        "target_filename_style": {
+                          "type": "string",
+                          "enum": [
+                            "hash_prefixed_basename",
+                            "logical_path"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "compatible",
+                        "blockers",
+                        "metadata_base_path",
+                        "target_base_path",
+                        "target_filename_style"
+                      ]
                     }
                   },
                   "required": [
@@ -26477,7 +26520,8 @@
                     "targets_valid",
                     "snapshot_valid",
                     "timestamp_valid",
-                    "mirrors_valid"
+                    "mirrors_valid",
+                    "external_updater"
                   ]
                 }
               }
@@ -29024,10 +29068,10 @@
             "schema": {
               "type": "string",
               "maxLength": 600,
-              "description": "Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use."
+              "description": "Canonical target layout path. Nested paths may be sent as literal slash-separated URL path segments (standard TUF updater request style) or as one percent-encoded segment; either form is decoded once and validated against the repository consistent-snapshot layout before use."
             },
             "required": true,
-            "description": "Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use.",
+            "description": "Canonical target layout path. Nested paths may be sent as literal slash-separated URL path segments (standard TUF updater request style) or as one percent-encoded segment; either form is decoded once and validated against the repository consistent-snapshot layout before use.",
             "name": "filename",
             "in": "path"
           }
