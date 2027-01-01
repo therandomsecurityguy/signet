@@ -332,13 +332,48 @@ SHNEX_SEQUENCE_SHAPES = """
         shnex:else "false"^^xsd:boolean ;
         sh:message "matchAll empty input must be true"
     ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_matching_count> ;
+        sh:object [
+            shnex:count [
+                shnex:nodesMatching [
+                    a sh:NodeShape ;
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+                ]
+            ]
+        ]
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:2> <urn:shape:approved-item> ) ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "approved item conforms"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:conformsToShape ( <urn:item:1> <urn:shape:approved-item> ) ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "rejected item nonconformance"
+    ] ;
+    sh:expression [
+        shnex:if [ shnex:exists [ shnex:conformsToShape ( [ shnex:var "unbound" ] <urn:shape:approved-item> ) ] ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "conformsToShape unbound empty"
+    ] ;
     sh:property [ sh:path <urn:sg:property:derived_lowest> ; sh:hasValue <urn:item:2> ; sh:message "lowest item mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_highest> ; sh:hasValue <urn:item:1> ; sh:message "highest offset mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_flat_count> ; sh:hasValue 4 ; sh:message "flat map count mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_first> ; sh:hasValue <urn:item:2> ; sh:message "findFirst mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_empty_count> ; sh:hasValue 0 ; sh:message "empty expression count mismatch" ] ;
     sh:property [ sh:path <urn:sg:property:derived_first_tag> ; sh:hasValue "a" ; sh:message "deterministic first tag mismatch" ] ;
-    sh:property [ sh:path <urn:sg:property:derived_mixed> ; sh:hasValue "a" ; sh:message "mixed literal ordering mismatch" ] .
+    sh:property [ sh:path <urn:sg:property:derived_mixed> ; sh:hasValue "a" ; sh:message "mixed literal ordering mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_matching_count> ; sh:hasValue 1 ; sh:message "nodesMatching count mismatch" ] .
+
+<urn:shape:approved-item> a sh:NodeShape ;
+    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ] .
 """
 
 SHNEX_SEQUENCE_DATA = """
@@ -918,6 +953,10 @@ def test_malformed_shnex_expressions_fail_closed(service):
         '[ shnex:findFirst "not-a-shape" ; shnex:nodes [ shnex:concat () ] ]',
         "[ shnex:matchAll [ a sh:NodeShape ] ; shnex:nodes sh:this ; shnex:desc true ]",
         '[ sh:message "only a message" ]',
+        "[ shnex:nodesMatching [ sh:property [ sh:path <urn:sg:property:state> ] ] ]",
+        "[ shnex:conformsToShape ( <urn:item:2> ) ]",
+        '[ shnex:conformsToShape ( <urn:item:2> "not-a-shape" ) ]',
+        "[ shnex:conformsToShape ( <urn:item:2> <urn:missing:shape> ) ]",
     ]:
         shapes = f"""
 @prefix sh: <http://www.w3.org/ns/shacl#> .

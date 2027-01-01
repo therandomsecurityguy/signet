@@ -77,6 +77,8 @@ SHNEX_DESC = SHNEX_NS + "desc"
 SHNEX_FLAT_MAP = SHNEX_NS + "flatMap"
 SHNEX_FIND_FIRST = SHNEX_NS + "findFirst"
 SHNEX_MATCH_ALL = SHNEX_NS + "matchAll"
+SHNEX_NODES_MATCHING = SHNEX_NS + "nodesMatching"
+SHNEX_CONFORMS_TO_SHAPE = SHNEX_NS + "conformsToShape"
 
 SUPPORTED_SHNEX_PREDICATES = frozenset(
     {
@@ -104,6 +106,8 @@ SUPPORTED_SHNEX_PREDICATES = frozenset(
         SHNEX_FLAT_MAP,
         SHNEX_FIND_FIRST,
         SHNEX_MATCH_ALL,
+        SHNEX_NODES_MATCHING,
+        SHNEX_CONFORMS_TO_SHAPE,
     }
 )
 
@@ -739,6 +743,56 @@ def _evaluate_shnex_expression(
             else Literal(False)
         ]
 
+    if keys == {SHNEX_NODES_MATCHING}:
+        shape_node = _single_shnex_value(pairs, SHNEX_NODES_MATCHING)
+        _filter_nodes_by_shape(shape_node, [], data_graph, sg)
+        graph_nodes: set[Any] = set()
+        for subject, _predicate, obj in data_graph.triples((None, None, None)):
+            if subject is not None:
+                graph_nodes.add(subject)
+            if obj is not None:
+                graph_nodes.add(obj)
+            if len(graph_nodes) > MAX_SHNEX_RESULT_NODES:
+                raise ReportableRuntimeError(
+                    f"A shnex:nodesMatching expression exceeds the {MAX_SHNEX_RESULT_NODES}-node graph scan limit."
+                )
+        if len(graph_nodes) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:nodesMatching expression exceeds the {MAX_SHNEX_RESULT_NODES}-node graph scan limit."
+            )
+        candidates = sorted(graph_nodes, key=_term_key)
+        return _filter_nodes_by_shape(shape_node, candidates, data_graph, sg)
+
+    if keys == {SHNEX_CONFORMS_TO_SHAPE}:
+        args = _iter_shacl_list(
+            sg.graph,
+            _single_shnex_value(pairs, SHNEX_CONFORMS_TO_SHAPE),
+            max_items=2,
+            label="shnex:conformsToShape argument list",
+        )
+        if len(args) != 2:
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape expression requires exactly two arguments."
+            )
+        node_values = _shnex_sequence(child(args[0]))
+        shape_values = _shnex_sequence(child(args[1]))
+        if len(node_values) == 0 or len(shape_values) == 0:
+            return []
+        if len(node_values) > 1 or len(shape_values) > 1:
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape argument expression must produce at most one output node."
+            )
+        node = node_values[0]
+        shape_node = shape_values[0]
+        if not isinstance(shape_node, URIRef):
+            raise ReportableRuntimeError(
+                "A shnex:conformsToShape shape argument must produce a shape IRI."
+            )
+        if node is None:
+            return []
+        passing = _filter_nodes_by_shape(shape_node, [node], data_graph, sg)
+        return [Literal(True)] if passing else [Literal(False)]
+
     if keys == {SHNEX_EXISTS}:
         operand = _single_shnex_value(pairs, SHNEX_EXISTS)
         produced = child(operand)
@@ -822,7 +876,7 @@ def _evaluate_shnex_expression(
             ) from err
 
     raise ReportableRuntimeError(
-        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, or matchAll."
+        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, or conformsToShape."
     )
 
 

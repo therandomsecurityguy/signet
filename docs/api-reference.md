@@ -1459,7 +1459,13 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   node as focus node, duplicates preserved, 1024-node result cap),
   `shnex:findFirst`/`shnex:matchAll` (explicitly typed `sh:NodeShape` with
   the same filter-shape restrictions, optional `shnex:nodes`, 1024-node input
-  cap; `matchAll` returns `(true)` for empty input). Every leaf path IRI must remain under
+  cap; `matchAll` returns `(true)` for empty input), `shnex:nodesMatching`
+  (explicitly typed `sh:NodeShape`; scans distinct graph nodes with a
+  1024-node cap and returns conforming nodes deterministically sorted), and
+  `shnex:conformsToShape` (RDF list of two node-expression arguments each
+  producing at most one value; shape must resolve to a shape IRI with the
+  same explicit `sh:NodeShape`/no-targets/rules/patterns restrictions; empty
+  argument yields empty, otherwise `(true)`/`(false)`). Every leaf path IRI must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`, or
   `sh:pattern` (patterns are not evaluated inside filter shapes); their
@@ -1474,8 +1480,7 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   filter-shape graphs and property paths) is capped at 1024 validation
   visits per document; order-sensitive sequence inputs/results are capped at
   1024 nodes. Unsupported SHACL 1.2 operators
-  (`shnex:nodesMatching`/`conformsToShape` and custom node-expression
-  functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
+  (custom node-expression functions), `sh:nodeByExpression`, `shnex:` predicates outside a supported
   expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function
   references, zero-argument function calls, and extra/mixed expression

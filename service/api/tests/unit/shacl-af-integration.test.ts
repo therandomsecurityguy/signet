@@ -413,7 +413,10 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:findFirst [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
   sh:expression [ shnex:matchAll [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ] ;
   sh:expression [ shnex:matchAll [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
+  sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ] ;
+  sh:expression [ shnex:conformsToShape ( sh:this <urn:example:ApprovedShape> ) ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
+<urn:example:ApprovedShape> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
   });
@@ -541,6 +544,30 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ sh:message "only a message" ] .
 `,
         /node expression is empty/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:nodesMatching [ sh:property [ sh:path <urn:sg:property:description> ] ] ] .
+`,
+        /shnex:nodesMatching must be an explicitly typed sh:NodeShape/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:conformsToShape ( sh:this ) ] .
+`,
+        /shnex:conformsToShape argument list/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:conformsToShape ( sh:this "not-a-shape" ) ] .
+`,
+        /shnex:conformsToShape shape argument must produce an IRI/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .

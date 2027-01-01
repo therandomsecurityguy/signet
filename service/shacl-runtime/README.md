@@ -11,7 +11,7 @@ alternative, zero-or-more, one-or-more, zero-or-one — `sh:union`/
 and bounded SHACL 1.2 `shnex:` operators `exists`, lazy `if`/`then`/`else`,
 `var`, `concat` with constant list expressions, `filterShape`/`nodes`,
 `instancesOf`, `min`/`max`/`sum`, `EmptyExpression`, `limit`/`offset`,
-`orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`,
+`orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`,
 `distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`) — the
 features no in-process JS engine in the registry implements.
 
@@ -88,8 +88,9 @@ normalizes) and deterministic ordering. Errors are structured:
   `pathValues`/`focusNode`, `var`, `concat` with constant list expressions,
   `filterShape`/`nodes`, `instancesOf`, `min`/`max`/`sum`,
   `EmptyExpression`, `limit`/`offset`, `orderBy`/`desc`, `flatMap`,
-  `findFirst`/`matchAll`) with depth 16, exact-term matching, and 1024-node
-  result/traversal/aggregate/sequence bounds.
+  `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`) with depth 16,
+  exact-term matching, 1024-node result/traversal/aggregate/sequence bounds,
+  and a 16384-step per-evaluation budget.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, and untyped shapes inside filter shapes at registration and
