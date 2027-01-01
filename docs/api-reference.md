@@ -1442,7 +1442,11 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   only the sole literal `true` selects `shnex:then`), `shnex:distinct`,
   `shnex:remove` + `shnex:nodes`, `shnex:count`, `shnex:pathValues` with
   optional `shnex:focusNode` (reusing the bounded property-path grammar),
-  `shnex:var` (`"focusNode"` only; other names yield empty),
+  `shnex:var` (`"focusNode"` only; other names yield empty), `shnex:arg`
+  (parameter IRI or safe `xsd:integer`: named-function arguments resolve to
+  the passed node expression evaluated with empty scope; list-function
+  integer indexes return the pre-evaluated node; unresolved/out-of-scope keys
+  yield empty),
   `shnex:concat` (RDF list of 0–64 expressions, order preserved, 1024-node
   result cap), constant RDF list expressions (1–64 IRI/literal members),
   `shnex:filterShape` + `shnex:nodes` (same constraints as legacy filter
@@ -1468,7 +1472,15 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   one value; shape must resolve to a shape IRI with the same explicit
   `sh:NodeShape`/no-targets/rules/patterns/`sh:deactivated` restrictions;
   constant shape IRIs other than `sh:this` are validated at registration,
-  empty arguments yield empty, otherwise `(true)`/`(false)`). Every leaf path IRI must remain under
+  empty arguments yield empty, otherwise `(true)`/`(false)`), and custom
+  named/list parameter node-expression functions (`sh:NamedParameterExpressionFunction`
+  / `sh:ListParameterExpressionFunction` with exactly one `sh:bodyExpression`;
+  named functions declare 1–64 unique parameter paths, at least one key
+  parameter, globally disjoint key parameters outside reserved namespaces;
+  list functions accept 0–64 list arguments or a single-expression shorthand
+  and validate optional `shnex:argN` parameter docs; arguments/body share
+  evaluation budgets and fail closed on multi-valued/unknown/malformed
+  forms). Every leaf path IRI must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`,
   `sh:pattern`, or `sh:deactivated` (patterns are not evaluated inside filter
@@ -1483,15 +1495,18 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   lists at 0–64 expressions, and the total node-expression graph (including
   filter-shape graphs and property paths) is capped at 1024 validation
   visits per document; order-sensitive sequence inputs/results are capped at
-  1024 nodes. The runtime charges nested child evaluation, `nodesMatching`
+  1024 nodes; custom function bodies are validated node expressions and
+  `shnex:arg` follows the bounded parameter rules. The runtime charges nested
+  child evaluation, custom argument/body evaluation, `nodesMatching`
   triple scans, filter-shape graph traversal (deduplicated per shape within
   one validation), and shape candidate checks against a 16384-step
-  per-evaluation budget and a 65536-step cumulative per-validation budget. Unsupported SHACL 1.2 operators
-  (custom node-expression functions), `shnex:` predicates outside a supported
-  expression, list expressions with non-constant members/extra predicates,
+  per-evaluation budget and a 65536-step cumulative per-validation budget.
+  Unsupported built-in `sparql:` list-parameter node-expression functions,
+  `shnex:` predicates outside a supported expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function
-  references, zero-argument function calls, and extra/mixed expression
-  predicates are refused at registration. `sh:nodeByExpression` constraints
+  references, zero-argument `sh:SPARQLFunction` calls, and extra/mixed
+  expression predicates are refused at registration (custom list functions
+  support `()` and single-expression shorthand). `sh:nodeByExpression` constraints
   (node or property shapes) evaluate one or more supported node expressions
   with each value node as focus, require each output to be an IRI of a
   well-formed, non-deactivated shape (max 64 expressions per shape, 1024

@@ -53,6 +53,7 @@ const SHNEX_FIND_FIRST = `${SHNEX_NS}findFirst`;
 const SHNEX_MATCH_ALL = `${SHNEX_NS}matchAll`;
 const SHNEX_NODES_MATCHING = `${SHNEX_NS}nodesMatching`;
 const SHNEX_CONFORMS_TO_SHAPE = `${SHNEX_NS}conformsToShape`;
+const SHNEX_ARG = `${SHNEX_NS}arg`;
 
 const SH_THIS = `${SHACL_NS}this`;
 const DEACTIVATED = `${SHACL_NS}deactivated`;
@@ -75,6 +76,11 @@ const NODE_EXPRESSION_PATH_OPERATORS = new Set([
 ]);
 const EXPRESSION = `${SHACL_NS}expression`;
 const NODE_BY_EXPRESSION = `${SHACL_NS}nodeByExpression`;
+const BODY_EXPRESSION = `${SHACL_NS}bodyExpression`;
+const KEY_PARAMETER = `${SHACL_NS}keyParameter`;
+const NAMED_PARAMETER_EXPRESSION_FUNCTION = `${SHACL_NS}NamedParameterExpressionFunction`;
+const LIST_PARAMETER_EXPRESSION_FUNCTION = `${SHACL_NS}ListParameterExpressionFunction`;
+const RDFS_NS = 'http://www.w3.org/2000/01/rdf-schema#';
 const UNION = `${SHACL_NS}union`;
 const INTERSECTION = `${SHACL_NS}intersection`;
 const FILTER_SHAPE = `${SHACL_NS}filterShape`;
@@ -177,6 +183,7 @@ const SUPPORTED_SHNEX_PREDICATES = new Set([
   SHNEX_MATCH_ALL,
   SHNEX_NODES_MATCHING,
   SHNEX_CONFORMS_TO_SHAPE,
+  SHNEX_ARG,
 ]);
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
@@ -624,10 +631,254 @@ function validateNodeExpressionPath(
   validateNodeExpressionPath(store, operatorQuad.object, context, budget, depth + 1, label);
 }
 
+type NamedExpressionFunctionInfo = {
+  iri: string;
+  body: Term;
+  parameters: Set<string>;
+  keyParameters: Set<string>;
+};
+
+type ListExpressionFunctionInfo = {
+  iri: string;
+  body: Term;
+};
+
+type NodeExpressionFunctionRegistry = {
+  sparqlIris: Set<string>;
+  namedByKey: Map<string, NamedExpressionFunctionInfo>;
+  listByIri: Map<string, ListExpressionFunctionInfo>;
+};
+
+function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFunctionRegistry {
+  const sparqlIris = new Set(
+    store
+      .getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)
+      .map((quad) => quad.subject.value),
+  );
+  const namedSubjects = store.getQuads(null, RDF_TYPE_PREDICATE, NAMED_PARAMETER_EXPRESSION_FUNCTION, null);
+  const listSubjects = store.getQuads(null, RDF_TYPE_PREDICATE, LIST_PARAMETER_EXPRESSION_FUNCTION, null);
+  const namedIris = new Set(namedSubjects.map((quad) => `${quad.subject.termType}:${quad.subject.value}`));
+  const listIris = new Set(listSubjects.map((quad) => `${quad.subject.termType}:${quad.subject.value}`));
+  for (const bodyQuad of store.getQuads(null, BODY_EXPRESSION, null, null)) {
+    const key = `${bodyQuad.subject.termType}:${bodyQuad.subject.value}`;
+    if (!namedIris.has(key) && !listIris.has(key)) {
+      throw new TurtlePolicyError(
+        'sh:bodyExpression is only supported on custom named/list parameter expression function IRIs.',
+      );
+    }
+  }
+  const allFunctionKeys = new Set<string>([...namedIris, ...listIris]);
+  for (const key of allFunctionKeys) {
+    const colon = key.indexOf(':');
+    const termType = key.slice(0, colon);
+    const value = key.slice(colon + 1);
+    if (termType !== 'NamedNode') {
+      throw new TurtlePolicyError('Custom node expression functions must be named IRIs.');
+    }
+    if (namedIris.has(key) && listIris.has(key)) {
+      throw new TurtlePolicyError(
+        `Custom node expression function ${value} cannot be both named-parameter and list-parameter.`,
+      );
+    }
+    if (sparqlIris.has(value)) {
+      throw new TurtlePolicyError(
+        `Custom node expression function ${value} cannot also be a sh:SPARQLFunction.`,
+      );
+    }
+  }
+  const namedByKey = new Map<string, NamedExpressionFunctionInfo>();
+  const listByIri = new Map<string, ListExpressionFunctionInfo>();
+  for (const typeQuad of namedSubjects) {
+    const fn = typeQuad.subject;
+    if (fn.termType !== 'NamedNode') continue;
+    const bodies = store.getQuads(fn, BODY_EXPRESSION, null, null);
+    if (bodies.length !== 1) {
+      throw new TurtlePolicyError(
+        `Custom named parameter function ${fn.value} must declare exactly one sh:bodyExpression.`,
+      );
+    }
+    const parameterQuads = store.getQuads(fn, PARAMETER, null, null);
+    if (parameterQuads.length < 1 || parameterQuads.length > MAX_NODE_EXPRESSION_LIST_ITEMS) {
+      throw new TurtlePolicyError(
+        `Custom named parameter function ${fn.value} must declare between 1 and ${MAX_NODE_EXPRESSION_LIST_ITEMS} sh:parameter values.`,
+      );
+    }
+    const parameters = new Set<string>();
+    const keyParameters = new Set<string>();
+    for (const parameterQuad of parameterQuads) {
+      const parameter = parameterQuad.object;
+      if (parameter.termType === 'Literal') {
+        throw new TurtlePolicyError(
+          `Custom named parameter function ${fn.value} sh:parameter must be a node, not a literal.`,
+        );
+      }
+      const paths = store.getQuads(parameter, PATH, null, null);
+      if (paths.length !== 1 || paths[0]?.object.termType !== 'NamedNode') {
+        throw new TurtlePolicyError(
+          `Custom named parameter function ${fn.value} parameters must declare exactly one IRI sh:path.`,
+        );
+      }
+      const path = paths[0].object.value;
+      if (
+        path.startsWith(SHACL_NS) ||
+        path.startsWith(SHNEX_NS) ||
+        path.startsWith(RDF_NS) ||
+        path.startsWith(RDFS_NS)
+      ) {
+        throw new TurtlePolicyError(
+          `Custom named parameter function ${fn.value} parameter path ${path} must not use a reserved namespace.`,
+        );
+      }
+      if (parameters.has(path)) {
+        throw new TurtlePolicyError(
+          `Custom named parameter function ${fn.value} declares duplicate parameter path ${path}.`,
+        );
+      }
+      const keyValues = store.getQuads(parameter, KEY_PARAMETER, null, null);
+      if (keyValues.length > 1) {
+        throw new TurtlePolicyError(
+          `Custom named parameter function ${fn.value} parameter ${path} must declare at most one sh:keyParameter boolean.`,
+        );
+      }
+      if (keyValues.length === 1) {
+        const keyValue = keyValues[0]!.object;
+        if (
+          keyValue.termType !== 'Literal' ||
+          keyValue.datatype.value !== XSD_BOOLEAN ||
+          !['true', 'false', '1', '0'].includes(keyValue.value)
+        ) {
+          throw new TurtlePolicyError(
+            `Custom named parameter function ${fn.value} sh:keyParameter must be an xsd:boolean literal.`,
+          );
+        }
+        if (keyValue.value === 'true' || keyValue.value === '1') {
+          keyParameters.add(path);
+        }
+      }
+      parameters.add(path);
+    }
+    if (keyParameters.size < 1) {
+      throw new TurtlePolicyError(
+        `Custom named parameter function ${fn.value} must declare at least one key parameter (sh:keyParameter true).`,
+      );
+    }
+    for (const keyParameter of keyParameters) {
+      if (namedByKey.has(keyParameter)) {
+        throw new TurtlePolicyError(
+          `Custom named parameter key parameter ${keyParameter} is declared by more than one function.`,
+        );
+      }
+      namedByKey.set(keyParameter, {
+        iri: fn.value,
+        body: bodies[0]!.object,
+        parameters,
+        keyParameters,
+      });
+    }
+  }
+  for (const typeQuad of listSubjects) {
+    const fn = typeQuad.subject;
+    if (fn.termType !== 'NamedNode') continue;
+    const bodies = store.getQuads(fn, BODY_EXPRESSION, null, null);
+    if (bodies.length !== 1) {
+      throw new TurtlePolicyError(
+        `Custom list parameter function ${fn.value} must declare exactly one sh:bodyExpression.`,
+      );
+    }
+    const parameterQuads = store.getQuads(fn, PARAMETER, null, null);
+    if (parameterQuads.length > MAX_NODE_EXPRESSION_LIST_ITEMS) {
+      throw new TurtlePolicyError(
+        `Custom list parameter function ${fn.value} declares too many sh:parameter values.`,
+      );
+    }
+    const seenPaths = new Set<string>();
+    for (const parameterQuad of parameterQuads) {
+      const parameter = parameterQuad.object;
+      if (parameter.termType === 'Literal') {
+        throw new TurtlePolicyError(
+          `Custom list parameter function ${fn.value} sh:parameter must be a node, not a literal.`,
+        );
+      }
+      const paths = store.getQuads(parameter, PATH, null, null);
+      if (paths.length !== 1 || paths[0]?.object.termType !== 'NamedNode') {
+        throw new TurtlePolicyError(
+          `Custom list parameter function ${fn.value} parameters must declare exactly one IRI sh:path.`,
+        );
+      }
+      const path = paths[0].object.value;
+      const match = /^http:\/\/www\.w3\.org\/ns\/shacl-node-expr#arg(0|[1-9][0-9]*)$/.exec(path);
+      if (!match) {
+        throw new TurtlePolicyError(
+          `Custom list parameter function ${fn.value} parameter path must be shnex:argN with a nonnegative integer N.`,
+        );
+      }
+      const index = Number(match[1]);
+      if (!Number.isSafeInteger(index) || index >= MAX_NODE_EXPRESSION_LIST_ITEMS) {
+        throw new TurtlePolicyError(
+          `Custom list parameter function ${fn.value} parameter index must be less than ${MAX_NODE_EXPRESSION_LIST_ITEMS}.`,
+        );
+      }
+      if (seenPaths.has(path)) {
+        throw new TurtlePolicyError(
+          `Custom list parameter function ${fn.value} declares duplicate parameter path ${path}.`,
+        );
+      }
+      seenPaths.add(path);
+    }
+    listByIri.set(fn.value, { iri: fn.value, body: bodies[0]!.object });
+  }
+  for (const key of namedByKey.keys()) {
+    if (sparqlIris.has(key) || listByIri.has(key)) {
+      throw new TurtlePolicyError(
+        `Custom named parameter key parameter ${key} collides with a declared function IRI.`,
+      );
+    }
+  }
+  return {
+    sparqlIris,
+    namedByKey,
+    listByIri,
+  };
+}
+
+function readCustomListFunctionArguments(
+  store: Store,
+  objectTerm: Term,
+  context: string,
+  label: string,
+): Term[] {
+  if (objectTerm.termType === 'NamedNode' && objectTerm.value === RDF_NIL) return [];
+  if (objectTerm.termType === 'BlankNode') {
+    const headQuads = store.getQuads(objectTerm, null, null, null);
+    const hasListPredicate = headQuads.some(
+      (quad) => quad.predicate.value === RDF_FIRST || quad.predicate.value === RDF_REST,
+    );
+    if (hasListPredicate) {
+      if (
+        headQuads.some(
+          (quad) => quad.predicate.value !== RDF_FIRST && quad.predicate.value !== RDF_REST,
+        )
+      ) {
+        throw new TurtlePolicyError(
+          `${context} ${label} node may declare only rdf:first and rdf:rest.`,
+        );
+      }
+      return readNodeExpressionList(
+        store,
+        objectTerm,
+        context,
+        label,
+        MAX_NODE_EXPRESSION_LIST_ITEMS,
+      );
+    }
+  }
+  return [objectTerm];
+}
+
 function validateShnexNodeExpression(
   store: Store,
   quads: Array<{ predicate: Term; object: Term }>,
-  functionIris: ReadonlySet<string>,
+  functions: NodeExpressionFunctionRegistry,
   context: string,
   budget: { visits: number },
   depth: number,
@@ -644,7 +895,7 @@ function validateShnexNodeExpression(
     }
     if (!SUPPORTED_SHNEX_PREDICATES.has(quad.predicate.value)) {
       throw new TurtlePolicyError(
-        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, and conformsToShape.`,
+        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, arg, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, and conformsToShape.`,
       );
     }
   }
@@ -664,7 +915,7 @@ function validateShnexNodeExpression(
     validateNodeExpression(
       store,
       node,
-      functionIris,
+      functions,
       context,
       budget,
       nextDepth,
@@ -672,6 +923,22 @@ function validateShnexNodeExpression(
       expressionNodes,
     );
 
+  if (keys.has(SHNEX_ARG)) {
+    requireExactKeys([SHNEX_ARG], 'shnex:arg');
+    const value = predicateValues(SHNEX_ARG)[0]!;
+    const validIri = value.termType === 'NamedNode';
+    const validInteger =
+      value.termType === 'Literal' &&
+      value.datatype.value === XSD_INTEGER &&
+      /^-?[0-9]+$/.test(value.value) &&
+      Number.isSafeInteger(Number(value.value));
+    if (!validIri && !validInteger) {
+      throw new TurtlePolicyError(
+        `${context} shnex:arg node expression requires one parameter IRI or safe xsd:integer literal.`,
+      );
+    }
+    return;
+  }
   if (keys.has(SHNEX_VAR)) {
     requireExactKeys([SHNEX_VAR], 'shnex:var');
     const value = predicateValues(SHNEX_VAR)[0]!;
@@ -941,14 +1208,14 @@ function validateShnexNodeExpression(
     return;
   }
   throw new TurtlePolicyError(
-    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum, shnex:limit, shnex:offset, shnex:orderBy/desc, shnex:flatMap, shnex:findFirst, shnex:matchAll, shnex:nodesMatching, or shnex:conformsToShape.`,
+    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, shnex:pathValues/focusNode, shnex:var, shnex:arg, shnex:concat, shnex:filterShape/nodes, shnex:instancesOf, shnex:min/max/sum, shnex:limit, shnex:offset, shnex:orderBy/desc, shnex:flatMap, shnex:findFirst, shnex:matchAll, shnex:nodesMatching, or shnex:conformsToShape.`,
   );
 }
 
 function validateNodeExpression(
   store: Store,
   expression: Term,
-  functionIris: ReadonlySet<string>,
+  functions: NodeExpressionFunctionRegistry,
   context: string,
   budget: { visits: number },
   depth: number,
@@ -1034,7 +1301,7 @@ function validateNodeExpression(
     validateShnexNodeExpression(
       store,
       quads,
-      functionIris,
+      functions,
       context,
       budget,
       depth,
@@ -1061,7 +1328,7 @@ function validateNodeExpression(
     validateNodeExpression(
       store,
       nodesExpressions[0]!.object,
-      functionIris,
+      functions,
       context,
       budget,
       depth + 1,
@@ -1104,7 +1371,7 @@ function validateNodeExpression(
       validateNodeExpression(
         store,
         item,
-        functionIris,
+        functions,
         context,
         budget,
         depth + 1,
@@ -1126,25 +1393,105 @@ function validateNodeExpression(
     return;
   }
 
+  const namedKeyMatches = quads.filter(
+    (quad) =>
+      quad.predicate.termType === 'NamedNode' &&
+      functions.namedByKey.has(quad.predicate.value),
+  );
+  if (namedKeyMatches.length > 0) {
+    const matched = namedKeyMatches[0]!;
+    if (matched.predicate.termType !== 'NamedNode') {
+      throw new TurtlePolicyError(`${context} invalid custom named parameter predicate.`);
+    }
+    const fn = functions.namedByKey.get(matched.predicate.value)!;
+    if (
+      namedKeyMatches.some(
+        (quad) =>
+          quad.predicate.termType !== 'NamedNode' ||
+          functions.namedByKey.get(quad.predicate.value) !== fn,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} custom named parameter expression cannot combine key parameters from multiple functions.`,
+      );
+    }
+    const counts = new Map<string, number>();
+    for (const quad of quads) {
+      if (quad.predicate.termType !== 'NamedNode' || !fn.parameters.has(quad.predicate.value)) {
+        throw new TurtlePolicyError(
+          `${context} custom named parameter expression for ${fn.iri} uses undeclared parameter predicate ${quad.predicate.value}.`,
+        );
+      }
+      const count = (counts.get(quad.predicate.value) ?? 0) + 1;
+      counts.set(quad.predicate.value, count);
+      if (count > 1) {
+        throw new TurtlePolicyError(
+          `${context} custom named parameter expression for ${fn.iri} must provide exactly one value per parameter (${quad.predicate.value}).`,
+        );
+      }
+    }
+    if (
+      !quads.some(
+        (quad) =>
+          quad.predicate.termType === 'NamedNode' && fn.keyParameters.has(quad.predicate.value),
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} custom named parameter expression for ${fn.iri} requires a key parameter.`,
+      );
+    }
+    for (const quad of quads) {
+      validateNodeExpression(
+        store,
+        quad.object,
+        functions,
+        context,
+        budget,
+        depth + 1,
+        expressionPathSubjects,
+        expressionNodes,
+      );
+    }
+    return;
+  }
+
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, conformsToShape).`,
+      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction or custom node-expression function call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, arg, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, conformsToShape).`,
     );
   }
   const fnQuad = quads[0]!;
-  if (fnQuad.predicate.termType !== 'NamedNode' || !functionIris.has(fnQuad.predicate.value)) {
+  const isSparqlFunction =
+    fnQuad.predicate.termType === 'NamedNode' && functions.sparqlIris.has(fnQuad.predicate.value);
+  const listFunction =
+    fnQuad.predicate.termType === 'NamedNode'
+      ? functions.listByIri.get(fnQuad.predicate.value)
+      : undefined;
+  if (!isSparqlFunction && !listFunction) {
     throw new TurtlePolicyError(
-      `${context} function expression must call a declared sh:SPARQLFunction (got ${fnQuad.predicate.value}).`,
+      `${context} function expression must call a declared sh:SPARQLFunction or custom node-expression function (got ${fnQuad.predicate.value}).`,
     );
   }
-  const args = readNodeExpressionList(
-    store,
-    fnQuad.object,
-    context,
-    `function-call argument list for ${fnQuad.predicate.value}`,
-    MAX_NODE_EXPRESSION_FUNCTION_ARGS,
-  );
-  if (args.length === 0) {
+  if (listFunction && allQuads.length !== 1) {
+    throw new TurtlePolicyError(
+      `${context} custom list parameter expression must be a blank node with exactly one function call triple and no sh:message or other predicates.`,
+    );
+  }
+  const args = listFunction
+    ? readCustomListFunctionArguments(
+        store,
+        fnQuad.object,
+        context,
+        `custom list function argument list for ${fnQuad.predicate.value}`,
+      )
+    : readNodeExpressionList(
+        store,
+        fnQuad.object,
+        context,
+        `function-call argument list for ${fnQuad.predicate.value}`,
+        MAX_NODE_EXPRESSION_FUNCTION_ARGS,
+      );
+  if (!listFunction && args.length === 0) {
     throw new TurtlePolicyError(
       `${context} function expression ${fnQuad.predicate.value} must pass at least one argument (zero-argument calls are not supported).`,
     );
@@ -1153,7 +1500,7 @@ function validateNodeExpression(
     validateNodeExpression(
       store,
       arg,
-      functionIris,
+      functions,
       context,
       budget,
       depth + 1,
@@ -1164,11 +1511,7 @@ function validateNodeExpression(
 }
 
 function validateNodeExpressions(store: Store): Set<string> {
-  const functionIris = new Set(
-    store
-      .getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)
-      .map((quad) => quad.subject.value),
-  );
+  const functions = buildNodeExpressionFunctionRegistry(store);
   const budget = { visits: 0 };
   const expressionPathSubjects = new Set<string>();
   const expressionNodes = new Set<string>();
@@ -1176,7 +1519,7 @@ function validateNodeExpressions(store: Store): Set<string> {
     validateNodeExpression(
       store,
       expressionQuad.object,
-      functionIris,
+      functions,
       `Shape ${expressionQuad.subject.value} sh:expression`,
       budget,
       0,
@@ -1197,8 +1540,20 @@ function validateNodeExpressions(store: Store): Set<string> {
     validateNodeExpression(
       store,
       nodeByExpressionQuad.object,
-      functionIris,
+      functions,
       `Shape ${nodeByExpressionQuad.subject.value} sh:nodeByExpression`,
+      budget,
+      0,
+      expressionPathSubjects,
+      expressionNodes,
+    );
+  }
+  for (const bodyQuad of store.getQuads(null, BODY_EXPRESSION, null, null)) {
+    validateNodeExpression(
+      store,
+      bodyQuad.object,
+      functions,
+      `Function ${bodyQuad.subject.value} sh:bodyExpression`,
       budget,
       0,
       expressionPathSubjects,
@@ -1217,7 +1572,7 @@ function validateNodeExpressions(store: Store): Set<string> {
       validateNodeExpression(
         store,
         values[0]!.object,
-        functionIris,
+        functions,
         `Rule on shape ${ruleQuad.subject.value} ${predicate.replace(SHACL_NS, 'sh:')}`,
         budget,
         0,
@@ -1230,7 +1585,7 @@ function validateNodeExpressions(store: Store): Set<string> {
     if (!quad.predicate.value.startsWith(SHNEX_NS)) continue;
     if (!expressionNodes.has(quad.subject.value)) {
       throw new TurtlePolicyError(
-        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression, sh:nodeByExpression, or sh:TripleRule node expression.`,
+        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression, sh:nodeByExpression, sh:bodyExpression, or sh:TripleRule node expression.`,
       );
     }
   }
