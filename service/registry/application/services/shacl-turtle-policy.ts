@@ -54,6 +54,8 @@ const SHNEX_MATCH_ALL = `${SHNEX_NS}matchAll`;
 const SHNEX_NODES_MATCHING = `${SHNEX_NS}nodesMatching`;
 const SHNEX_CONFORMS_TO_SHAPE = `${SHNEX_NS}conformsToShape`;
 
+const SH_THIS = `${SHACL_NS}this`;
+const DEACTIVATED = `${SHACL_NS}deactivated`;
 const TARGET_CLASS = `${SHACL_NS}targetClass`;
 const TARGET_NODE = `${SHACL_NS}targetNode`;
 const TARGET_OBJECTS_OF = `${SHACL_NS}targetObjectsOf`;
@@ -412,22 +414,27 @@ function validateFilterShape(
         `${context} filter-shape nesting exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit.`,
       );
     }
+    if (store.getQuads(node, DEACTIVATED, null, null).length > 0) {
+      throw new TurtlePolicyError(
+        `${context} ${label} filter shape must not declare sh:deactivated: deactivated shapes are not evaluated as filters.`,
+      );
+    }
     if (
       FILTER_SHAPE_TARGET_PREDICATES.some(
         (predicate) => store.getQuads(node, predicate, null, null).length > 0,
       )
     ) {
       throw new TurtlePolicyError(
-        `${context} filter shape must not declare SHACL targets; it is evaluated only as a node filter.`,
+        `${context} ${label} filter shape must not declare SHACL targets; it is evaluated only as a node filter.`,
       );
     }
     if (store.getQuads(node, PATTERN, null, null).length > 0) {
       throw new TurtlePolicyError(
-        `${context} filter shape must not use sh:pattern: the SHACL-AF runtime does not execute patterns inside filter shapes (RE2 patterns apply only to the validated publication), so a pattern would be silently ignored.`,
+        `${context} ${label} filter shape must not use sh:pattern: the SHACL-AF runtime does not execute patterns inside filter shapes (RE2 patterns apply only to the validated publication), so a pattern would be silently ignored.`,
       );
     }
     if (store.getQuads(node, RULE, null, null).length > 0) {
-      throw new TurtlePolicyError(`${context} filter shape must not declare sh:rule.`);
+      throw new TurtlePolicyError(`${context} ${label} filter shape must not declare sh:rule.`);
     }
     for (const predicate of FILTER_SHAPE_DIRECT_LINK_PREDICATES) {
       for (const quad of store.getQuads(node, predicate, null, null)) {
@@ -815,7 +822,7 @@ function validateShnexNodeExpression(
         `${context} shnex:conformsToShape shape argument must produce an IRI.`,
       );
     }
-    if (shapeExpression.termType === 'NamedNode') {
+    if (shapeExpression.termType === 'NamedNode' && shapeExpression.value !== SH_THIS) {
       validateFilterShape(
         store,
         shapeExpression,
@@ -1120,7 +1127,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll).`,
+      `${context} node expression must use one supported form: a constant, empty expression, list expression, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min/max/sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, conformsToShape).`,
     );
   }
   const fnQuad = quads[0]!;

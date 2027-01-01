@@ -415,10 +415,15 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:matchAll [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
   sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ] ;
   sh:expression [ shnex:conformsToShape ( sh:this <urn:example:ApprovedShape> ) ] ;
+  sh:expression [ shnex:conformsToShape ( sh:this sh:this ) ] ;
+  sh:expression [ shnex:conformsToShape ( sh:this ( <urn:example:ApprovedShape> ) ) ] ;
+  sh:expression [ shnex:conformsToShape ( sh:this <urn:example:FilterClassShape> ) ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
 <urn:example:ApprovedShape> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] .
+<urn:example:FilterClassShape> a sh:NodeShape ; sh:class <urn:example:ClassTargetShape> .
+<urn:example:ClassTargetShape> a sh:NodeShape ; sh:targetClass <urn:example:Thing> .
 `;
-    expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
+    expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 2 });
   });
 
   it('rejects malformed or unsupported shnex node expressions and misuse', () => {
@@ -568,6 +573,48 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:conformsToShape ( sh:this "not-a-shape" ) ] .
 `,
         /shnex:conformsToShape shape argument must produce an IRI/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:conformsToShape ( sh:this <urn:example:S> <urn:example:S> ) ] .
+`,
+        /shnex:conformsToShape argument list/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:conformsToShape ( sh:this <urn:example:UntypedShape> ) ] .
+<urn:example:UntypedShape> sh:property [ sh:path <urn:sg:property:a> ] .
+`,
+        /shnex:conformsToShape must be an explicitly typed sh:NodeShape/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:conformsToShape ( sh:this <urn:example:TargetShape> ) ] .
+<urn:example:TargetShape> a sh:NodeShape ; sh:targetClass <urn:example:Thing> .
+`,
+        /shnex:conformsToShape filter shape must not declare SHACL targets/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:deactivated true ] ] .
+`,
+        /shnex:nodesMatching filter shape must not declare sh:deactivated/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:nodesMatching [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:a> ; sh:deactivated true ] ] ] .
+`,
+        /shnex:nodesMatching filter shape must not declare sh:deactivated/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .

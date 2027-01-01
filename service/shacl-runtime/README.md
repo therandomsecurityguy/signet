@@ -90,12 +90,16 @@ normalizes) and deterministic ordering. Errors are structured:
   `EmptyExpression`, `limit`/`offset`, `orderBy`/`desc`, `flatMap`,
   `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`) with depth 16,
   exact-term matching, 1024-node result/traversal/aggregate/sequence bounds,
-  and a 16384-step per-evaluation budget.
+  a 16384-step per-evaluation budget, and a 65536-step cumulative
+  per-validation budget across top-level expressions. `nodesMatching` triple
+  scans, filter-shape graph traversal, nested child evaluations, and shape
+  candidate checks all consume that budget.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
-  rules, patterns, and untyped shapes inside filter shapes at registration and
-  validates the supported expression graph before any policy is stored; see
-  `docs/shacl-node-expression-compatibility.md` for the full matrix.
+  rules, patterns, `sh:deactivated`, and untyped shapes inside filter shapes
+  at registration and validates the supported expression graph before any
+  policy is stored; see `docs/shacl-node-expression-compatibility.md` for the
+  full matrix.
 - **Resource isolation is process-level.** Every validation runs in a worker
   subprocess (forkserver-preloaded, `engine`/`worker` imported once) under
   rlimits: memory cap (best-effort per platform), CPU backstop, bounded FDs,

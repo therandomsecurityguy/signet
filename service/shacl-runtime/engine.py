@@ -19,7 +19,7 @@ from pyshacl.errors import ReportableRuntimeError
 from rdflib import Graph, URIRef
 from rdflib.namespace import SH
 
-from expression_compat import install_pyshacl_node_expression_compat
+from expression_compat import install_pyshacl_node_expression_compat, shnex_validation_budget
 
 install_pyshacl_node_expression_compat()
 
@@ -119,12 +119,13 @@ def validate_payload(data_nquads: str, shapes_turtle: str) -> tuple[bool, list[d
         raise PayloadError("DATA_PARSE_ERROR", f"Data N-Quads failed to parse: {err}") from err
 
     try:
-        conforms, report, _ = pyshacl.validate(
-            data_graph=data_graph,
-            shacl_graph=shapes_graph,
-            # EXPLICIT: without advanced=True pyshacl skips rules and functions.
-            advanced=True,
-        )
+        with shnex_validation_budget():
+            conforms, report, _ = pyshacl.validate(
+                data_graph=data_graph,
+                shacl_graph=shapes_graph,
+                # EXPLICIT: without advanced=True pyshacl skips rules and functions.
+                advanced=True,
+            )
     except ReportableRuntimeError as err:
         raise ValidationFailureError(str(err)) from err
     if type(report).__name__ == "ValidationFailure":
