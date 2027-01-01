@@ -1420,8 +1420,8 @@ ex:recursive a sh:NamedParameterExpressionFunction ;
     assert body["error"]["code"] == "VALIDATION_FAILURE"
 
     chain_defs = []
-    for index in range(20):
-        body_expr = "sh:this" if index == 19 else f'[ ex:chain{index + 1} "x" ]'
+    for index in range(17):
+        body_expr = "sh:this" if index == 16 else f'[ ex:chain{index + 1} "x" ]'
         chain_defs.append(
             f"""ex:chain{index} a sh:ListParameterExpressionFunction ;
     sh:bodyExpression {body_expr} ."""

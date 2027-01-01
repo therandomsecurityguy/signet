@@ -823,16 +823,16 @@ def _evaluate_shnex_expression(
             and value.language is None
         ):
             lexical = str(value)
-            if not (
-                lexical
-                and lexical.isascii()
-                and lexical.isdigit()
-                and len(lexical) <= 16
-            ):
+            if not (lexical and lexical.isascii() and lexical.isdigit()):
                 raise ReportableRuntimeError(
                     "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
                 )
-            index = int(lexical)
+            significant = lexical.lstrip("0") or "0"
+            if len(significant) > 16:
+                raise ReportableRuntimeError(
+                    "A shnex:arg integer literal is outside the supported safe range."
+                )
+            index = int(significant)
             if index > MAX_SHNEX_SAFE_INTEGER:
                 raise ReportableRuntimeError(
                     "A shnex:arg integer literal is outside the supported safe range."
@@ -1326,7 +1326,7 @@ def _nodes_from_node_expression_inner(
             if isinstance(pred, URIRef) and pred in functions["named_by_key"]
         ]
         if list_matches or key_matches:
-            if recurse_depth > MAX_SHNEX_EXPRESSION_DEPTH:
+            if recurse_depth >= MAX_SHNEX_EXPRESSION_DEPTH:
                 raise ReportableRuntimeError(
                     f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
                 )
