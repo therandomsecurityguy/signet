@@ -231,9 +231,10 @@ rotation. Delegated targets require paired snapshot/timestamp roles and are
 resolved in TUF pre-order with bounded path scopes and terminating semantics.
 It is a bounded TUF-style subset, not a full TUF repository or automatic
 replacement for `PUBLIC_KEY`. Local clients can use the bounded operator CLI
-staged updater (`registry-operator tuf staged check|stage|apply|status|discard`)
+staged updater (`registry-operator tuf staged check|stage|apply|status|discard|prune`)
 with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
-recovery, high-water checks, and non-atomic remote client-state custody
+recovery, high-water checks, explicit bounded old-generation pruning
+(`--keep <n> [--dry-run]`), and non-atomic remote client-state custody
 publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
 `security/tuf-interop-vectors/`. Standard external-updater compatibility is

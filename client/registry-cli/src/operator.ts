@@ -159,7 +159,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'timestamp-renew' | 'signer-serve' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear' | 'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard';
+      action: 'status' | 'timestamp-renew' | 'signer-serve' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear' | 'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard' | 'staged-prune';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -313,18 +313,19 @@ export function parseArgs(argv: string[]): CliCommand {
     const subAction = rest[0];
     const nested: Record<
       string,
-      'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard'
+      'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard' | 'staged-prune'
     > = {
       check: 'staged-check',
       stage: 'staged-stage',
       apply: 'staged-apply',
       status: 'staged-status',
       discard: 'staged-discard',
+      prune: 'staged-prune',
     };
     const resolved = subAction !== undefined ? nested[subAction] : undefined;
     if (!resolved) {
       throw new Error(
-        `Usage: registry-operator tuf staged check|stage|apply|status|discard [--options]${subAction ? ` (unknown action ${subAction})` : ''}`,
+        `Usage: registry-operator tuf staged check|stage|apply|status|discard|prune [--options]${subAction ? ` (unknown action ${subAction})` : ''}`,
       );
     }
     return { group: 'tuf', action: resolved, args: parseOptions(rest.slice(1)) };

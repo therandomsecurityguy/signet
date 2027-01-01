@@ -168,7 +168,8 @@ For the readiness battery and safe-to-use read surfaces, see
   verification plus bounded refresh/update/fetch/install-state tooling
   (including nested target install, verification, scan, and pruning), a
   bounded local staged updater with immutable generations/lock/journal
-  recovery, a checked-in `python-tuf` interoperability fixture corpus, a
+  recovery and explicit bounded old-generation pruning, a checked-in
+  `python-tuf` interoperability fixture corpus, a
   checked-in standard-profile external-updater fixture using
   `signet.mirrors_role` extended mirrors authorization and exercised by the real
   `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters (with literal multi-segment

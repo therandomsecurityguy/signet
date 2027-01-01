@@ -195,9 +195,11 @@ Verify the publication before relying on the artifact.
   declares those roles). Disabled or unbootstrapped TUF repositories fail
   explicitly; TUF writes (bootstrap/root/targets/delegated/snapshot/timestamp)
   stay API-only. The local operator CLI (`registry-operator tuf staged
-  check|stage|apply|status|discard`) provides a bounded local staged updater
-  with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
-  recovery, high-water checks, and non-atomic remote client-state publication;
+  check|stage|apply|status|discard|prune`) provides a bounded local staged
+  updater with immutable `.tuf-generations/<generation_id>/` generations,
+  lock/journal recovery, high-water checks, explicit bounded old-generation
+  pruning with lineage retention/dry-run, and non-atomic remote client-state
+  publication;
   the checked-in `python-tuf` interoperability fixture corpus lives under
   `security/tuf-interop-vectors/`; standard external-updater compatibility is
   started with a separate four-role Ed25519-profile fixture exercised by the

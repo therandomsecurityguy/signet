@@ -12171,6 +12171,246 @@ describe('TUF update CLI command', () => {
     ]);
   });
 
+  it('prunes inactive immutable TUF generations with lineage retention and dry-run safety', async () => {
+    const repo = createUpdateCliRepository();
+    const files1 = await writeUpdateFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const files2 = await writeUpdateFiles({
+      'root.json': repo.root2.text,
+      'mirrors.json': repo.mirrors2.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-staged-prune-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const fetchFn = makeFetch(updateRoutes(repo), []);
+    const log = () => {};
+    const stageAndApply = async (
+      files: Record<string, string>,
+      rootSha256: string,
+      targetPaths: string[],
+    ): Promise<string> => {
+      const staged = await runTufCommand(
+        cliEnv,
+        'staged-stage',
+        {
+          root: files['root.json']!,
+          'root-sha256': rootSha256,
+          mirrors: files['mirrors.json']!,
+          'output-dir': outputDir,
+          'target-path': targetPaths,
+          now: NOW,
+        },
+        { fetchFn, log },
+      );
+      expect(staged).toMatchObject({ valid: true, reason: 'staged' });
+      const applied = await runTufCommand(
+        cliEnv,
+        'staged-apply',
+        { 'output-dir': outputDir, now: NOW },
+        { fetchFn, log },
+      );
+      expect(applied).toMatchObject({ valid: true, reason: 'applied' });
+      return (applied as { generation_id: string }).generation_id;
+    };
+
+    const gen1 = await stageAndApply(
+      files1,
+      repo.root1.document_sha256,
+      [repo.alphaPath, repo.betaPath],
+    );
+    const gen2 = await stageAndApply(files2, repo.root2.document_sha256, [repo.alphaPath]);
+    const gen3 = await stageAndApply(files2, repo.root2.document_sha256, [repo.alphaPath]);
+    expect(new Set([gen1, gen2, gen3]).size).toBe(3);
+
+    expect(parseArgs(['tuf', 'staged', 'prune', '--output-dir', outputDir])).toMatchObject({
+      group: 'tuf',
+      action: 'staged-prune',
+    });
+    const generationsDir = path.join(outputDir, '.tuf-generations');
+    const entriesBeforeDryRun = (await readdir(generationsDir)).sort();
+
+    const dryRun = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': outputDir, keep: '1', 'dry-run': true },
+      { fetchFn, log },
+    );
+    expect(dryRun).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      changed: false,
+      dry_run: true,
+      keep: 1,
+      active_generation_id: gen3,
+      kept_generation_ids: [gen2, gen3].sort(),
+      pruned_generation_ids: [gen1],
+    });
+    expect((await readdir(generationsDir)).sort()).toEqual(entriesBeforeDryRun);
+    expect((await lstat(path.join(generationsDir, gen1))).isDirectory()).toBe(true);
+    await expect(lstat(path.join(generationsDir, 'updater.lock'))).rejects.toThrow();
+
+    const pruned = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': outputDir, keep: '1' },
+      { fetchFn, log },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      changed: true,
+      dry_run: false,
+      keep: 1,
+      active_generation_id: gen3,
+      kept_generation_ids: [gen2, gen3].sort(),
+      pruned_generation_ids: [gen1],
+    });
+    await expect(lstat(path.join(generationsDir, gen1))).rejects.toThrow();
+    expect((await lstat(path.join(generationsDir, gen2))).isDirectory()).toBe(true);
+    expect((await lstat(path.join(generationsDir, gen3))).isDirectory()).toBe(true);
+
+    const noop = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': outputDir, keep: '1' },
+      { fetchFn, log },
+    );
+    expect(noop).toMatchObject({
+      valid: true,
+      reason: 'none',
+      changed: false,
+      pruned_generation_ids: [],
+      kept_generation_ids: [gen2, gen3].sort(),
+    });
+
+    const keepZero = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': outputDir, keep: '0' },
+      { fetchFn, log },
+    );
+    expect(keepZero).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      changed: true,
+      keep: 0,
+      active_generation_id: gen3,
+      kept_generation_ids: [gen3],
+      pruned_generation_ids: [gen2],
+    });
+    await expect(lstat(path.join(generationsDir, gen2))).rejects.toThrow();
+    expect((await lstat(path.join(generationsDir, gen3))).isDirectory()).toBe(true);
+    expect(
+      JSON.parse(await readFile(path.join(generationsDir, 'active.json'), 'utf8')),
+    ).toMatchObject({ generation_id: gen3 });
+
+    const stagedPending = await runTufCommand(
+      cliEnv,
+      'staged-stage',
+      {
+        root: files2['root.json']!,
+        'root-sha256': repo.root2.document_sha256,
+        mirrors: files2['mirrors.json']!,
+        'output-dir': outputDir,
+        'target-path': [repo.alphaPath],
+        now: NOW,
+      },
+      { fetchFn, log },
+    );
+    expect(stagedPending).toMatchObject({ valid: true, reason: 'staged' });
+    const withPending = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': outputDir, keep: '1' },
+      { fetchFn, log },
+    );
+    expect(withPending).toMatchObject({
+      valid: true,
+      reason: 'none',
+      changed: false,
+      active_generation_id: gen3,
+      kept_generation_ids: [gen3],
+      pruned_generation_ids: [],
+    });
+    expect(
+      (await lstat(path.join(generationsDir, 'pending', 'generation.json'))).isFile(),
+    ).toBe(true);
+    await runTufCommand(
+      cliEnv,
+      'staged-discard',
+      { 'output-dir': outputDir },
+      { fetchFn, log },
+    );
+
+    const status = await runTufCommand(
+      cliEnv,
+      'staged-status',
+      { 'output-dir': outputDir, now: NOW },
+      { fetchFn, log },
+    );
+    expect(status).toMatchObject({
+      valid: true,
+      reason: 'ready',
+      has_active: true,
+      active: { generation_id: gen3 },
+    });
+  });
+
+  it('fails closed on inconsistent TUF generation stores and validates prune input', async () => {
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-staged-prune-invalid-'));
+    tempDirs.push(outDir);
+    const log = () => {};
+    const missingOutput = path.join(outDir, 'missing');
+    const empty = await runTufCommand(
+      cliEnv,
+      'staged-prune',
+      { 'output-dir': missingOutput },
+      { log },
+    );
+    expect(empty).toMatchObject({
+      valid: true,
+      reason: 'none',
+      changed: false,
+      active_generation_id: null,
+      kept_generation_ids: [],
+      pruned_generation_ids: [],
+    });
+    await expect(lstat(missingOutput)).rejects.toThrow();
+
+    const generationsDir = path.join(outDir, 'orphaned', '.tuf-generations');
+    await mkdir(path.join(generationsDir, 'a'.repeat(64)), { recursive: true });
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-prune',
+        { 'output-dir': path.join(outDir, 'orphaned'), 'dry-run': true },
+        { log },
+      ),
+    ).rejects.toThrow(/TUF_GENERATION_CORRUPT/);
+
+    const recoveryDir = path.join(outDir, 'recovery', '.tuf-generations');
+    await mkdir(path.join(recoveryDir, '.stage-incomplete'), { recursive: true });
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-prune',
+        { 'output-dir': path.join(outDir, 'recovery'), 'dry-run': true },
+        { log },
+      ),
+    ).rejects.toThrow(/TUF_STAGED_UPDATE_RECOVERY_REQUIRED/);
+
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-prune',
+        { 'output-dir': path.join(outDir, 'orphaned'), keep: '65' },
+        { log },
+      ),
+    ).rejects.toThrow(/between 0 and 64/);
+  });
+
 });
 
 describe('TUF path and glob parity vectors', () => {

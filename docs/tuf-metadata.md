@@ -1012,7 +1012,7 @@ compatibility. In particular, it does not provide:
 
 - a complete TUF updater protocol interoperable with external
   `python-tuf`/`go-tuf` updaters beyond the bounded local staged updater
-  (`tuf staged check|stage|apply|status|discard`, immutable generation layout,
+  (`tuf staged check|stage|apply|status|discard|prune`, immutable generation layout,
   lock/journal recovery, high-water checks, and fixture corpus) and the
   bounded refresh + verified target-batch orchestration, or online signing of
   roles beyond timestamp / built-in production key custody (bounded
@@ -1047,7 +1047,8 @@ compatibility. In particular, it does not provide:
   consumption of Signet mirrors metadata, cross-canonicalization
   compatibility for PEM key encodings including Ed448/Signet ML-DSA external
   formats, arbitrary updater plugin/profile behavior), two-phase local/remote
-  commit, automatic old-generation deletion/retention, distributed lock
+  commit, automatic old-generation deletion/retention (explicit bounded
+  `tuf staged prune --keep <n> [--dry-run]` is implemented), distributed lock
   fencing, online signing of root/targets/snapshot/mirrors roles, built-in
   production key custody, and automatic key rotation/repair remain follow-up
   work (online timestamp renewal through an external signer seam, schedulers,
@@ -2785,6 +2786,19 @@ Phases and CLI commands:
   `valid: false` with a reason.
 - `registry-operator tuf staged discard --output-dir <dir>` — holds the lock,
   recovers journals/staging temp, and removes only `pending/`.
+- `registry-operator tuf staged prune --output-dir <dir> [--keep <n>]
+  [--dry-run]` — holds the lock (except read-only dry-run) and recovers
+  journals/staging temp, then keeps the active generation plus up to `--keep`
+  (default 1, 0..64) archived generations along the manifest
+  `previous_generation_id` lineage and removes other 64-hex generation
+  directories via the bounded safe tree remover (`pruneTufGenerations`).
+  `pending/`, `active.json`, lock/journal/temp entries, and unknown entries are
+  never touched; dry-run writes nothing and reports `reason: "planned"` with
+  kept/pruned lists, failing closed on locks or recovery-needed state. Prune
+  fails closed on orphaned generation directories without an active pointer,
+  corrupt/cyclic lineage manifests, digest mismatches, or symlink/non-directory
+  64-hex entries, and real removal is not one crash-atomic multi-directory
+  transaction.
 
 Both SDKs expose the staged helpers (`checkTufStagedUpdate`/
 `createTufStagedUpdate`/`verifyTufStagedUpdate`/`parseTufGenerationManifest`/
@@ -2796,7 +2810,8 @@ validation and verification fail closed with `TUF_STAGED_UPDATE_INVALID`,
 `TUF_GENERATION_CORRUPT`, `TUF_GENERATION_CONFLICT`,
 `TUF_APPLY_TRANSACTION_INVALID`, `TUF_STAGED_UPDATE_PENDING`,
 `TUF_STAGED_UPDATE_NONE`, `TUF_STAGED_UPDATE_STALE`, `TUF_STAGED_UPDATE_APPLY_FAILED`,
-`TUF_UPDATER_LOCKED`, or propagated TUF verification reasons. Bounds: manifest
+`TUF_STAGED_UPDATE_RECOVERY_REQUIRED`, `TUF_UPDATER_LOCKED`, or propagated TUF
+verification reasons. Bounds: manifest
 1 MiB, 512 files, 16 MiB per file, 256 MiB total, 256 install-state targets, 129
 metadata entries, directory walk depth 20 / 2048 entries. Pure SDK
 verification rejects non-canonical/schema-invalid manifests, missing/mismatched
@@ -2978,5 +2993,6 @@ over a TUF target entry.
   online
   signing of roles beyond timestamp, built-in production key custody/automatic
   rotation, automatic/unattended pruning or deletion, automatic old-generation
-  retention/deletion, and crash-recoverable journaling for
+  retention/deletion (explicit bounded `tuf staged prune --keep <n> [--dry-run]`
+  is implemented), and crash-recoverable journaling for
   unrecorded-file/entry pruning remain follow-up work.
