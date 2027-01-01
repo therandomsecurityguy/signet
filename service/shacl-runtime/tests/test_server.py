@@ -248,6 +248,107 @@ SHNEX_LAZY_SHAPES = """
     ] .
 """
 
+SHNEX_NEW_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:shape:shnex-new> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [
+            shnex:exists [
+                shnex:filterShape [
+                    a sh:NodeShape ;
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+                ] ;
+                shnex:nodes [ shnex:instancesOf <urn:example:Item> ]
+            ]
+        ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "approved instance required"
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_concat_count> ;
+        sh:object [
+            shnex:count [
+                shnex:concat (
+                    [ shnex:pathValues <urn:sg:property:tag> ]
+                    ( "x" "y" )
+                    [ shnex:var "focusNode" ]
+                    [ shnex:var "unbound" ]
+                )
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_approved_instances> ;
+        sh:object [
+            shnex:count [
+                shnex:filterShape [
+                    a sh:NodeShape ;
+                    sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+                ] ;
+                shnex:nodes [ shnex:instancesOf <urn:example:Item> ]
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_score_sum> ;
+        sh:object [ shnex:sum [ shnex:pathValues <urn:sg:property:score> ] ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_score_min> ;
+        sh:object [ shnex:min [ shnex:pathValues <urn:sg:property:score> ] ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_score_max> ;
+        sh:object [ shnex:max [ shnex:pathValues <urn:sg:property:score> ] ]
+    ] ;
+    sh:property [ sh:path <urn:sg:property:derived_concat_count> ; sh:hasValue 6 ; sh:message "concat count mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_approved_instances> ; sh:hasValue 1 ; sh:message "approved instance count mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_score_sum> ; sh:hasValue 5 ; sh:message "score sum mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_score_min> ; sh:hasValue 2 ; sh:message "score min mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_score_max> ; sh:hasValue 3 ; sh:message "score max mismatch" ] .
+"""
+
+SHNEX_NEW_OK_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "a" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "b" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "c" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:example:SubItem> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:example:Item> .
+<urn:item:approved> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:example:SubItem> .
+<urn:item:approved> <urn:sg:property:state> "approved" .
+<urn:item:pending> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:example:Item> .
+<urn:item:pending> <urn:sg:property:state> "pending" .
+"""
+
+SHNEX_NEW_FAIL_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "a" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "b" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "c" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:item:approved> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:example:Item> .
+<urn:item:approved> <urn:sg:property:state> "pending" .
+"""
+
+
 PROPERTY_PATH_EXPRESSION_FAIL_DATA = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
 <urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
@@ -605,15 +706,36 @@ def test_shnex_if_false_branch_and_lazy_evaluation(service):
     assert lazy["results"] == []
 
 
+def test_shnex_selected_new_operators_and_list_expressions(service):
+    status, ok = validate(service[0], SHNEX_NEW_OK_DATA, SHNEX_NEW_SHAPES)
+    assert status == 200, ok
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], SHNEX_NEW_FAIL_DATA, SHNEX_NEW_SHAPES)
+    assert status == 200
+    assert failed["conforms"] is False
+    messages = sorted(row["message"] for row in failed["results"])
+    assert "approved instance required" in messages
+    assert "approved instance count mismatch" in messages
+
+
 def test_malformed_shnex_expressions_fail_closed(service):
     for expression in [
         "[ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ; shnex:count <urn:sg:property:b> ]",
         "[ shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ]",
         "[ shnex:remove [ shnex:pathValues <urn:sg:property:a> ] ]",
+        '[ shnex:var "focusNode" ; shnex:count <urn:sg:property:a> ]',
+        '[ shnex:var "focusNode"@en ]',
+        '[ shnex:concat "not-a-list" ]',
+        "[ shnex:filterShape [ a sh:NodeShape ] ]",
+        "[ rdf:first [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ; rdf:rest rdf:nil ]",
+        "[ shnex:sum [ shnex:pathValues <urn:sg:property:approved> ] ]",
     ]:
         shapes = f"""
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 <urn:shape:bad-shnex> a sh:NodeShape ;
     sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
     sh:expression {expression} .
