@@ -20,7 +20,11 @@ import type {
   TufTimestampSigned,
 } from '../../../registry/application/ports/tuf-metadata.js';
 import { canonicalJsonString } from '../../../registry/application/services/canonical-json.js';
-import { computeTufKeyId } from '../../../registry/application/services/tuf-metadata-verifier.js';
+import {
+  computeStandardTufKeyId,
+  computeTufKeyId,
+  standardCanonicalJsonString,
+} from '../../../registry/application/services/tuf-metadata-verifier.js';
 
 export const TUF_PROFILE = 'signet-root-targets-v1' as const;
 export const TUF_SPEC_VERSION = '1.0.37' as const;
@@ -54,7 +58,24 @@ export type TufTestKeyAlgorithm =
   | 'ml-dsa-65'
   | 'ml-dsa-87';
 
-export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTestKey {
+type TufTestCanonicalization = 'jcs' | 'securesystemslib';
+
+function makeTufTestKey(
+  key: TufKey,
+  privateKey: KeyObject,
+  options?: { standardKeyId?: boolean },
+): TufTestKey {
+  return {
+    key,
+    keyid: options?.standardKeyId ? computeStandardTufKeyId(key) : computeTufKeyId(key),
+    privateKey,
+  };
+}
+
+export function createTufKey(
+  algorithm: TufTestKeyAlgorithm = 'ed25519',
+  options?: { standardKeyId?: boolean },
+): TufTestKey {
   if (
     algorithm === 'ml-dsa-44' ||
     algorithm === 'ml-dsa-65' ||
@@ -66,7 +87,7 @@ export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTes
       scheme: algorithm,
       keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
     };
-    return { key, keyid: computeTufKeyId(key), privateKey };
+    return makeTufTestKey(key, privateKey, options);
   }
   if (algorithm === 'ed448') {
     const { privateKey, publicKey } = generateKeyPairSync('ed448');
@@ -76,7 +97,7 @@ export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTes
       scheme: 'ed448',
       keyval: { public: publicDer.subarray(publicDer.length - 57).toString('hex') },
     };
-    return { key, keyid: computeTufKeyId(key), privateKey };
+    return makeTufTestKey(key, privateKey, options);
   }
   if (algorithm === 'rsa') {
     const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -85,7 +106,7 @@ export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTes
       scheme: 'rsassa-pss-sha256',
       keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
     };
-    return { key, keyid: computeTufKeyId(key), privateKey };
+    return makeTufTestKey(key, privateKey, options);
   }
   if (algorithm === 'ecdsa' || algorithm === 'ecdsa-p384') {
     const p384 = algorithm === 'ecdsa-p384';
@@ -97,7 +118,7 @@ export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTes
       scheme: p384 ? 'ecdsa-sha2-nistp384' : 'ecdsa-sha2-nistp256',
       keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
     };
-    return { key, keyid: computeTufKeyId(key), privateKey };
+    return makeTufTestKey(key, privateKey, options);
   }
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
@@ -106,7 +127,7 @@ export function createTufKey(algorithm: TufTestKeyAlgorithm = 'ed25519'): TufTes
     scheme: 'ed25519',
     keyval: { public: publicDer.subarray(publicDer.length - 32).toString('hex') },
   };
-  return { key, keyid: computeTufKeyId(key), privateKey };
+  return makeTufTestKey(key, privateKey, options);
 }
 
 export function sha256Text(text: string): string {
@@ -120,8 +141,17 @@ function serializeTufMetadata<S>(envelope: TufEnvelope<S>): TufTestDocument<S> {
   return { envelope, signed: envelope.signed, text, document_sha256: sha256Text(text) };
 }
 
-function tufSignature(key: TufTestKey, signed: unknown) {
-  const bytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+function tufSignature(
+  key: TufTestKey,
+  signed: unknown,
+  canonicalization: TufTestCanonicalization = 'jcs',
+) {
+  const bytes = Buffer.from(
+    canonicalization === 'securesystemslib'
+      ? standardCanonicalJsonString(signed)
+      : canonicalJsonString(signed),
+    'utf8',
+  );
   let signature: Buffer;
   if (
     key.key.keytype === 'ed25519' ||
@@ -170,6 +200,7 @@ export function createRootDocument(input: {
   mirrors_role_encoding?: 'legacy' | 'signet_extension';
   consistent_snapshot?: boolean;
   signers?: TufTestKey[];
+  canonicalization?: TufTestCanonicalization;
 }): TufTestDocument<TufRootSigned> {
   const repositoryId = input.repository_id ?? TUF_REPOSITORY_ID;
   const rootKeys = input.root_keys;
@@ -243,7 +274,9 @@ export function createRootDocument(input: {
   };
   return serializeTufMetadata({
     signed,
-    signatures: (input.signers ?? rootKeys).map((entry) => tufSignature(entry, signed)),
+    signatures: (input.signers ?? rootKeys).map((entry) =>
+      tufSignature(entry, signed, input.canonicalization),
+    ),
   });
 }
 
@@ -258,6 +291,7 @@ export function createTargetsDocument(input: {
   root_binding?: { root_version: number; root_sha256: string };
   delegations?: TufDelegations;
   role_name?: string;
+  canonicalization?: TufTestCanonicalization;
 }): TufTestDocument<TufTargetsSigned> {
   const signed: TufTargetsSigned = {
     _type: 'targets',
@@ -278,7 +312,9 @@ export function createTargetsDocument(input: {
   };
   return serializeTufMetadata({
     signed,
-    signatures: (input.signers ?? input.targets_keys).map((entry) => tufSignature(entry, signed)),
+    signatures: (input.signers ?? input.targets_keys).map((entry) =>
+      tufSignature(entry, signed, input.canonicalization),
+    ),
   });
 }
 
@@ -294,6 +330,7 @@ export function createSnapshotDocument(input: {
   delegated?: Record<string, TufTestDocument<TufTargetsSigned>>;
   omit_delegated_meta?: boolean;
   extra_meta?: Record<string, TufMetaFileEntry>;
+  canonicalization?: TufTestCanonicalization;
 }): TufTestDocument<TufSnapshotSigned> {
   const meta: Record<string, TufMetaFileEntry> = {
     'targets.json': {
@@ -332,7 +369,9 @@ export function createSnapshotDocument(input: {
   };
   return serializeTufMetadata({
     signed,
-    signatures: (input.signers ?? input.snapshot_keys).map((entry) => tufSignature(entry, signed)),
+    signatures: (input.signers ?? input.snapshot_keys).map((entry) =>
+      tufSignature(entry, signed, input.canonicalization),
+    ),
   });
 }
 
@@ -345,6 +384,7 @@ export function createTimestampDocument(input: {
   signers?: TufTestKey[];
   root_binding?: { root_version: number; root_sha256: string };
   snapshot_meta?: { version?: number; length?: number; sha256?: string };
+  canonicalization?: TufTestCanonicalization;
 }): TufTestDocument<TufTimestampSigned> {
   const signed: TufTimestampSigned = {
     _type: 'timestamp',
@@ -369,7 +409,9 @@ export function createTimestampDocument(input: {
   };
   return serializeTufMetadata({
     signed,
-    signatures: (input.signers ?? input.timestamp_keys).map((entry) => tufSignature(entry, signed)),
+    signatures: (input.signers ?? input.timestamp_keys).map((entry) =>
+      tufSignature(entry, signed, input.canonicalization),
+    ),
   });
 }
 
@@ -392,6 +434,7 @@ export function createMirrorsDocument(input: {
   mirrors?: TufMirrorEntry[];
   signers?: TufTestKey[];
   root_binding?: { root_version: number; root_sha256: string };
+  canonicalization?: TufTestCanonicalization;
 }): TufTestDocument<TufMirrorsSigned> {
   const signed: TufMirrorsSigned = {
     _type: 'mirrors',
@@ -408,7 +451,9 @@ export function createMirrorsDocument(input: {
   };
   return serializeTufMetadata({
     signed,
-    signatures: (input.signers ?? input.mirrors_keys).map((entry) => tufSignature(entry, signed)),
+    signatures: (input.signers ?? input.mirrors_keys).map((entry) =>
+      tufSignature(entry, signed, input.canonicalization),
+    ),
   });
 }
 

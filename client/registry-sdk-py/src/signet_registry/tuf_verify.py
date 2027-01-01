@@ -651,6 +651,7 @@ class _ParsedMetadata:
 @dataclass(frozen=True)
 class _ParsedKeyMaterial:
     keyid: str
+    standard_keyid: str
     material_id: str
     public_key: Any
     algorithm: str
@@ -785,6 +786,88 @@ def _compute_tuf_key_id(key: Any) -> str:
     return _sha256_hex(_canonical_json(key))
 
 
+class _JsonNumber(float):
+    """JSON number preserving whether its source token is a safe integer."""
+
+    standard_integer: Optional[int]
+
+    def __new__(cls, token: str) -> "_JsonNumber":
+        number = float(token)
+        if not math.isfinite(number):
+            _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
+        instance = super().__new__(cls, number)
+        if re.fullmatch(r"-?(?:0|[1-9][0-9]*)", token) is not None:
+            integer = int(token)
+            instance.standard_integer = (
+                integer if abs(integer) <= _MAX_SAFE_INTEGER else None
+            )
+        else:
+            instance.standard_integer = None
+        return instance
+
+
+def _standard_canonical_json(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, _JsonNumber):
+        if value.standard_integer is None:
+            _fail(
+                "TUF_SIGNED_INVALID",
+                "Standard canonical JSON only supports safe integer JSON tokens.",
+            )
+        return str(value.standard_integer)
+    if isinstance(value, float):
+        _fail(
+            "TUF_SIGNED_INVALID",
+            "Standard canonical JSON does not support floating-point numbers.",
+        )
+    if isinstance(value, int):
+        if abs(value) > _MAX_SAFE_INTEGER:
+            _fail(
+                "TUF_SIGNED_INVALID",
+                "Standard canonical JSON only supports safe integer numbers.",
+            )
+        return str(value)
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            _fail(
+                "TUF_SIGNED_INVALID",
+                "Standard canonical JSON cannot serialize unpaired surrogate code points.",
+            )
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if isinstance(value, list):
+        return "[" + ",".join(_standard_canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        for key in value:
+            if not isinstance(key, str):
+                _fail("TUF_SIGNED_INVALID", "Standard canonical JSON keys must be strings.")
+        entries = []
+        for key in sorted(value):
+            entries.append(
+                f"{_standard_canonical_json(key)}:{_standard_canonical_json(value[key])}"
+            )
+        return "{" + ",".join(entries) + "}"
+    _fail(
+        "TUF_SIGNED_INVALID",
+        f"Standard canonical JSON cannot serialize values of type {type(value).__name__}.",
+    )
+
+
+def _compute_standard_tuf_key_id(key: Any) -> str:
+    if not isinstance(key, dict):
+        _fail("TUF_KEY_INVALID", "TUF key must contain a keyval object.")
+    canonical_key: dict[str, Any] = {}
+    for field in ("keytype", "scheme", "keyval"):
+        if field not in key:
+            _fail("TUF_KEY_INVALID", "TUF key must contain keytype, scheme, and keyval.")
+        canonical_key[field] = key[field]
+    return _sha256_hex(_standard_canonical_json(canonical_key).encode("utf-8"))
+
+
 def _strict_pairs(pairs: Sequence[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
@@ -801,12 +884,9 @@ def _reject_constant(value: str) -> Any:
 
 def _parse_js_number(value: str) -> float:
     try:
-        number = float(value)
+        return _JsonNumber(value)
     except (OverflowError, ValueError) as error:
         raise _TufError("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.") from error
-    if not math.isfinite(number):
-        _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
-    return number
 
 
 def _validate_string(
@@ -1103,6 +1183,7 @@ def _parse_tuf_key_material(key: Any) -> _ParsedKeyMaterial:
     )
     return _ParsedKeyMaterial(
         keyid=_compute_tuf_key_id(key),
+        standard_keyid=_compute_standard_tuf_key_id(key),
         material_id=_sha256_hex(der),
         public_key=public_key,
         algorithm=keytype,
@@ -1313,12 +1394,22 @@ def _verify_tuf_threshold(
         )
 
     keyids, keyid_set, threshold = _parse_role_authorization(role_definition, trusted_keys)
-    signed_bytes = _canonical_json(signed).encode("utf-8")
+    jcs_bytes = _canonical_json(signed).encode("utf-8")
+    standard_bytes: Optional[bytes] = None
+    try:
+        candidate = _standard_canonical_json(signed).encode("utf-8")
+        if candidate != jcs_bytes:
+            standard_bytes = candidate
+    except (_TufError, UnicodeEncodeError):
+        standard_bytes = None
+    signed_candidates = (
+        [jcs_bytes] if standard_bytes is None else [jcs_bytes, standard_bytes]
+    )
     material_by_keyid: dict[str, _ParsedKeyMaterial] = {}
     material_id_by_keyid: dict[str, str] = {}
     for keyid in keyids:
         material = _parse_tuf_key_material(trusted_keys[keyid])
-        if material.keyid != keyid:
+        if material.keyid != keyid and material.standard_keyid != keyid:
             _fail(
                 "TUF_KEY_ID_MISMATCH",
                 f"TUF key ID does not match its complete canonical key object: {keyid}.",
@@ -1335,6 +1426,34 @@ def _verify_tuf_threshold(
     valid_key_ids: list[str] = []
     pqc_valid_key_ids: list[str] = []
     seen_signature_ids: set[str] = set()
+    def verify_bytes(
+        selected_material: _ParsedKeyMaterial,
+        signature_bytes: bytes,
+        signed_bytes: bytes,
+    ) -> None:
+        if selected_material.algorithm in ("ed25519", "ed448", *_MLDSA_KEY_TYPES):
+            selected_material.public_key.verify(signature_bytes, signed_bytes)
+        elif selected_material.algorithm == "rsa":
+            selected_material.public_key.verify(
+                signature_bytes,
+                signed_bytes,
+                padding.PSS(
+                    mgf=padding.MGF1(hashes.SHA256()),
+                    salt_length=padding.PSS.DIGEST_LENGTH,
+                ),
+                hashes.SHA256(),
+            )
+        else:
+            hash_algorithm = (
+                hashes.SHA384()
+                if selected_material.public_key.curve.name == _P384_CURVE_NAME
+                else hashes.SHA256()
+            )
+            selected_material.public_key.verify(
+                signature_bytes,
+                signed_bytes,
+                ec.ECDSA(hash_algorithm),
+            )
     for signature in signatures_raw:
         parsed_signature = _validate_signature_envelope(signature)
         keyid = parsed_signature["keyid"]
@@ -1360,33 +1479,27 @@ def _verify_tuf_threshold(
 
         try:
             signature_bytes = _decode_tuf_signature_for_key(trusted_keys[keyid], sig)
-            if material.algorithm in ("ed25519", "ed448", *_MLDSA_KEY_TYPES):
-                material.public_key.verify(signature_bytes, signed_bytes)
-            elif material.algorithm == "rsa":
-                material.public_key.verify(
-                    signature_bytes,
-                    signed_bytes,
-                    padding.PSS(
-                        mgf=padding.MGF1(hashes.SHA256()),
-                        salt_length=padding.PSS.DIGEST_LENGTH,
-                    ),
-                    hashes.SHA256(),
-                )
+            valid = False
+            for candidate in signed_candidates:
+                try:
+                    verify_bytes(material, signature_bytes, candidate)
+                    valid = True
+                    break
+                except Exception:
+                    continue
+            if valid:
+                valid_key_ids.append(keyid)
+                if material.algorithm in _MLDSA_KEY_TYPES:
+                    pqc_valid_key_ids.append(keyid)
+                signatures.append(TufSignatureVerdict(keyid=keyid, status="valid"))
             else:
-                hash_algorithm = (
-                    hashes.SHA384()
-                    if material.public_key.curve.name == _P384_CURVE_NAME
-                    else hashes.SHA256()
+                signatures.append(
+                    TufSignatureVerdict(
+                        keyid=keyid,
+                        status="invalid",
+                        reason="signature_verification_failed",
+                    )
                 )
-                material.public_key.verify(
-                    signature_bytes,
-                    signed_bytes,
-                    ec.ECDSA(hash_algorithm),
-                )
-            valid_key_ids.append(keyid)
-            if material.algorithm in _MLDSA_KEY_TYPES:
-                pqc_valid_key_ids.append(keyid)
-            signatures.append(TufSignatureVerdict(keyid=keyid, status="valid"))
         except _TufError as error:
             signatures.append(
                 TufSignatureVerdict(keyid=keyid, status="invalid", reason=error.code)
@@ -1497,7 +1610,7 @@ def _parse_keys(
                 "TUF key map IDs must be canonical lowercase SHA-256 hex strings.",
             )
         material = _parse_tuf_key_material(raw_key)
-        if material.keyid != declared_key_id or _compute_tuf_key_id(raw_key) != declared_key_id:
+        if material.keyid != declared_key_id and material.standard_keyid != declared_key_id:
             _fail(
                 "TUF_KEY_ID_MISMATCH",
                 f"TUF key ID does not match its complete canonical key object: {declared_key_id}.",

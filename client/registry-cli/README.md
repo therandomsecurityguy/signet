@@ -1716,9 +1716,11 @@ consistent-snapshot downgrade, no delegated removal without targets advance);
 `previous_root_sha256`, matching PQC policy, and non-regressing versions. The
 checked-in `python-tuf 7.0.1`/`securesystemslib 1.6.0` interoperability corpus
 under `security/tuf-interop-vectors/` is exercised by the CLI offline
-verification tests; the same directory contains a standard-profile fixture
-verified with the real `python-tuf` and `go-tuf/v2` updaters, and `tuf status`
-includes the read-only `external_updater` compatibility posture/blockers. See
+verification tests; the same directory contains a standard-profile Ed25519
+fixture verified with the real `python-tuf` and `go-tuf/v2` updaters plus a
+P-384/RSA-PSS standard-canonical PEM-key fixture verified with `python-tuf`
+(P-256 intentionally excluded), and `tuf status` includes the read-only
+`external_updater` compatibility posture/blockers. See
 `docs/tuf-staged-updater-design.md` for the full state
 machine and limits.
 

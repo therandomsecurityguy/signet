@@ -252,6 +252,7 @@ export const TUF_EXTERNAL_UPDATER_BLOCKERS = [
   'missing_snapshot_timestamp_roles',
   'mirrors_role_present',
   'unsupported_key_algorithm',
+  'canonicalization_incompatible',
 ] as const;
 export type TufExternalUpdaterBlocker = (typeof TUF_EXTERNAL_UPDATER_BLOCKERS)[number];
 

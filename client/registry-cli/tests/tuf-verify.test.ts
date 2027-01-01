@@ -29,6 +29,7 @@ import {
   runVerifyTufSnapshotCommand as runVerifyTufSnapshotCommandRaw,
   runVerifyTufTargetsCommand as runVerifyTufTargetsCommandRaw,
   runVerifyTufTimestampCommand as runVerifyTufTimestampCommandRaw,
+  computeStandardTufKeyId,
   isValidTufDelegationPathPattern,
   isValidTufTargetPath,
   selectTufMirrorCandidates as selectTufMirrorCandidatesRaw,
@@ -37,6 +38,7 @@ import {
   verifyTufMirrorsMetadata as verifyTufMirrorsMetadataRaw,
   verifyTufRootMetadata as verifyTufRootMetadataRaw,
   verifyTufTargetsMetadata as verifyTufTargetsMetadataRaw,
+  standardCanonicalJsonString,
   type TufKey,
 } from '../src/tuf-verify.js';
 
@@ -12686,5 +12688,108 @@ describe('external python-tuf interoperability fixture corpus (CLI)', () => {
         { log: (line) => logs.push(line) },
       ),
     ).rejects.toThrow(/TUF_THRESHOLD_NOT_MET/);
+  });
+});
+
+describe('external standard updater PEM-key fixture (CLI verifier)', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL('../../../security/tuf-interop-vectors/external-updater-pem-fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as {
+    now: string;
+    releases: Record<string, {
+      root: { text: string; sha256: string };
+      targets: { text: string };
+      snapshot: { text: string };
+      timestamp: { text: string };
+      delegated: Record<string, { text: string }>;
+    }>;
+  };
+
+  it('verifies P-384 and RSA-PSS metadata with standard canonical JSON', () => {
+    for (const version of ['1', '2'] as const) {
+      const release = fixture.releases[version]!;
+      expect(
+        verifyTufRootMetadata({
+          root: Buffer.from(release.root.text, 'utf8'),
+          expected_sha256: release.root.sha256,
+          now: fixture.now,
+          require_pqc: false,
+        }).valid,
+      ).toBe(true);
+      expect(
+        verifyTufTargetsMetadata({
+          root: Buffer.from(release.root.text, 'utf8'),
+          targets: Buffer.from(release.targets.text, 'utf8'),
+          snapshot: Buffer.from(release.snapshot.text, 'utf8'),
+          timestamp: Buffer.from(release.timestamp.text, 'utf8'),
+          delegated_roles: {
+            'skill-targets': Buffer.from(release.delegated['skill-targets']!.text, 'utf8'),
+          },
+          expected_root_sha256: release.root.sha256,
+          now: fixture.now,
+          require_pqc: false,
+        }).valid,
+      ).toBe(true);
+    }
+  });
+
+  it('does not accept standard-canonical signatures on non-integer numeric lexemes', () => {
+    for (const version of ['1', '2'] as const) {
+      const original = fixture.releases[version]!.root.text;
+      const mutated = original.replace(
+        `"version":${version}`,
+        `"version":${version}.0`,
+      );
+      expect(mutated).not.toBe(original);
+      expect(
+        verifyTufRootMetadata({
+          root: Buffer.from(mutated, 'utf8'),
+          now: fixture.now,
+          require_pqc: false,
+        }).valid,
+      ).toBe(false);
+    }
+  });
+});
+
+describe('standard canonical JSON string safety', () => {
+  it('rejects unpaired surrogate code units and accepts valid pairs', () => {
+    expect(() => standardCanonicalJsonString({ value: '\ud800' })).toThrow(
+      /unpaired surrogate/,
+    );
+    expect(() => standardCanonicalJsonString({ '\udc00': true })).toThrow(
+      /unpaired surrogate/,
+    );
+    expect(standardCanonicalJsonString({ value: '\u{1f600}' })).toBe('{"value":"\u{1f600}"}');
+  });
+
+  it('rejects floating-point and unsafe integer values in standard canonical JSON', () => {
+    expect(() => standardCanonicalJsonString({ n: 1.5 })).toThrow(/safe integer/);
+    expect(() => standardCanonicalJsonString({ n: Number.MAX_SAFE_INTEGER + 1 })).toThrow(
+      /safe integer/,
+    );
+  });
+
+  it('derives standard key IDs from keytype, scheme, and keyval only', () => {
+    const key = {
+      keytype: 'ed25519',
+      scheme: 'ed25519',
+      keyval: { public: 'ab'.repeat(32) },
+      extension: { ignored: true },
+    } as TufKey;
+    const expected = createHash('sha256')
+      .update(
+        standardCanonicalJsonString({
+          keytype: key.keytype,
+          scheme: key.scheme,
+          keyval: key.keyval,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    expect(computeStandardTufKeyId(key)).toBe(expected);
   });
 });

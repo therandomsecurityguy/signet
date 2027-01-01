@@ -1,0 +1,654 @@
+{
+  "generator": {
+    "note": "Signet-profile metadata extensions signed with standard securesystemslib canonical JSON; ECDSA P-384 and RSA-PSS SHA-256 role keys only (P-256 intentionally excluded).",
+    "script": "security/tuf-interop-vectors/generate_external_pem_fixtures.py",
+    "securesystemslib": "1.6.0",
+    "tool": "python-tuf",
+    "version": "7.0.1"
+  },
+  "now": "2030-01-01T00:00:00Z",
+  "profile": "signet-root-targets-v1",
+  "releases": {
+    "1": {
+      "delegated": {
+        "skill-targets": {
+          "length": 1582,
+          "sha256": "5a726d6eacb49289efe0ae3d4d1952a7a223ac11c3ed853e6cbccd4b2215d4fc",
+          "signed": {
+            "_type": "targets",
+            "expires": "2035-02-01T00:00:00Z",
+            "signet": {
+              "profile": "signet-root-targets-v1",
+              "repository_id": "signet-external-pem-fixture",
+              "role_name": "skill-targets",
+              "root_sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+              "root_version": 1
+            },
+            "spec_version": "1.0.37",
+            "targets": {
+              "delegated/file.json": {
+                "custom": {
+                  "signet": {
+                    "artifact_sha256": [],
+                    "entity_type": "SKILL_VERSION",
+                    "profile": "signet-root-targets-v1",
+                    "publication_envelope_sha256": "370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3",
+                    "publication_urn": "urn:sg:skill-version:skill:external-delegated@v1",
+                    "publication_version": 1,
+                    "repository_id": "signet-external-pem-fixture"
+                  }
+                },
+                "hashes": {
+                  "sha256": "370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3"
+                },
+                "length": 105
+              },
+              "nested/dir/skill-publication.json": {
+                "custom": {
+                  "signet": {
+                    "artifact_sha256": [],
+                    "entity_type": "SKILL_VERSION",
+                    "profile": "signet-root-targets-v1",
+                    "publication_envelope_sha256": "ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773",
+                    "publication_urn": "urn:sg:skill-version:skill:external-nested@v1",
+                    "publication_version": 1,
+                    "repository_id": "signet-external-pem-fixture"
+                  }
+                },
+                "hashes": {
+                  "sha256": "ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773"
+                },
+                "length": 99
+              }
+            },
+            "version": 1
+          },
+          "text": "{\"signatures\":[{\"keyid\":\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\",\"sig\":\"306502310081fbeb85a247a5ac4ca472bc07cc3b6ebe12ac3aa8fe1df6bda7786208b2d6fa7fd80906ca324fe34f09ac5cfa99edca0230195028c1218cc0e1f5e8b442d20292c41e27c4ad80298a9cf9fec30d74ba2778efd62accfbed71eda9c4790f91f4b8bd\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2035-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773\"},\"length\":99}},\"version\":1}}"
+        }
+      },
+      "mirrors": {
+        "length": 772,
+        "sha256": "e5cb5b7e32bd61113204d36a24f7c6a0def7ebe80482c798c90597e5e4261e39",
+        "signed": {
+          "_type": "mirrors",
+          "expires": "2034-08-01T00:00:00Z",
+          "mirrors": [
+            {
+              "metacontent": [
+                "*.json",
+                "*/*.json"
+              ],
+              "metapath": "meta/",
+              "targetscontent": [
+                "*.json",
+                "*/*",
+                "*/*/*"
+              ],
+              "targetspath": "targets/",
+              "urlbase": "https://mirror.example.test"
+            }
+          ],
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+            "root_version": 1
+          },
+          "spec_version": "1.0.37",
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\",\"sig\":\"3065023100bd54007b13248e83e806fc75fea8d1068252df5b5d5811a74e309a764dd666f0c13116c78389988dfaf68fdfd72a8026023010446f47c51e748b4401580f24dff32418e3d7ab399bc39c054b2e6e2bc953e4ca2bb807233e4aef2aff4aacc22444eb\"}],\"signed\":{\"_type\":\"mirrors\",\"expires\":\"2034-08-01T00:00:00Z\",\"mirrors\":[{\"metacontent\":[\"*.json\",\"*/*.json\"],\"metapath\":\"meta/\",\"targetscontent\":[\"*.json\",\"*/*\",\"*/*/*\"],\"targetspath\":\"targets/\",\"urlbase\":\"https://mirror.example.test\"}],\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+      },
+      "root": {
+        "length": 3695,
+        "sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+        "signed": {
+          "_type": "root",
+          "consistent_snapshot": true,
+          "expires": "2036-01-01T00:00:00Z",
+          "keys": {
+            "623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEHe7DRD59BA2xvkQsGMJTCGxUPjiZjLQr\ngPTuRJm5dOQxE2mI6GtiWhAh6jLxujLFhOQtN3XiB8X/VRNrdHD2hHyKnHQOj9MS\ntHR5hjZZZrpGArXn9vswM27YCm58A6f+\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            },
+            "68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEvZTKbfKie5oZ9eaiPm8OUadXdY+JjA7g\nt1BPvDmTt+Ik09VdojbEsjZxLskiynGgcWH7bUr8MVJB8AqrEdYmcksYpPhLbQHE\nMY1+ZK5Q3YVtKbTEymxoDUjYoEzunijf\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            },
+            "70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed": {
+              "keytype": "rsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtG4waovcDJFbe+Blhini\nv8PJT3oRtd6PhrU0MS+h83odl19HCeumJkzLHS2gIlIifHb2luLEbuDg/D38b0Z/\nA4JyZPvArd6DMv7yCiMOIV0huIXFwCdzo8lC6Bum7Nc6cRSuAtRa0/uByiGf0q6q\nOY1JpxhMTePpbCp3HB/wBZ4g/CQVGDLyQ6K/q/F4+jgJF0A7KF0HTpFflJCmzJyn\n6g+DZuDeftRADYw8JaZtkJIanl1/YBQfFuf3n5YPnVyohRqOL/79pG5iPQw4fstU\nfeYAzAtH5sZBUVKCOq3l0GUW94DBmNQTci+XiAdEF2ac6GljqxzuXnnddvgA0Srs\nfd+g3aKTxxau+0t8PN9qq22jKrZ8D487PzW/t8fSRlHwXC6taap9eW6pgDoQTN9C\nzQDZsS/6uVAkuAC6hLamDxjvC50OKTTkFTRLsm0vcuuOxKa+bVUv/ERnZ9ql1mxm\nJZBd5se0jJgDUi4qXgbaDb91xtWJV3V3MWMbE0zch5yvAgMBAAE=\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "rsassa-pss-sha256"
+            },
+            "d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82": {
+              "keytype": "rsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuMOoACUALKDrQL0Rwv+g\nuPRL7di9JymNxBrFkbE+4fal4KAc7oB1ZeZNn47cufgQ/5uqZ99DNDwt9PUR7Hvi\nASTrcdQ5E8IT1l+txDbiwL3sPTbFBh1wfB7gqV/GpJflBH5uor+XzI3QwAhPqBxB\nvG4y8umMXSVKg6kQXydAuCFBmzO4+3OvudTSkOYd3uqcVmlG0Gl15ZnWYE5FPCUW\nDqSI4Oe1nixDWELwIaO6vu1dm5fKivsMPCkdRKVNQ6DDPVKLIY8gYtvOAI5EDH4g\nO+9mtlo/gwzNe6Y8VxFvvHAC+pxIUogtLNFCty1RJbJadrWa9Pao28lAT0oYZKCP\n2L3t7x8w22ZrxmY61AUun8b9MnYnDz37C9v2SKV6IFncE4crZhENPpi7wlfAd2PH\nvCFggMCzrrLpkFk5Z8NJJ0BQpOd2YKh/FhVbpWj8TVEJyxZNEJFKh0ms+HEceXzl\nM8ISX+tMalLCiWD/gi7l7C7ffmmDeQeKp2P74mN12SfTAgMBAAE=\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "rsassa-pss-sha256"
+            },
+            "d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE6rYRmmGzJcquxvG0mg3LUQKdf8YAGOSN\nP+COUAcG2h6JbjbEpMAJr/k5wdrDmH4tO+j97TWUoeGbLpZ114y11fkg4rtfjRfc\nv2V5R6vs2ZivQkwMJR/fg5WX/0JvfTPw\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            }
+          },
+          "roles": {
+            "root": {
+              "keyids": [
+                "68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501"
+              ],
+              "threshold": 1
+            },
+            "snapshot": {
+              "keyids": [
+                "623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5"
+              ],
+              "threshold": 1
+            },
+            "targets": {
+              "keyids": [
+                "d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82"
+              ],
+              "threshold": 1
+            },
+            "timestamp": {
+              "keyids": [
+                "70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed"
+              ],
+              "threshold": 1
+            }
+          },
+          "signet": {
+            "mirrors_role": {
+              "keyids": [
+                "d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37"
+              ],
+              "threshold": 1
+            },
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture"
+          },
+          "spec_version": "1.0.37",
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\",\"sig\":\"306502300f5e70776b9d4ca07e68ae5b9cb6ed951965fb08a4330193f2002f234c6bd0faee74b0c8810390920cd222a067c73c20023100d7b98be8505d009026b567d67552dab6e6269de57d5f147cfbcdbe103c59dc74b2c65548e81f72dad9ca0a3fe8cca74b\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2036-01-01T00:00:00Z\",\"keys\":{\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEHe7DRD59BA2xvkQsGMJTCGxUPjiZjLQr\\ngPTuRJm5dOQxE2mI6GtiWhAh6jLxujLFhOQtN3XiB8X/VRNrdHD2hHyKnHQOj9MS\\ntHR5hjZZZrpGArXn9vswM27YCm58A6f+\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"},\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEvZTKbfKie5oZ9eaiPm8OUadXdY+JjA7g\\nt1BPvDmTt+Ik09VdojbEsjZxLskiynGgcWH7bUr8MVJB8AqrEdYmcksYpPhLbQHE\\nMY1+ZK5Q3YVtKbTEymxoDUjYoEzunijf\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"},\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\":{\"keytype\":\"rsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtG4waovcDJFbe+Blhini\\nv8PJT3oRtd6PhrU0MS+h83odl19HCeumJkzLHS2gIlIifHb2luLEbuDg/D38b0Z/\\nA4JyZPvArd6DMv7yCiMOIV0huIXFwCdzo8lC6Bum7Nc6cRSuAtRa0/uByiGf0q6q\\nOY1JpxhMTePpbCp3HB/wBZ4g/CQVGDLyQ6K/q/F4+jgJF0A7KF0HTpFflJCmzJyn\\n6g+DZuDeftRADYw8JaZtkJIanl1/YBQfFuf3n5YPnVyohRqOL/79pG5iPQw4fstU\\nfeYAzAtH5sZBUVKCOq3l0GUW94DBmNQTci+XiAdEF2ac6GljqxzuXnnddvgA0Srs\\nfd+g3aKTxxau+0t8PN9qq22jKrZ8D487PzW/t8fSRlHwXC6taap9eW6pgDoQTN9C\\nzQDZsS/6uVAkuAC6hLamDxjvC50OKTTkFTRLsm0vcuuOxKa+bVUv/ERnZ9ql1mxm\\nJZBd5se0jJgDUi4qXgbaDb91xtWJV3V3MWMbE0zch5yvAgMBAAE=\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"rsassa-pss-sha256\"},\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\":{\"keytype\":\"rsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuMOoACUALKDrQL0Rwv+g\\nuPRL7di9JymNxBrFkbE+4fal4KAc7oB1ZeZNn47cufgQ/5uqZ99DNDwt9PUR7Hvi\\nASTrcdQ5E8IT1l+txDbiwL3sPTbFBh1wfB7gqV/GpJflBH5uor+XzI3QwAhPqBxB\\nvG4y8umMXSVKg6kQXydAuCFBmzO4+3OvudTSkOYd3uqcVmlG0Gl15ZnWYE5FPCUW\\nDqSI4Oe1nixDWELwIaO6vu1dm5fKivsMPCkdRKVNQ6DDPVKLIY8gYtvOAI5EDH4g\\nO+9mtlo/gwzNe6Y8VxFvvHAC+pxIUogtLNFCty1RJbJadrWa9Pao28lAT0oYZKCP\\n2L3t7x8w22ZrxmY61AUun8b9MnYnDz37C9v2SKV6IFncE4crZhENPpi7wlfAd2PH\\nvCFggMCzrrLpkFk5Z8NJJ0BQpOd2YKh/FhVbpWj8TVEJyxZNEJFKh0ms+HEceXzl\\nM8ISX+tMalLCiWD/gi7l7C7ffmmDeQeKp2P74mN12SfTAgMBAAE=\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"rsassa-pss-sha256\"},\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE6rYRmmGzJcquxvG0mg3LUQKdf8YAGOSN\\nP+COUAcG2h6JbjbEpMAJr/k5wdrDmH4tO+j97TWUoeGbLpZ114y11fkg4rtfjRfc\\nv2V5R6vs2ZivQkwMJR/fg5WX/0JvfTPw\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"}},\"roles\":{\"root\":{\"keyids\":[\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\"],\"threshold\":1},\"targets\":{\"keyids\":[\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\"],\"threshold\":1}},\"signet\":{\"mirrors_role\":{\"keyids\":[\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\"],\"threshold\":1},\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\"},\"spec_version\":\"1.0.37\",\"version\":1}}"
+      },
+      "snapshot": {
+        "length": 870,
+        "sha256": "15448628a10eb4bc66072d4aa96658b92dc8cd793da7f3267bfe9b708f7b80da",
+        "signed": {
+          "_type": "snapshot",
+          "expires": "2035-06-01T00:00:00Z",
+          "meta": {
+            "skill-targets.json": {
+              "hashes": {
+                "sha256": "5a726d6eacb49289efe0ae3d4d1952a7a223ac11c3ed853e6cbccd4b2215d4fc"
+              },
+              "length": 1582,
+              "version": 1
+            },
+            "targets.json": {
+              "hashes": {
+                "sha256": "c222ea88261c2c175026da5a089fd4a8dd01dac4fb658865b99093ecb1aba6b4"
+              },
+              "length": 2218,
+              "version": 1
+            }
+          },
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+            "root_version": 1
+          },
+          "spec_version": "1.0.37",
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\",\"sig\":\"306402304b1d6fc9d143aba5e0f59cc53a78261a42225276b8c6f3075407b15623ed6e419282e4533255bb8f29b92e1a6db3c5b1023008a68e03f1fa8ee7b88f50d73b0e148e8033561cf80d5015a825ad686d750abc1dda061b05157f3a31942951a19e6f31\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2035-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"5a726d6eacb49289efe0ae3d4d1952a7a223ac11c3ed853e6cbccd4b2215d4fc\"},\"length\":1582,\"version\":1},\"targets.json\":{\"hashes\":{\"sha256\":\"c222ea88261c2c175026da5a089fd4a8dd01dac4fb658865b99093ecb1aba6b4\"},\"length\":2218,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+      },
+      "targets": {
+        "length": 2218,
+        "sha256": "c222ea88261c2c175026da5a089fd4a8dd01dac4fb658865b99093ecb1aba6b4",
+        "signed": {
+          "_type": "targets",
+          "delegations": {
+            "keys": {
+              "d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6": {
+                "keytype": "ecdsa",
+                "keyval": {
+                  "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEuIywezIvLo92GbEWYjaPmJ/ERnp46dp1\n02kKwErN+CmtaGNvH+m69+mF3JiFvmFwHyxT7H0Lm9ZF6WOyJplOFeEX4lNEG6im\nrZa+GbY72DfF/677u7I0xr1EKxIpTjs4\n-----END PUBLIC KEY-----\n"
+                },
+                "scheme": "ecdsa-sha2-nistp384"
+              }
+            },
+            "roles": [
+              {
+                "keyids": [
+                  "d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6"
+                ],
+                "name": "skill-targets",
+                "paths": [
+                  "nested/**/skill-*.json",
+                  "delegated/file.json"
+                ],
+                "terminating": false,
+                "threshold": 1
+              }
+            ]
+          },
+          "expires": "2035-03-01T00:00:00Z",
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+            "root_version": 1
+          },
+          "spec_version": "1.0.37",
+          "targets": {
+            "plain/top.json": {
+              "custom": {
+                "signet": {
+                  "artifact_sha256": [],
+                  "entity_type": "SKILL_VERSION",
+                  "profile": "signet-root-targets-v1",
+                  "publication_envelope_sha256": "f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f",
+                  "publication_urn": "urn:sg:skill-version:skill:external-plain@v1",
+                  "publication_version": 1,
+                  "repository_id": "signet-external-pem-fixture"
+                }
+              },
+              "hashes": {
+                "sha256": "f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f"
+              },
+              "length": 97
+            }
+          },
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\",\"sig\":\"44d728df36b8cc666fbdaaae6068584be37f5ba60dc2bd7e214041ed3667a27cdef01459925b97a1a1a523af79d42c3a651ca852e294dc92507ff2a460b822086172320f95d53489b2b546afbdfd495c786a189063026a3f8770d09a89c70be8f7d06758bc641823f6b9a64b14adb845853dec91a913940730d8d8361761c7460f3ba9b7f5fb7863b2c92f15a8419bd3b1113c6686519fa7c3c53acd1d262d016700e21c82ea5463a91b68b554c3933fad83957bbca61c5a32ba9ba7b00df667d2579dff9359a40364286805f6d84652bf83e4b27948953c63e8b1a100233ebf06af82dae37a0e5d8bdf63feb52fc199fb7006dc86c71d0c46823f1c3cd063814ebce4189f982d3bf9f151ebdd83f6c30e1dc4e84626ba9907cb4936797ee24fec4c779b45aaa48270907c4267158bb1e34bef65635ab295e7720ca2ca7c4544de29bdc3fc6b0fa800c63f8e714dc6560eb0366f80dbab62d6c99e0a090b7cf92cf69320f1d0174f335341d18a2b5bfedaebde80066a16af6ae5bf34edf57c58\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEuIywezIvLo92GbEWYjaPmJ/ERnp46dp1\\n02kKwErN+CmtaGNvH+m69+mF3JiFvmFwHyxT7H0Lm9ZF6WOyJplOFeEX4lNEG6im\\nrZa+GbY72DfF/677u7I0xr1EKxIpTjs4\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"}},\"roles\":[{\"keyids\":[\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2035-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v1\",\"publication_version\":1,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f\"},\"length\":97}},\"version\":1}}"
+      },
+      "targets_files": {
+        "delegated/file.json": {
+          "content": "{\"fixture\":\"delegated\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v1\",\"revision\":1}",
+          "layout_path": "delegated/370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3.file.json",
+          "length": 105,
+          "sha256": "370442a2e4eacf36f7f2d7c14a2d7181a1dd7194bd1333854ff1b1909dedbad3"
+        },
+        "nested/dir/skill-publication.json": {
+          "content": "{\"fixture\":\"nested\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v1\",\"revision\":1}",
+          "layout_path": "nested/dir/ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773.skill-publication.json",
+          "length": 99,
+          "sha256": "ee8bef878fee65c20aab1507fd6c3d39167e410741e8c09d742b48ff55984773"
+        },
+        "plain/top.json": {
+          "content": "{\"fixture\":\"plain\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v1\",\"revision\":1}",
+          "layout_path": "plain/f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f.top.json",
+          "length": 97,
+          "sha256": "f5c6cdeb92dcdf9ca9d45d89faa67407f74438d26d068056925abd6f4b8d430f"
+        }
+      },
+      "timestamp": {
+        "length": 1299,
+        "sha256": "cc581411c64d97609e0471888e9dbb717d8d00e78bc264d43d0ca6432f56df46",
+        "signed": {
+          "_type": "timestamp",
+          "expires": "2035-01-01T00:00:00Z",
+          "meta": {
+            "snapshot.json": {
+              "hashes": {
+                "sha256": "15448628a10eb4bc66072d4aa96658b92dc8cd793da7f3267bfe9b708f7b80da"
+              },
+              "length": 870,
+              "version": 1
+            }
+          },
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62",
+            "root_version": 1
+          },
+          "spec_version": "1.0.37",
+          "version": 1
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\",\"sig\":\"26b0bc65a5cc8018f6b81c09e34bfeaee431f7809e19fd12e9204d52bfe827400d6cafbc62e32c136b396d48e82f80f2bc1cd1eaeb0b8eb0b51e1ee4e108e727f4c455133af7c16b7e298df2f516146a1531ef0f3842e9b108192145ff4cca43798a8887bf290dbf208baa213bab3b2996494fcdbab39f94a3d038731746adeba541c0c8e1ba9afc18feda14b624ae84363643b0fde1197820d7985fb6b5489a8459aa6829409a9b99583d47be93913ed1f4387b3b4f226bbcac9413d8e26508566408cfa69ae3b47bd5eb43165b94f50e90d4e921bb03e5e48df130fd1cc418af7a8ec0547ca732e43f2b436e64364db41263821b52f234f50fa751fdc588e159ea031dd2cdc43a60b85f989b90964e01b9ffd9158378567c3616b7e77674097d05f9a8fb1e8ac4588f4fefed1cded6aa26b60adedc17509b3797f7c2ac7888f6b0efad9b84e00598dc769fcd344d1ed75edac5f58e46ed74d5b8ccbb65364be9f5ecbb7f76be0071b9e9b163606c16dfc06c085f41c6347cf5964f89cb10a3\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2035-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"15448628a10eb4bc66072d4aa96658b92dc8cd793da7f3267bfe9b708f7b80da\"},\"length\":870,\"version\":1}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"bdc6217070f578a717ca05b353db375735439ef585ce83ec7491443f7a135d62\",\"root_version\":1},\"spec_version\":\"1.0.37\",\"version\":1}}"
+      }
+    },
+    "2": {
+      "delegated": {
+        "skill-targets": {
+          "length": 1582,
+          "sha256": "1bd5a6eeb382f783352ea2f6b37730cc3ffb2029db33a214c8ef01aaadc3de89",
+          "signed": {
+            "_type": "targets",
+            "expires": "2036-02-01T00:00:00Z",
+            "signet": {
+              "profile": "signet-root-targets-v1",
+              "repository_id": "signet-external-pem-fixture",
+              "role_name": "skill-targets",
+              "root_sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+              "root_version": 2
+            },
+            "spec_version": "1.0.37",
+            "targets": {
+              "delegated/file.json": {
+                "custom": {
+                  "signet": {
+                    "artifact_sha256": [],
+                    "entity_type": "SKILL_VERSION",
+                    "profile": "signet-root-targets-v1",
+                    "publication_envelope_sha256": "15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03",
+                    "publication_urn": "urn:sg:skill-version:skill:external-delegated@v2",
+                    "publication_version": 2,
+                    "repository_id": "signet-external-pem-fixture"
+                  }
+                },
+                "hashes": {
+                  "sha256": "15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03"
+                },
+                "length": 105
+              },
+              "nested/dir/skill-publication.json": {
+                "custom": {
+                  "signet": {
+                    "artifact_sha256": [],
+                    "entity_type": "SKILL_VERSION",
+                    "profile": "signet-root-targets-v1",
+                    "publication_envelope_sha256": "3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4",
+                    "publication_urn": "urn:sg:skill-version:skill:external-nested@v2",
+                    "publication_version": 2,
+                    "repository_id": "signet-external-pem-fixture"
+                  }
+                },
+                "hashes": {
+                  "sha256": "3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4"
+                },
+                "length": 99
+              }
+            },
+            "version": 2
+          },
+          "text": "{\"signatures\":[{\"keyid\":\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\",\"sig\":\"3065023023eb0e82b1253ee1430da258e93d15987ca7f44e697baa1ae643e1fd6a3b2dccb20aa692a8d68613d8b21d4b033ff85f023100bdd197eba6beb5438f643800e61fadfecbb5e2023ac57cff41ec880e29823a97548231cd391024bdde3ace7e469d582b\"}],\"signed\":{\"_type\":\"targets\",\"expires\":\"2036-02-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"role_name\":\"skill-targets\",\"root_sha256\":\"d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"delegated/file.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03\"},\"length\":105},\"nested/dir/skill-publication.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4\"},\"length\":99}},\"version\":2}}"
+        }
+      },
+      "mirrors": {
+        "length": 772,
+        "sha256": "7ba5d33d4fe1a0e1b37095cd8c87c0e68e38b6e6d71fbac831070140478ec927",
+        "signed": {
+          "_type": "mirrors",
+          "expires": "2035-08-01T00:00:00Z",
+          "mirrors": [
+            {
+              "metacontent": [
+                "*.json",
+                "*/*.json"
+              ],
+              "metapath": "meta/",
+              "targetscontent": [
+                "*.json",
+                "*/*",
+                "*/*/*"
+              ],
+              "targetspath": "targets/",
+              "urlbase": "https://mirror.example.test"
+            }
+          ],
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+            "root_version": 2
+          },
+          "spec_version": "1.0.37",
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\",\"sig\":\"30650231009cbc6de2dbdf945dcace9249d11c93fce1583ca82679264752b02cb8c46f27fc8f356c9f1ccb6b292085d386c98d267f023024a30c2643f730a3824a9e8c4e63fb8e9ae4232c875844ddc99215fb23f89a10bf8431aa95433d56585c45189dc1e4f1\"}],\"signed\":{\"_type\":\"mirrors\",\"expires\":\"2035-08-01T00:00:00Z\",\"mirrors\":[{\"metacontent\":[\"*.json\",\"*/*.json\"],\"metapath\":\"meta/\",\"targetscontent\":[\"*.json\",\"*/*\",\"*/*/*\"],\"targetspath\":\"targets/\",\"urlbase\":\"https://mirror.example.test\"}],\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+      },
+      "root": {
+        "length": 5391,
+        "sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+        "signed": {
+          "_type": "root",
+          "consistent_snapshot": true,
+          "expires": "2037-01-01T00:00:00Z",
+          "keys": {
+            "519c3529c0faa597256c0206d5aaea106ac0b193a97cd62a9a4414d998e40b2f": {
+              "keytype": "rsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoXdxIFwNSHa6bQ3eTfgE\nUu97AiLDjNCh2ca+mJ/CcdTCcIpm9o81gefeZ5SolD2QYGQuViNk0ip6zCBcs3rO\nEHNPKGie6GvqI+lwAhVqflR2LNapPjgzaZrncq/m1vHmVPLrCrHXSqcfHeSyM3ke\nKULADVwOqIY8O9vxAVkKy+i9wle3Z4X7HK595PQx9UGqUrp527PZP/kjb6xKAnRs\nX8K8Ze8k7+ltnJLBxHleSfqCS0PWLHSwabopR2jUuloywJqtWSeLCXj0dHpRy22T\n9vsEzXG/K6yjDtCnC6nKArHtBwC9gDUaDXJjRzUd4cz/qo3pUG1nAqL6xPhRRWss\n+q0AWbU9lwv7Uiyk7zC+llWk9GAygCrYa2p/a725Ls90WKk44KQCxKzDAexTqQre\n+D4C9w5Qy04L+CFwyyYwZRRxBhHAoK2FxMYxUzjoF1EmWLSYSFdnkUwhhic3QpGt\nL+Ne964v2Ckjsh7xFcBfu+rStb6J6BrZ7rpf7tIYPKBlAgMBAAE=\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "rsassa-pss-sha256"
+            },
+            "623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEHe7DRD59BA2xvkQsGMJTCGxUPjiZjLQr\ngPTuRJm5dOQxE2mI6GtiWhAh6jLxujLFhOQtN3XiB8X/VRNrdHD2hHyKnHQOj9MS\ntHR5hjZZZrpGArXn9vswM27YCm58A6f+\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            },
+            "68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEvZTKbfKie5oZ9eaiPm8OUadXdY+JjA7g\nt1BPvDmTt+Ik09VdojbEsjZxLskiynGgcWH7bUr8MVJB8AqrEdYmcksYpPhLbQHE\nMY1+ZK5Q3YVtKbTEymxoDUjYoEzunijf\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            },
+            "70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed": {
+              "keytype": "rsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtG4waovcDJFbe+Blhini\nv8PJT3oRtd6PhrU0MS+h83odl19HCeumJkzLHS2gIlIifHb2luLEbuDg/D38b0Z/\nA4JyZPvArd6DMv7yCiMOIV0huIXFwCdzo8lC6Bum7Nc6cRSuAtRa0/uByiGf0q6q\nOY1JpxhMTePpbCp3HB/wBZ4g/CQVGDLyQ6K/q/F4+jgJF0A7KF0HTpFflJCmzJyn\n6g+DZuDeftRADYw8JaZtkJIanl1/YBQfFuf3n5YPnVyohRqOL/79pG5iPQw4fstU\nfeYAzAtH5sZBUVKCOq3l0GUW94DBmNQTci+XiAdEF2ac6GljqxzuXnnddvgA0Srs\nfd+g3aKTxxau+0t8PN9qq22jKrZ8D487PzW/t8fSRlHwXC6taap9eW6pgDoQTN9C\nzQDZsS/6uVAkuAC6hLamDxjvC50OKTTkFTRLsm0vcuuOxKa+bVUv/ERnZ9ql1mxm\nJZBd5se0jJgDUi4qXgbaDb91xtWJV3V3MWMbE0zch5yvAgMBAAE=\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "rsassa-pss-sha256"
+            },
+            "d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82": {
+              "keytype": "rsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuMOoACUALKDrQL0Rwv+g\nuPRL7di9JymNxBrFkbE+4fal4KAc7oB1ZeZNn47cufgQ/5uqZ99DNDwt9PUR7Hvi\nASTrcdQ5E8IT1l+txDbiwL3sPTbFBh1wfB7gqV/GpJflBH5uor+XzI3QwAhPqBxB\nvG4y8umMXSVKg6kQXydAuCFBmzO4+3OvudTSkOYd3uqcVmlG0Gl15ZnWYE5FPCUW\nDqSI4Oe1nixDWELwIaO6vu1dm5fKivsMPCkdRKVNQ6DDPVKLIY8gYtvOAI5EDH4g\nO+9mtlo/gwzNe6Y8VxFvvHAC+pxIUogtLNFCty1RJbJadrWa9Pao28lAT0oYZKCP\n2L3t7x8w22ZrxmY61AUun8b9MnYnDz37C9v2SKV6IFncE4crZhENPpi7wlfAd2PH\nvCFggMCzrrLpkFk5Z8NJJ0BQpOd2YKh/FhVbpWj8TVEJyxZNEJFKh0ms+HEceXzl\nM8ISX+tMalLCiWD/gi7l7C7ffmmDeQeKp2P74mN12SfTAgMBAAE=\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "rsassa-pss-sha256"
+            },
+            "d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37": {
+              "keytype": "ecdsa",
+              "keyval": {
+                "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE6rYRmmGzJcquxvG0mg3LUQKdf8YAGOSN\nP+COUAcG2h6JbjbEpMAJr/k5wdrDmH4tO+j97TWUoeGbLpZ114y11fkg4rtfjRfc\nv2V5R6vs2ZivQkwMJR/fg5WX/0JvfTPw\n-----END PUBLIC KEY-----\n"
+              },
+              "scheme": "ecdsa-sha2-nistp384"
+            }
+          },
+          "roles": {
+            "root": {
+              "keyids": [
+                "68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501",
+                "519c3529c0faa597256c0206d5aaea106ac0b193a97cd62a9a4414d998e40b2f"
+              ],
+              "threshold": 1
+            },
+            "snapshot": {
+              "keyids": [
+                "623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5"
+              ],
+              "threshold": 1
+            },
+            "targets": {
+              "keyids": [
+                "d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82"
+              ],
+              "threshold": 1
+            },
+            "timestamp": {
+              "keyids": [
+                "70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed"
+              ],
+              "threshold": 1
+            }
+          },
+          "signet": {
+            "mirrors_role": {
+              "keyids": [
+                "d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37"
+              ],
+              "threshold": 1
+            },
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture"
+          },
+          "spec_version": "1.0.37",
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\",\"sig\":\"3066023100bc6cd6e0df3ea6e5749c1b67f132c4bf9bba97063c6192e71f065c43b493d3a1fdb565ca926065769449c4803db67d47023100a9657845ce38aa5e476a33959782c8195d879f9dd36ed814069e3c782d4aa41ed95990044bd15dd6ce46daf5ff4b290d\"},{\"keyid\":\"519c3529c0faa597256c0206d5aaea106ac0b193a97cd62a9a4414d998e40b2f\",\"sig\":\"5d008774032249fc329d15809bf723a31a719b230ff7d5d4cd0a8c8ee41613963e1dd01dc74e94c7b430ea932d07e006a4ae7d5ba7a66e554c82a24f1344f57ae189aa36c869966723471c4a3155e0fa4ac33892c78e6f396f3f404f4866e78084d17809db59a7b490b6f82a2e899421bf7f0e40c3751e010e0f2ab678ae971a6184835dafe09a3005c95e537158f98ca33b4746260c5c6c10028dd37ad56bddb05a62a7a8b31eb0a245b0ed41c464dc67c06831ee7e1da45ad0393c9b88ca590b954b4f950d017baadd29bceb5a04df12506fb251c5b2589b9fcba949765834ce2b92b8d0bdec735188dfe46e228c631503eb219fd108b4511a0ca55ab4188b6d419cc2dc8f1f43645d27e9392ce9025747a3a9b5aef3e408b3fec5bd9243d5fbee29a780ec0914e40ee267c2da8cd68dbc4565de8533d549ccb1e9c021b18f16846ac2ca160dac80f7e831b66f0ffbf7eb104d9ee9686fc587ca44afae58e2da5d2b147ac797346bcbc161980c711523b48df62e8647455f2bd3ba2ca6b271\"}],\"signed\":{\"_type\":\"root\",\"consistent_snapshot\":true,\"expires\":\"2037-01-01T00:00:00Z\",\"keys\":{\"519c3529c0faa597256c0206d5aaea106ac0b193a97cd62a9a4414d998e40b2f\":{\"keytype\":\"rsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoXdxIFwNSHa6bQ3eTfgE\\nUu97AiLDjNCh2ca+mJ/CcdTCcIpm9o81gefeZ5SolD2QYGQuViNk0ip6zCBcs3rO\\nEHNPKGie6GvqI+lwAhVqflR2LNapPjgzaZrncq/m1vHmVPLrCrHXSqcfHeSyM3ke\\nKULADVwOqIY8O9vxAVkKy+i9wle3Z4X7HK595PQx9UGqUrp527PZP/kjb6xKAnRs\\nX8K8Ze8k7+ltnJLBxHleSfqCS0PWLHSwabopR2jUuloywJqtWSeLCXj0dHpRy22T\\n9vsEzXG/K6yjDtCnC6nKArHtBwC9gDUaDXJjRzUd4cz/qo3pUG1nAqL6xPhRRWss\\n+q0AWbU9lwv7Uiyk7zC+llWk9GAygCrYa2p/a725Ls90WKk44KQCxKzDAexTqQre\\n+D4C9w5Qy04L+CFwyyYwZRRxBhHAoK2FxMYxUzjoF1EmWLSYSFdnkUwhhic3QpGt\\nL+Ne964v2Ckjsh7xFcBfu+rStb6J6BrZ7rpf7tIYPKBlAgMBAAE=\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"rsassa-pss-sha256\"},\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEHe7DRD59BA2xvkQsGMJTCGxUPjiZjLQr\\ngPTuRJm5dOQxE2mI6GtiWhAh6jLxujLFhOQtN3XiB8X/VRNrdHD2hHyKnHQOj9MS\\ntHR5hjZZZrpGArXn9vswM27YCm58A6f+\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"},\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEvZTKbfKie5oZ9eaiPm8OUadXdY+JjA7g\\nt1BPvDmTt+Ik09VdojbEsjZxLskiynGgcWH7bUr8MVJB8AqrEdYmcksYpPhLbQHE\\nMY1+ZK5Q3YVtKbTEymxoDUjYoEzunijf\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"},\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\":{\"keytype\":\"rsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtG4waovcDJFbe+Blhini\\nv8PJT3oRtd6PhrU0MS+h83odl19HCeumJkzLHS2gIlIifHb2luLEbuDg/D38b0Z/\\nA4JyZPvArd6DMv7yCiMOIV0huIXFwCdzo8lC6Bum7Nc6cRSuAtRa0/uByiGf0q6q\\nOY1JpxhMTePpbCp3HB/wBZ4g/CQVGDLyQ6K/q/F4+jgJF0A7KF0HTpFflJCmzJyn\\n6g+DZuDeftRADYw8JaZtkJIanl1/YBQfFuf3n5YPnVyohRqOL/79pG5iPQw4fstU\\nfeYAzAtH5sZBUVKCOq3l0GUW94DBmNQTci+XiAdEF2ac6GljqxzuXnnddvgA0Srs\\nfd+g3aKTxxau+0t8PN9qq22jKrZ8D487PzW/t8fSRlHwXC6taap9eW6pgDoQTN9C\\nzQDZsS/6uVAkuAC6hLamDxjvC50OKTTkFTRLsm0vcuuOxKa+bVUv/ERnZ9ql1mxm\\nJZBd5se0jJgDUi4qXgbaDb91xtWJV3V3MWMbE0zch5yvAgMBAAE=\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"rsassa-pss-sha256\"},\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\":{\"keytype\":\"rsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuMOoACUALKDrQL0Rwv+g\\nuPRL7di9JymNxBrFkbE+4fal4KAc7oB1ZeZNn47cufgQ/5uqZ99DNDwt9PUR7Hvi\\nASTrcdQ5E8IT1l+txDbiwL3sPTbFBh1wfB7gqV/GpJflBH5uor+XzI3QwAhPqBxB\\nvG4y8umMXSVKg6kQXydAuCFBmzO4+3OvudTSkOYd3uqcVmlG0Gl15ZnWYE5FPCUW\\nDqSI4Oe1nixDWELwIaO6vu1dm5fKivsMPCkdRKVNQ6DDPVKLIY8gYtvOAI5EDH4g\\nO+9mtlo/gwzNe6Y8VxFvvHAC+pxIUogtLNFCty1RJbJadrWa9Pao28lAT0oYZKCP\\n2L3t7x8w22ZrxmY61AUun8b9MnYnDz37C9v2SKV6IFncE4crZhENPpi7wlfAd2PH\\nvCFggMCzrrLpkFk5Z8NJJ0BQpOd2YKh/FhVbpWj8TVEJyxZNEJFKh0ms+HEceXzl\\nM8ISX+tMalLCiWD/gi7l7C7ffmmDeQeKp2P74mN12SfTAgMBAAE=\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"rsassa-pss-sha256\"},\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE6rYRmmGzJcquxvG0mg3LUQKdf8YAGOSN\\nP+COUAcG2h6JbjbEpMAJr/k5wdrDmH4tO+j97TWUoeGbLpZ114y11fkg4rtfjRfc\\nv2V5R6vs2ZivQkwMJR/fg5WX/0JvfTPw\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"}},\"roles\":{\"root\":{\"keyids\":[\"68b799ba9c8ee781814c68ee4ad401f8d08a969e55b3814fa43fc73e0cfe8501\",\"519c3529c0faa597256c0206d5aaea106ac0b193a97cd62a9a4414d998e40b2f\"],\"threshold\":1},\"snapshot\":{\"keyids\":[\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\"],\"threshold\":1},\"targets\":{\"keyids\":[\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\"],\"threshold\":1},\"timestamp\":{\"keyids\":[\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\"],\"threshold\":1}},\"signet\":{\"mirrors_role\":{\"keyids\":[\"d9a59bf0323beda98e68b7d1f20df2b35505f6d5c2224b6b01b65ef043f99b37\"],\"threshold\":1},\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\"},\"spec_version\":\"1.0.37\",\"version\":2}}"
+      },
+      "snapshot": {
+        "length": 872,
+        "sha256": "d67736696c2502b091dda27f6cdcc9ac0a71e591026925368157cf08b2f13947",
+        "signed": {
+          "_type": "snapshot",
+          "expires": "2036-06-01T00:00:00Z",
+          "meta": {
+            "skill-targets.json": {
+              "hashes": {
+                "sha256": "1bd5a6eeb382f783352ea2f6b37730cc3ffb2029db33a214c8ef01aaadc3de89"
+              },
+              "length": 1582,
+              "version": 2
+            },
+            "targets.json": {
+              "hashes": {
+                "sha256": "fb529d4bfd06d100d2efdd182553f9aeb69178dcf91e84677fb040a00b3032fc"
+              },
+              "length": 2218,
+              "version": 2
+            }
+          },
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+            "root_version": 2
+          },
+          "spec_version": "1.0.37",
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"623ace5e923926e0129f1054cbca6fc244a113e255c626c8eba524fa2dec90c5\",\"sig\":\"3065023019bf71c4144229198fa7a693d975fc235c3784ef0e6cf0eb16facd01e5ba80dd0fe45741283808bb706e745fe810ea75023100b24f34e2cca52d54b85ffc79d92bda8c622fedaaf931f23b496767239330a7ead67ab8e163e2266dde6c814ef175abbe\"}],\"signed\":{\"_type\":\"snapshot\",\"expires\":\"2036-06-01T00:00:00Z\",\"meta\":{\"skill-targets.json\":{\"hashes\":{\"sha256\":\"1bd5a6eeb382f783352ea2f6b37730cc3ffb2029db33a214c8ef01aaadc3de89\"},\"length\":1582,\"version\":2},\"targets.json\":{\"hashes\":{\"sha256\":\"fb529d4bfd06d100d2efdd182553f9aeb69178dcf91e84677fb040a00b3032fc\"},\"length\":2218,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+      },
+      "targets": {
+        "length": 2218,
+        "sha256": "fb529d4bfd06d100d2efdd182553f9aeb69178dcf91e84677fb040a00b3032fc",
+        "signed": {
+          "_type": "targets",
+          "delegations": {
+            "keys": {
+              "d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6": {
+                "keytype": "ecdsa",
+                "keyval": {
+                  "public": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEuIywezIvLo92GbEWYjaPmJ/ERnp46dp1\n02kKwErN+CmtaGNvH+m69+mF3JiFvmFwHyxT7H0Lm9ZF6WOyJplOFeEX4lNEG6im\nrZa+GbY72DfF/677u7I0xr1EKxIpTjs4\n-----END PUBLIC KEY-----\n"
+                },
+                "scheme": "ecdsa-sha2-nistp384"
+              }
+            },
+            "roles": [
+              {
+                "keyids": [
+                  "d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6"
+                ],
+                "name": "skill-targets",
+                "paths": [
+                  "nested/**/skill-*.json",
+                  "delegated/file.json"
+                ],
+                "terminating": false,
+                "threshold": 1
+              }
+            ]
+          },
+          "expires": "2036-03-01T00:00:00Z",
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+            "root_version": 2
+          },
+          "spec_version": "1.0.37",
+          "targets": {
+            "plain/top.json": {
+              "custom": {
+                "signet": {
+                  "artifact_sha256": [],
+                  "entity_type": "SKILL_VERSION",
+                  "profile": "signet-root-targets-v1",
+                  "publication_envelope_sha256": "fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df",
+                  "publication_urn": "urn:sg:skill-version:skill:external-plain@v2",
+                  "publication_version": 2,
+                  "repository_id": "signet-external-pem-fixture"
+                }
+              },
+              "hashes": {
+                "sha256": "fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df"
+              },
+              "length": 97
+            }
+          },
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"d5ede377f2879d117af8b8df488b09bf19b61bf261489736b98f74e79cdd4f82\",\"sig\":\"0bd31a1ecd655ce632a37523d45c7cdca4dfa8c1e6cd3c320063aa46861789e41e1dfc7848cda845b55983f0460428398176751467dd394a2a0da43c28fb4b2deca0ab7f9c9d1c95b41204801b92600e462247311401e947b7e3a64a5b8f0bced8379477ee55b8b155ba006dfe289b70f8c881cb63ede0f5297ad0d3364ebf5276fc128533f4dee271d8de3007ab1868a1fdcd8720ac25e9a25b5e17ba6b59167f7a321e54cbba627554be9996f2f12dd841f6fd140221160c9c7ee54cc556264379b704f2a1e50a83a50c110bb144d271abaa1c706322f19d9d954ef2653fa25b5a2b8fbe185a92a3bac322c04a628b6e5712f4f4f8fef5dd81120b4f0fb3dfde165c767e9e8f87ea6d0d9c12ec85030f4b9034ff416c8393fdbd01701c42c51a6978965453db31ffbfa42f023707b4d3943e83bd3fe5b72f81c1fbbfec73b2fa095f3c551f80bb59ae34085ce12b7786da23da15ac2a079c9143bfd01562be5fa15afea4c9683ac871e55caadf8dff8b1d379720b80832cc7ee2678b3479e2\"}],\"signed\":{\"_type\":\"targets\",\"delegations\":{\"keys\":{\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\":{\"keytype\":\"ecdsa\",\"keyval\":{\"public\":\"-----BEGIN PUBLIC KEY-----\\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEuIywezIvLo92GbEWYjaPmJ/ERnp46dp1\\n02kKwErN+CmtaGNvH+m69+mF3JiFvmFwHyxT7H0Lm9ZF6WOyJplOFeEX4lNEG6im\\nrZa+GbY72DfF/677u7I0xr1EKxIpTjs4\\n-----END PUBLIC KEY-----\\n\"},\"scheme\":\"ecdsa-sha2-nistp384\"}},\"roles\":[{\"keyids\":[\"d9f135742238f80e5e09ca246238a2ac38599865f8ef793177bbeeeaa57f90b6\"],\"name\":\"skill-targets\",\"paths\":[\"nested/**/skill-*.json\",\"delegated/file.json\"],\"terminating\":false,\"threshold\":1}]},\"expires\":\"2036-03-01T00:00:00Z\",\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"targets\":{\"plain/top.json\":{\"custom\":{\"signet\":{\"artifact_sha256\":[],\"entity_type\":\"SKILL_VERSION\",\"profile\":\"signet-root-targets-v1\",\"publication_envelope_sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v2\",\"publication_version\":2,\"repository_id\":\"signet-external-pem-fixture\"}},\"hashes\":{\"sha256\":\"fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df\"},\"length\":97}},\"version\":2}}"
+      },
+      "targets_files": {
+        "delegated/file.json": {
+          "content": "{\"fixture\":\"delegated\",\"publication_urn\":\"urn:sg:skill-version:skill:external-delegated@v2\",\"revision\":2}",
+          "layout_path": "delegated/15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03.file.json",
+          "length": 105,
+          "sha256": "15aba41cba7d40657408cf77738b4ac7de60e4006a378abb2c14a692b49f2d03"
+        },
+        "nested/dir/skill-publication.json": {
+          "content": "{\"fixture\":\"nested\",\"publication_urn\":\"urn:sg:skill-version:skill:external-nested@v2\",\"revision\":2}",
+          "layout_path": "nested/dir/3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4.skill-publication.json",
+          "length": 99,
+          "sha256": "3c64ab7bf03526734ce73bfb8cd36019165471c44e36f86ecae06d30d531c7b4"
+        },
+        "plain/top.json": {
+          "content": "{\"fixture\":\"plain\",\"publication_urn\":\"urn:sg:skill-version:skill:external-plain@v2\",\"revision\":2}",
+          "layout_path": "plain/fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df.top.json",
+          "length": 97,
+          "sha256": "fd020e013a571fd2e0bd8dde2e3fa68bb63226fe0293ab7bac18aee49fb518df"
+        }
+      },
+      "timestamp": {
+        "length": 1299,
+        "sha256": "31ac2d99ba354188bc63bbf41bb6a554176f0ce23763c1b209b7fc0be0084dc7",
+        "signed": {
+          "_type": "timestamp",
+          "expires": "2036-01-01T00:00:00Z",
+          "meta": {
+            "snapshot.json": {
+              "hashes": {
+                "sha256": "d67736696c2502b091dda27f6cdcc9ac0a71e591026925368157cf08b2f13947"
+              },
+              "length": 872,
+              "version": 2
+            }
+          },
+          "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": "signet-external-pem-fixture",
+            "root_sha256": "d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db",
+            "root_version": 2
+          },
+          "spec_version": "1.0.37",
+          "version": 2
+        },
+        "text": "{\"signatures\":[{\"keyid\":\"70798698601366fdded2bea544a12a987f74b21951eb081a6bec2318e5812aed\",\"sig\":\"a4954ad505c0b10541a34bf4398f07a8520330c8b4c30c6e2a855ff3b78ffd32929e1c10ed964428a4be579da777ea02b28bd0b9671ed0e56ab7b153c4d762b7dc7723ce2979c421779ae01d4073c07f425b630716552c3983f12743f2f331f0531d2c1950c48c986b62891876119860e1f29d4b2e602a240d70e53f4a11752c6d3dff9e89e6c040d84e2c4c2ff18fdefd81aabf6d684719336f70763ba6b839d044657578ed7b3a0d3b7b2c11136552d7bc4b730c2722a3417864973069cafae1d132509ce8f36fba251525b14c2dbb6fda3dd0e7ac3292431dd8ba83a0de05815b81c330280652f755fdb9b77f4920e18b3b2ba2a8f4c5b1829f1b57fc0f28abfd4f508a51ffd8c5b56e5893d9f25dab8ddd8a88f69278d84acf0fe637c2e17b7c71a5148a913c2e774d6acba85bdef8c5186f75e9d9f60f6dbc2f293d2d88c58fcb1501faa12f6fe4907fb4051b6b4ed9295ba959a106fe1d17ca821f7ea791a4d78855d04fca5802beec11757fcb5e391a8d3829c1c8a0152b4ee8a3ca23\"}],\"signed\":{\"_type\":\"timestamp\",\"expires\":\"2036-01-01T00:00:00Z\",\"meta\":{\"snapshot.json\":{\"hashes\":{\"sha256\":\"d67736696c2502b091dda27f6cdcc9ac0a71e591026925368157cf08b2f13947\"},\"length\":872,\"version\":2}},\"signet\":{\"profile\":\"signet-root-targets-v1\",\"repository_id\":\"signet-external-pem-fixture\",\"root_sha256\":\"d305bd3bce844b10ca777e06b867c215629e1fce8116b54bee61496541d552db\",\"root_version\":2},\"spec_version\":\"1.0.37\",\"version\":2}}"
+      }
+    }
+  },
+  "repository_id": "signet-external-pem-fixture"
+}
