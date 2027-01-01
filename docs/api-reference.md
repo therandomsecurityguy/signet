@@ -238,8 +238,9 @@ publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
 `security/tuf-interop-vectors/`. Standard external-updater compatibility is
 started with a standalone Ed25519-profile fixture exercised by the real
-`python-tuf 7.0.1` `Updater`, literal multi-segment repository layout target
-URLs, and read-only `status.external_updater` compatibility posture
+`python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters, literal multi-segment
+repository layout target URLs, and read-only `status.external_updater`
+compatibility posture
 (`compatible`, `blockers`, metadata/target base paths, target filename style;
 blockers cover invalid posture, missing snapshot/timestamp roles, a legacy
 top-level `roles.mirrors`, and key algorithms unsupported by standard external

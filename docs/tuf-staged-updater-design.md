@@ -4,8 +4,9 @@ Status: implemented bounded profile (2026-12-30). This is a decision record and
 behavior reference for the local staged updater; it is not a claim of full
 `python-tuf`/`go-tuf` updater feature parity. Standard Ed25519-profile
 external-updater compatibility has started separately (standard four-role
-fixture verified by the real `python-tuf 7.0.1` `Updater`, literal multi-segment
-repository target URLs, and `status.external_updater` posture); see
+fixture verified by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0`
+updaters, literal multi-segment repository target URLs, and
+`status.external_updater` posture); see
 `docs/tuf-metadata.md`.
 
 ## Scope
@@ -196,7 +197,10 @@ v2, and literal nested/delegated target URL requests (CI job
 `tuf-external-updater-interop`). It also verifies that `python-tuf` rejects a
 legacy Signet root with top-level `roles.mirrors`; repository status reports
 that as `external_updater.blockers` including `mirrors_role_present`, while
-roots using `signet.mirrors_role` remain compatible.
+roots using `signet.mirrors_role` remain compatible. The checked-in
+`go-tuf-conformance` Go command runs the same v1 and v1-pinned-v2
+rotation/download flow with `github.com/theupdateframework/go-tuf/v2` `v2.6.0`
+(CI job `tuf-go-tuf-interop`, `go.sum`-pinned, `go vet` and `govulncheck`).
 
 ## Explicit limits
 
@@ -215,8 +219,9 @@ This is a bounded staged updater, not a complete TUF updater:
   non-Signet profiles, external consumption of Signet mirrors metadata,
   cross-canonicalization/PEM key algorithms (ECDSA/RSA/TAP21 ML-DSA), Ed448,
   or fully interoperable staged updater protocols; the standard
-  Ed25519-profile fixture and `status.external_updater` posture are the first
-  implemented external-updater compatibility slice, with legacy `roles.mirrors`
+  Ed25519-profile fixture (verified with `python-tuf 7.0.1` and
+  `go-tuf/v2 v2.6.0` updaters) and `status.external_updater` posture are the
+  first implemented external-updater compatibility slice, with legacy `roles.mirrors`
   and unsupported key algorithms reported as blockers (`signet.mirrors_role`
   keeps mirrors-enabled roots parseable while standard clients ignore the
   mirrors metadata);
