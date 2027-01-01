@@ -10372,7 +10372,7 @@ export interface paths {
                             };
                             external_updater: {
                                 compatible: boolean;
-                                blockers: ("root_invalid" | "targets_invalid" | "snapshot_invalid" | "timestamp_invalid" | "missing_snapshot_timestamp_roles" | "mirrors_role_present" | "unsupported_key_algorithm")[];
+                                blockers: ("root_invalid" | "targets_invalid" | "snapshot_invalid" | "timestamp_invalid" | "missing_snapshot_timestamp_roles" | "mirrors_role_present" | "unsupported_key_algorithm" | "canonicalization_incompatible")[];
                                 metadata_base_path: string;
                                 target_base_path: string;
                                 /** @enum {string} */

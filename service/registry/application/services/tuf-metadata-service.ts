@@ -55,7 +55,7 @@ import {
   tufDelegationMatchesPath,
   tufRootMirrorsRoleDefinition,
 } from './tuf-metadata-format.js';
-import { verifyTufThreshold } from './tuf-metadata-verifier.js';
+import { computeStandardTufKeyId, verifyTufThreshold } from './tuf-metadata-verifier.js';
 
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 
@@ -204,6 +204,7 @@ type LoadedMirrorsMetadata = {
 type VerifiedDelegatedRole = {
   role_name: string;
   delegation: TufDelegationRole;
+  delegation_keys: Record<string, TufKey>;
   parent_role: string;
   loaded: LoadedTargetsMetadata;
   verdict: TufThresholdVerdict;
@@ -1103,6 +1104,7 @@ export class TufMetadataService {
     let snapshotValid = false;
     let timestampValid = false;
     let mirrorsValid = false;
+    let standardCanonicalCompatible = true;
     let consistentSnapshot = false;
     let rootSignedForCompatibility: TufRootSigned | null = null;
     const compatibilityKeys: TufKey[] = [];
@@ -1139,6 +1141,18 @@ export class TufMetadataService {
         rootDetails.expires = root.details.expires;
         if (root.parsed.role === 'root') {
           rootSignedForCompatibility = root.parsed.signed;
+          if (
+            !this.isStandardCanonicalThreshold(
+              root.parsed.envelope,
+              root.parsed.signed,
+              root.parsed.signed.roles.root,
+              'root',
+              root.parsed.signed.keys,
+            ) ||
+            !this.hasStandardKeyIds(root.parsed.signed.keys)
+          ) {
+            standardCanonicalCompatible = false;
+          }
         }
         const hasSnapshotRoles = Boolean(
           root.parsed.role === 'root' &&
@@ -1150,8 +1164,22 @@ export class TufMetadataService {
           try {
             targets = await this.loadVerifiedTargetsForRoot(root);
             targetsValid = true;
+            if (
+              !this.isStandardCanonicalThreshold(
+                targets.parsed.envelope,
+                targets.parsed.signed,
+                root.parsed.signed.roles.targets,
+                'targets',
+                root.parsed.signed.keys,
+              )
+            ) {
+              standardCanonicalCompatible = false;
+            }
             if (targets.parsed.signed.delegations) {
               compatibilityKeys.push(...Object.values(targets.parsed.signed.delegations.keys));
+              if (!this.hasStandardKeyIds(targets.parsed.signed.delegations.keys)) {
+                standardCanonicalCompatible = false;
+              }
             }
           } catch {
             targetsValid = false;
@@ -1166,8 +1194,22 @@ export class TufMetadataService {
               delegatedGraph = await this.loadVerifiedDelegationGraph(root, targets);
               for (const roleName of delegatedGraph.keys()) validDelegated.add(roleName);
               for (const delegated of delegatedGraph.values()) {
+                if (
+                  !this.isStandardCanonicalThreshold(
+                    delegated.loaded.parsed.envelope,
+                    delegated.loaded.parsed.signed,
+                    delegated.delegation,
+                    'targets',
+                    delegated.delegation_keys,
+                  )
+                ) {
+                  standardCanonicalCompatible = false;
+                }
                 if (delegated.loaded.parsed.role === 'targets' && delegated.loaded.parsed.signed.delegations) {
                   compatibilityKeys.push(...Object.values(delegated.loaded.parsed.signed.delegations.keys));
+                  if (!this.hasStandardKeyIds(delegated.loaded.parsed.signed.delegations.keys)) {
+                    standardCanonicalCompatible = false;
+                  }
                 }
               }
             } catch {
@@ -1192,10 +1234,32 @@ export class TufMetadataService {
           try {
             const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
             snapshotValid = true;
+            if (
+              !this.isStandardCanonicalThreshold(
+                snapshot.parsed.envelope,
+                snapshot.parsed.signed,
+                root.parsed.signed.roles.snapshot!,
+                'snapshot',
+                root.parsed.signed.keys,
+              )
+            ) {
+              standardCanonicalCompatible = false;
+            }
             if (timestampClaim) {
               try {
-                await this.loadVerifiedTimestampForRoot(root, snapshot);
+                const timestamp = await this.loadVerifiedTimestampForRoot(root, snapshot);
                 timestampValid = true;
+                if (
+                  !this.isStandardCanonicalThreshold(
+                    timestamp.parsed.envelope,
+                    timestamp.parsed.signed,
+                    root.parsed.signed.roles.timestamp!,
+                    'timestamp',
+                    root.parsed.signed.keys,
+                  )
+                ) {
+                  standardCanonicalCompatible = false;
+                }
               } catch {
                 timestampValid = false;
               }
@@ -1217,6 +1281,7 @@ export class TufMetadataService {
         targets_valid: targetsValid,
         snapshot_valid: snapshotValid,
         timestamp_valid: timestampValid,
+        canonicalization_compatible: standardCanonicalCompatible,
       });
       return {
         repository_id: repositoryId,
@@ -1272,6 +1337,7 @@ export class TufMetadataService {
         targets_valid: false,
         snapshot_valid: false,
         timestamp_valid: false,
+        canonicalization_compatible: true,
       }),
     };
   }
@@ -1836,6 +1902,7 @@ export class TufMetadataService {
         roles.set(roleDef.name, {
           role_name: roleDef.name,
           delegation: roleDef,
+          delegation_keys: delegations.keys,
           parent_role: parentRoleName,
           loaded: verified.loaded,
           verdict: verified.verdict,
@@ -2902,6 +2969,34 @@ export class TufMetadataService {
       keys,
       { requirePqc: this.deps.config.require_pqc !== false },
     );
+  }
+
+  private hasStandardKeyIds(keys: Record<string, TufKey>): boolean {
+    try {
+      return Object.entries(keys).every(
+        ([declaredKeyId, key]) => computeStandardTufKeyId(key) === declaredKeyId,
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private isStandardCanonicalThreshold(
+    envelope: Parameters<typeof verifyTufThreshold>[0],
+    signed: Parameters<typeof verifyTufThreshold>[1],
+    roleDefinition: Parameters<typeof verifyTufThreshold>[2],
+    role: Parameters<typeof verifyTufThreshold>[3],
+    keys?: Parameters<typeof verifyTufThreshold>[4],
+  ): boolean {
+    try {
+      const verdict = verifyTufThreshold(envelope, signed, roleDefinition, role, keys, {
+        requirePqc: this.deps.config.require_pqc !== false,
+        canonicalization: 'securesystemslib',
+      });
+      return verdict.verified && verdict.valid_key_ids.length >= verdict.threshold;
+    } catch {
+      return false;
+    }
   }
 
   private assertThreshold(verdict: TufThresholdVerdict): void {

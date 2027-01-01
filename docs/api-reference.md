@@ -238,17 +238,20 @@ recovery, high-water checks, explicit bounded old-generation pruning
 publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
 `security/tuf-interop-vectors/`. Standard external-updater compatibility is
-started with a standalone Ed25519-profile fixture exercised by the real
-`python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters, literal multi-segment
-repository layout target URLs, and read-only `status.external_updater`
-compatibility posture
+implemented with a standalone Ed25519-profile fixture exercised by the real
+`python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters and a P-384/RSA-PSS
+standard-canonical PEM-key fixture exercised by `python-tuf 7.0.1`, literal
+multi-segment repository layout target URLs, and read-only
+`status.external_updater` compatibility posture
 (`compatible`, `blockers`, metadata/target base paths, target filename style;
 blockers cover invalid posture, missing snapshot/timestamp roles, a legacy
-top-level `roles.mirrors`, and key algorithms unsupported by standard external
-clients—currently only `ed25519/ed25519` verifies under both Signet's JCS
-signed bytes and `python-tuf`/`securesystemslib` canonical JSON (PEM-based
-ECDSA/RSA/TAP21 ML-DSA keys differ on newline escaping and are reported as
-`unsupported_key_algorithm`); repositories using it require
+top-level `roles.mirrors`, key algorithms unsupported by standard external
+clients—`ed25519/ed25519`, `ecdsa/ecdsa-sha2-nistp384`, and
+`rsa/rsassa-pss-sha256` are supported, with ECDSA P-256 intentionally excluded
+as legacy Signet-profile only and TAP21 `ml-dsa`/Ed448 reported as
+`unsupported_key_algorithm`—and `canonicalization_incompatible` when supported
+PEM-key metadata verifies only under Signet's JCS signed bytes rather than
+securesystemslib canonical JSON; repositories using it require
 `TUF_REQUIRE_PQC=false` for classical metadata and may use signed
 `signet.mirrors_role` to retain mirrors authorization with the standard
 four-role root shape). Opt-in online timestamp renewal through an

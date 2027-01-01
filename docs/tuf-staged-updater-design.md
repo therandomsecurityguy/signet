@@ -2,12 +2,13 @@
 
 Status: implemented bounded profile (2026-12-30). This is a decision record and
 behavior reference for the local staged updater; it is not a claim of full
-`python-tuf`/`go-tuf` updater feature parity. Standard Ed25519-profile
-external-updater compatibility has started separately (standard four-role
-fixture verified by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0`
-updaters, literal multi-segment repository target URLs, and
-`status.external_updater` posture); see
-`docs/tuf-metadata.md`.
+`python-tuf`/`go-tuf` updater feature parity. Standard external-updater
+compatibility is implemented separately for the standard four-role profile:
+an Ed25519 fixture verified by the real `python-tuf 7.0.1` and `go-tuf/v2
+v2.6.0` updaters and a P-384/RSA-PSS standard-canonical PEM-key fixture
+verified by `python-tuf 7.0.1` (P-256 intentionally excluded), literal
+multi-segment repository target URLs, and `status.external_updater` posture;
+see `docs/tuf-metadata.md`.
 
 ## Scope
 
@@ -221,6 +222,17 @@ roots using `signet.mirrors_role` remain compatible. The checked-in
 rotation/download flow with `github.com/theupdateframework/go-tuf/v2` `v2.6.0`
 (CI job `tuf-go-tuf-interop`, `go.sum`-pinned, `go vet` and `govulncheck`).
 
+`security/tuf-interop-vectors/external-updater-pem-fixtures.json` is generated
+by `generate_external_pem_fixtures.py` with ECDSA P-384 and RSA-PSS SHA-256
+keys (P-256 intentionally excluded) and metadata signed using securesystemslib
+canonical JSON, plus standard key IDs. `verify_external_pem_updater.py` runs the
+same real `python-tuf 7.0.1` `Updater` flow against it (v1 refresh/downloads and
+fresh v1-root-pinned client rotation to v2). Signet verifies threshold
+signatures over both JCS and securesystemslib canonical bytes and accepts key
+IDs from either canonical key object; repositories with supported PEM keys
+signed only with JCS are reported as `canonicalization_incompatible` in
+`status.external_updater.blockers` rather than as externally compatible.
+
 ## Explicit limits
 
 This is a bounded staged updater, not a complete TUF updater:
@@ -237,12 +249,14 @@ This is a bounded staged updater, not a complete TUF updater:
 - no two-phase local/remote commit or distributed lock fencing;
 - no compatibility claim for arbitrary `python-tuf`/`go-tuf` plugin/extensions,
   non-Signet profiles, external consumption of Signet mirrors metadata,
-  cross-canonicalization/PEM key algorithms (ECDSA/RSA/TAP21 ML-DSA), Ed448,
-  or fully interoperable staged updater protocols; the standard
-  Ed25519-profile fixture (verified with `python-tuf 7.0.1` and
-  `go-tuf/v2 v2.6.0` updaters) and `status.external_updater` posture are the
-  first implemented external-updater compatibility slice, with legacy `roles.mirrors`
-  and unsupported key algorithms reported as blockers (`signet.mirrors_role`
+  TAP21 ML-DSA/Ed448 external key encodings, ECDSA P-256 (intentionally
+  excluded from external compatibility), or fully interoperable staged updater
+  protocols; the standard Ed25519-profile fixture (verified with `python-tuf
+  7.0.1` and `go-tuf/v2 v2.6.0` updaters), the P-384/RSA-PSS standard-canonical
+  fixture (verified with `python-tuf 7.0.1`), and `status.external_updater`
+  posture are the implemented external-updater compatibility slice, with legacy
+  `roles.mirrors`, unsupported key algorithms, and JCS-only PEM signed bytes
+  reported as blockers (`signet.mirrors_role`
   keeps mirrors-enabled roots parseable while standard clients ignore the
   mirrors metadata);
 - legacy flat layout commands remain the default; staged generations live under

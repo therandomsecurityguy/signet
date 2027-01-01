@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -452,6 +453,158 @@ describe('TUF root/targets HTTP integration', () => {
     });
   });
 
+  it('reports a full standard-canonical P-384/RSA repository as externally compatible', async () => {
+    const repositoryId = 'signet-standard-pem-fixture';
+    const rootKey = createTufKey('ecdsa-p384', { standardKeyId: true });
+    const targetsKey = createTufKey('rsa', { standardKeyId: true });
+    const snapshotKey = createTufKey('ecdsa-p384', { standardKeyId: true });
+    const timestampKey = createTufKey('rsa', { standardKeyId: true });
+    const root = createRootDocument({
+      repository_id: repositoryId,
+      root_keys: [rootKey],
+      targets_keys: [targetsKey],
+      snapshot_keys: [snapshotKey],
+      timestamp_keys: [timestampKey],
+      canonicalization: 'securesystemslib',
+    });
+    const { app, deps } = await buildTufApp({ root, requirePqc: false });
+    const tufWriter = await createScopedKey(deps, 'tuf-standard-pem-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-standard-pem-skill-writer', [
+      'skills:write',
+      'public-keys:write',
+    ]);
+    await bootstrap(app, repositoryId, root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-standard-pem-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: repositoryId,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const targets = createTargetsDocument({
+      root,
+      targets_keys: [targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      canonicalization: 'securesystemslib',
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshot_keys: [snapshotKey],
+      canonicalization: 'securesystemslib',
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestamp_keys: [timestampKey],
+      canonicalization: 'securesystemslib',
+    });
+    await expectStatus(
+      await postTuf(app, repositoryId, 'targets', tufWriter.token, targets.text),
+      201,
+      'submit standard-canonical targets',
+    );
+    await expectStatus(
+      await postTuf(app, repositoryId, 'snapshot', tufWriter.token, snapshot.text),
+      201,
+      'submit standard-canonical snapshot',
+    );
+    await expectStatus(
+      await postTuf(app, repositoryId, 'timestamp', tufWriter.token, timestamp.text),
+      201,
+      'submit standard-canonical timestamp',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${repositoryId}/status`);
+    await expectStatus(status, 200, 'standard-canonical PEM status');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      external_updater: {
+        compatible: true,
+        blockers: [],
+      },
+    });
+  });
+
+  it('reports non-integer numeric lexemes as canonicalization-incompatible', async () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL('../../../../security/tuf-interop-vectors/external-updater-fixtures.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      repository_id: string;
+      releases: Record<string, { root: { text: string } }>;
+    };
+    const repositoryId = fixture.repository_id;
+    const original = fixture.releases['1']!.root.text;
+    const mutated = original.replace('"version":1', '"version":1.0');
+    expect(mutated).not.toBe(original);
+    const parsedRoot = JSON.parse(mutated) as {
+      signed: TufRootSigned;
+      signatures: unknown[];
+    };
+    const rootDocument = {
+      envelope: parsedRoot,
+      signed: parsedRoot.signed,
+      text: mutated,
+      document_sha256: sha256Text(mutated),
+    } as TufTestDocument<TufRootSigned>;
+    const { app, deps } = await buildTufApp({ root: rootDocument, requirePqc: false });
+    const writer = await createScopedKey(deps, 'tuf-lexeme-writer', ['tuf:write']);
+    await bootstrap(app, repositoryId, rootDocument, writer.token);
+    const status = await app.request(`/v1/tuf/repositories/${repositoryId}/status`);
+    await expectStatus(status, 200, 'numeric lexeme status');
+    const body = await status.json() as {
+      root_valid: boolean;
+      external_updater: { compatible: boolean; blockers: string[] };
+    };
+    expect(body.root_valid).toBe(true);
+    expect(body.external_updater.compatible).toBe(false);
+    expect(body.external_updater.blockers).toContain('canonicalization_incompatible');
+    expect(body.external_updater.blockers).not.toContain('unsupported_key_algorithm');
+  });
+
+  it('reports JCS-signed PEM-key metadata as canonicalization-incompatible for external updaters', async () => {
+    const repositoryId = 'signet-jcs-p384';
+    const rootKey = createTufKey('ecdsa-p384');
+    const targetsKey = createTufKey('ecdsa-p384');
+    const snapshotKey = createTufKey('ecdsa-p384');
+    const timestampKey = createTufKey('ecdsa-p384');
+    const root = createRootDocument({
+      repository_id: repositoryId,
+      root_keys: [rootKey],
+      targets_keys: [targetsKey],
+      snapshot_keys: [snapshotKey],
+      timestamp_keys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targets_keys: [targetsKey] });
+    const snapshot = createSnapshotDocument({ root, targets, snapshot_keys: [snapshotKey] });
+    const timestamp = createTimestampDocument({ root, snapshot, timestamp_keys: [timestampKey] });
+    const { app, deps } = await buildTufApp({ root, requirePqc: false });
+    const writer = await createScopedKey(deps, 'tuf-jcs-p384-writer', ['tuf:write']);
+    await bootstrap(app, repositoryId, root, writer.token);
+    await expectStatus(await postTuf(app, repositoryId, 'targets', writer.token, targets.text), 201, 'submit JCS targets');
+    await expectStatus(await postTuf(app, repositoryId, 'snapshot', writer.token, snapshot.text), 201, 'submit JCS snapshot');
+    await expectStatus(await postTuf(app, repositoryId, 'timestamp', writer.token, timestamp.text), 201, 'submit JCS timestamp');
+    const status = await app.request(`/v1/tuf/repositories/${repositoryId}/status`);
+    await expectStatus(status, 200, 'JCS PEM status');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      external_updater: {
+        compatible: false,
+        blockers: ['canonicalization_incompatible'],
+      },
+    });
+  });
+
   it('enforces TUF_REQUIRE_PQC for every role threshold', async () => {
     const classical = createTufRepository();
     const classicalApp = await buildTufApp({ root: classical.root, requirePqc: true });
@@ -661,7 +814,10 @@ describe('TUF root/targets HTTP integration', () => {
         targets_valid: true,
         external_updater: {
           compatible: false,
-          blockers: ['missing_snapshot_timestamp_roles', 'unsupported_key_algorithm'],
+          blockers: [
+            'missing_snapshot_timestamp_roles',
+            algorithm === 'rsa' ? 'canonicalization_incompatible' : 'unsupported_key_algorithm',
+          ],
         },
       });
     }

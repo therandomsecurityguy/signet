@@ -111,6 +111,7 @@ export const TufExternalUpdaterBlockerSchema = z.enum([
   'missing_snapshot_timestamp_roles',
   'mirrors_role_present',
   'unsupported_key_algorithm',
+  'canonicalization_incompatible',
 ]);
 
 export const TufExternalUpdaterCompatibilitySchema = z.object({

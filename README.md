@@ -170,11 +170,13 @@ For the readiness battery and safe-to-use read surfaces, see
   (including nested target install, verification, scan, and pruning), a
   bounded local staged updater with immutable generations/lock/journal
   recovery and explicit bounded old-generation pruning, a checked-in
-  `python-tuf` interoperability fixture corpus, a
-  checked-in standard-profile external-updater fixture using
-  `signet.mirrors_role` extended mirrors authorization and exercised by the real
-  `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters (with literal multi-segment
-  layout target URLs and `status.external_updater` compatibility posture), and an
+  `python-tuf` interoperability fixture corpus, checked-in standard-profile
+  external-updater fixtures (Ed25519 exercised by the real `python-tuf 7.0.1`
+  and `go-tuf/v2 v2.6.0` updaters; ECDSA P-384/RSA-PSS with securesystemslib
+  canonical JSON exercised by `python-tuf 7.0.1`; P-256 intentionally excluded)
+  using `signet.mirrors_role` extended mirrors authorization, literal
+  multi-segment layout target URLs, and `status.external_updater` compatibility
+  posture, and an
   opt-in external signer seam with bounded online timestamp renewal,
   disabled-default schedulers, and read-only expiry posture. See
   [`docs/tuf-metadata.md`](docs/tuf-metadata.md),
@@ -313,8 +315,8 @@ for the AWS/EKS path. Deploy runbook:
   default disabled, deterministic UTC-day jobs, verified snapshot drain), while
   explicit `mode=recertify` remains separate; mutable report pointers, legacy
   Trillian backend support, and full external TUF updater feature parity
-  (beyond the started standard Ed25519-profile compatibility fixture and
-  posture) remain deferred; corpus-wide latest strict-report selection
+  (beyond the standard Ed25519 and P-384/RSA-PSS external-updater compatibility
+  fixtures and posture) remain deferred; corpus-wide latest strict-report selection
   is delivered as a separate bounded read-only surface (local TUF
   client state can be
   re-authenticated offline against a pinned root and stored through

@@ -27,8 +27,8 @@ import {
 } from '../ports/tuf-metadata.js';
 import { canonicalJsonString } from './canonical-json.js';
 import {
-  computeTufKeyId,
   decodeTufSignatureForKey,
+  markTufStandardCanonicalNumbersIncompatible,
   parseTufKeyMaterial,
   type TufParsedKeyMaterial,
 } from './tuf-metadata-verifier.js';
@@ -249,7 +249,8 @@ function parseDecodedTufMetadata(
 ): ParsedTufMetadata {
   assertRole(expectedRole);
   assertRepositoryId(expectedRepositoryId);
-  const parsed = parseStrictJson(document);
+  const parser = new StrictJsonParser(document);
+  const parsed = parser.parse();
   const envelope = requireRecord(parsed, TUF_METADATA_ERROR_CODES.ENVELOPE_INVALID, 'TUF metadata must be a JSON object.');
   if (!Object.prototype.hasOwnProperty.call(envelope, 'signed') || !Array.isArray(envelope['signatures'])) {
     throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ENVELOPE_INVALID, 'TUF envelope must contain signed data and a signatures array.');
@@ -302,6 +303,9 @@ function parseDecodedTufMetadata(
   typedEnvelope.signatures = signatures;
   // Keep envelope.signed and the discriminator's signed view on the same object.
   typedEnvelope.signed = parsedMetadata.signed;
+  if (!parser.standardCanonicalNumbersCompatible()) {
+    markTufStandardCanonicalNumbersIncompatible(parsedMetadata.signed);
+  }
   return parsedMetadata;
 }
 
@@ -923,7 +927,7 @@ function parseKeys(value: unknown, code: string, message: string): {
       throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.KEY_ID_INVALID, 'TUF key map IDs must be canonical lowercase SHA-256 hex strings.');
     }
     const material = parseTufKeyMaterial(rawKey);
-    if (material.keyid !== declaredKeyId || computeTufKeyId(rawKey as TufKey) !== declaredKeyId) {
+    if (material.keyid !== declaredKeyId && material.standard_keyid !== declaredKeyId) {
       throw new RegistryCoreError(
         TUF_METADATA_ERROR_CODES.KEY_ID_MISMATCH,
         `TUF key ID does not match its complete canonical key object: ${declaredKeyId}.`,
@@ -1124,15 +1128,18 @@ export function tufConsistentTargetFilename(sha256: string, targetPath: string):
 
 /**
  * Key type/scheme pairs verifiable by the external python-tuf 7.0.1 +
- * securesystemslib 1.6.0 updater for Signet's RFC 8785 JCS signed bytes.
- * python-tuf's CanonicalJSONSerializer (securesystemslib encode_canonical)
- * serializes PEM newlines differently from JCS, so ECDSA, RSA, and PEM-based
- * TAP21 ML-DSA keys parse externally but cannot verify Signet-signed metadata;
- * only Ed25519's hex keyval canonicalizes identically across both formats.
- * Ed448 remains unsupported by securesystemslib, and Signet-named ML-DSA
- * keytypes/schemes remain Signet-profile extensions.
+ * securesystemslib 1.6.0 updater when signed metadata uses standard
+ * securesystemslib canonical JSON. ECDSA P-256 is intentionally excluded
+ * (legacy Signet-profile only, no longer safe), as are Ed448 (unsupported by
+ * securesystemslib) and Signet-named ML-DSA keytypes/schemes. PEM-key
+ * repositories additionally require standard canonicalization matching
+ * (`canonicalization_incompatible` reports JCS-only signatures).
  */
-const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set(['ed25519/ed25519']);
+const TUF_EXTERNAL_UPDATER_KEY_PAIRS = new Set([
+  'ed25519/ed25519',
+  'ecdsa/ecdsa-sha2-nistp384',
+  'rsa/rsassa-pss-sha256',
+]);
 
 /**
  * Assess whether a standard TUF 1.0 updater can parse/refresh this repository.
@@ -1150,6 +1157,7 @@ export function assessTufExternalUpdaterCompatibility(input: {
   targets_valid: boolean;
   snapshot_valid: boolean;
   timestamp_valid: boolean;
+  canonicalization_compatible: boolean;
 }): TufExternalUpdaterCompatibility {
   const blockers: TufExternalUpdaterBlocker[] = [];
   if (!input.root_valid) blockers.push('root_invalid');
@@ -1159,8 +1167,14 @@ export function assessTufExternalUpdaterCompatibility(input: {
     }
     if (input.root.roles.mirrors) blockers.push('mirrors_role_present');
   }
-  if (input.keys.some((key) => !TUF_EXTERNAL_UPDATER_KEY_PAIRS.has(`${key.keytype}/${key.scheme}`))) {
+  const unsupportedKeyAlgorithm = input.keys.some(
+    (key) => !TUF_EXTERNAL_UPDATER_KEY_PAIRS.has(`${key.keytype}/${key.scheme}`),
+  );
+  if (unsupportedKeyAlgorithm) {
     blockers.push('unsupported_key_algorithm');
+  }
+  if (!unsupportedKeyAlgorithm && !input.canonicalization_compatible) {
+    blockers.push('canonicalization_incompatible');
   }
   if (input.root_valid) {
     if (!input.targets_valid) blockers.push('targets_invalid');
@@ -1417,8 +1431,13 @@ class StrictJsonParser {
   private nodes = 0;
   private arrayItems = 0;
   private objectFields = 0;
+  private standardNumbersCompatible = true;
 
   constructor(private readonly text: string) {}
+
+  standardCanonicalNumbersCompatible(): boolean {
+    return this.standardNumbersCompatible;
+  }
 
   parse(): unknown {
     this.skipWhitespace();
@@ -1560,8 +1579,12 @@ class StrictJsonParser {
     const match = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(this.text.slice(start));
     if (!match) this.failJson();
     this.offset += match[0].length;
-    const value = Number(match[0]);
+    const token = match[0];
+    const value = Number(token);
     if (!Number.isFinite(value)) this.failJson();
+    if (!/^-?(?:0|[1-9][0-9]*)$/.test(token) || !Number.isSafeInteger(value)) {
+      this.standardNumbersCompatible = false;
+    }
     return value;
   }
 
@@ -1581,6 +1604,3 @@ class StrictJsonParser {
   }
 }
 
-function parseStrictJson(document: string): unknown {
-  return new StrictJsonParser(document).parse();
-}

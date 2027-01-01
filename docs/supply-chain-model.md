@@ -220,7 +220,8 @@ it unchanged.
 
 TUF metadata role keys also support ML-DSA-44/65/87 (`ml-dsa-44`,
 `ml-dsa-65`, `ml-dsa-87`, FIPS 204) across the registry core and all client
-verifiers, alongside Ed25519, Ed448, ECDSA P-256/P-384, and RSA-PSS SHA-256
+verifiers, alongside Ed25519, Ed448, ECDSA P-256 (legacy Signet-profile only;
+excluded from external-updater compatibility), P-384, and RSA-PSS SHA-256
 (`rsassa-pss-sha256`). TUF verification requires PQC-only thresholds by default
 (`TUF_REQUIRE_PQC` default true server-side, `requirePqc`/`require_pqc`
 default true in SDK helpers, and CLI default): each role threshold—including
@@ -322,8 +323,8 @@ Honest boundaries:
   targets metadata (delegation keys/thresholds, segment-aware `*`/`?` and
   whole-segment `**` path globs or path-hash-prefix scopes, nested roles,
   terminating semantics, exact snapshot role-set bindings),
-  Ed25519/Ed448/P-256/P-384/RSA-PSS/ML-DSA-44/65/87 role keys with
-  PQC-required threshold enforcement by default
+  Ed25519/Ed448/P-256 (legacy Signet-profile only)/P-384/RSA-PSS/ML-DSA-44/65/87
+  role keys with PQC-required threshold enforcement by default
   (`requirePqc`/`require_pqc` default true, `TUF_REQUIRE_PQC` default true;
   explicit classical opt-outs via false or CLI `--allow-classical`),
   out-of-band digest-pinned bootstrap, monotonic
@@ -415,10 +416,14 @@ Honest boundaries:
   `securesystemslib 1.6.0` interoperability fixture corpus consumed by
   core/API, SDK, staged updater, and CLI tests, plus a standard-profile
   Ed25519 fixture using `signet.mirrors_role` extended mirrors authorization
-  exercised by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters
-  (v1/v2 root rotation, consistent snapshot, top-level/delegated/nested targets
-  via literal multi-segment repository target URLs, and
-  `status.external_updater` compatibility posture/blockers). Opt-in online timestamp renewal
+  exercised by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters and
+  a P-384/RSA-PSS standard-canonical PEM-key fixture exercised by `python-tuf
+  7.0.1` (ECDSA P-256 intentionally excluded from external compatibility);
+  v1/v2 root rotation, consistent snapshot, top-level/delegated/nested targets
+  via literal multi-segment repository target URLs, dual
+  JCS/securesystemslib signature and key-ID verification, and
+  `status.external_updater` compatibility posture/blockers including
+  `canonicalization_incompatible`. Opt-in online timestamp renewal
   uses an external `signet-tuf-signer-v1` signer/key-custody seam (strict
   HTTPS/origin/token/timeout/retry bounds; signer output is untrusted input
   re-verified against current root role keys/threshold/PQC; monotonic version
@@ -433,9 +438,9 @@ Honest boundaries:
   implemented), automatic/unattended pruning or deletion, crash-atomic multi-file prune
   transactions, and full `python-tuf`/`go-tuf` feature parity beyond the
   standard-profile fixture conformance (external consumption of Signet mirrors
-  metadata, cross-canonicalization/PEM key compatibility including
-  ECDSA/RSA/TAP21 ML-DSA and Ed448, arbitrary updater profiles) remain
-  follow-up work; see `docs/tuf-metadata.md`,
+  metadata, TAP21 ML-DSA/Ed448/Signet ML-DSA external key formats, arbitrary
+  updater profiles; ECDSA P-256 is intentionally excluded) remain follow-up
+  work; see `docs/tuf-metadata.md`,
   `docs/tuf-staged-updater-design.md`,
   and `docs/tuf-signer-custody.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.

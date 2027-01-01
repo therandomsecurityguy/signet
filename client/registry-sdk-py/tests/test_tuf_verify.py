@@ -9024,3 +9024,114 @@ def test_external_python_tuf_interop_fixture_corpus():
         want = negative[name]
         assert result.valid is want["valid"], name
         assert result.reason == want["reason"], (name, result.reason, result.message)
+
+
+def test_external_standard_updater_pem_fixture():
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "security"
+            / "tuf-interop-vectors"
+            / "external-updater-pem-fixtures.json"
+        ).read_text()
+    )
+    now = fixture["now"]
+    root1 = fixture["releases"]["1"]["root"]
+    root2 = fixture["releases"]["2"]["root"]
+    for release in fixture["releases"].values():
+        root = release["root"]
+        targets = release["targets"]
+        root_result = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256=root["sha256"],
+            now=now,
+            require_pqc=False,
+        )
+        assert root_result.valid is True, root_result.message
+        targets_result = verify_tuf_targets_metadata(
+            root=root["text"],
+            targets=targets["text"],
+            snapshot=release["snapshot"]["text"],
+            timestamp=release["timestamp"]["text"],
+            delegated_roles={
+                "skill-targets": release["delegated"]["skill-targets"]["text"]
+            },
+            expected_root_sha256=root["sha256"],
+            now=now,
+            require_pqc=False,
+        )
+        assert targets_result.valid is True, targets_result.message
+    rotation_result = verify_tuf_root_metadata(
+        root=root2["text"],
+        previous_root=root1["text"],
+        expected_sha256=root2["sha256"],
+        now=now,
+        require_pqc=False,
+    )
+    assert rotation_result.valid is True, rotation_result.message
+    for version, release in fixture["releases"].items():
+        original = release["root"]["text"]
+        mutated = original.replace(
+            f'"version":{version}', f'"version":{version}.0'
+        )
+        assert mutated != original
+        assert (
+            verify_tuf_root_metadata(
+                root=mutated,
+                now=now,
+                require_pqc=False,
+            ).valid
+            is False
+        )
+
+
+def test_standard_canonical_json_rejects_unpaired_surrogates() -> None:
+    with pytest.raises(tuf_verify_module._TufError):
+        tuf_verify_module._standard_canonical_json("\ud800")
+    with pytest.raises(tuf_verify_module._TufError):
+        tuf_verify_module._standard_canonical_json({"\udc00": True})
+    assert (
+        tuf_verify_module._standard_canonical_json("😀")
+        == '"\U0001f600"'
+    )
+
+
+
+def test_standard_canonical_json_number_lexemes():
+    assert (
+        tuf_verify_module._standard_canonical_json(
+            tuf_verify_module._parse_strict_json('{"version":1}')
+        )
+        == '{"version":1}'
+    )
+    for document in (
+        '{"version":1.0}',
+        '{"version":1e0}',
+        '{"version":9007199254740993}',
+    ):
+        with pytest.raises(tuf_verify_module._TufError):
+            tuf_verify_module._standard_canonical_json(
+                tuf_verify_module._parse_strict_json(document)
+            )
+    for value in (1.0, 9007199254740992):
+        with pytest.raises(tuf_verify_module._TufError):
+            tuf_verify_module._standard_canonical_json(value)
+
+
+def test_standard_key_id_hashes_only_securesystemslib_key_fields():
+    key = {
+        "keytype": "ed25519",
+        "scheme": "ed25519",
+        "keyval": {"public": "ab" * 32},
+        "extension": {"ignored": True},
+    }
+    expected = hashlib.sha256(
+        tuf_verify_module._standard_canonical_json(
+            {
+                "keytype": key["keytype"],
+                "scheme": key["scheme"],
+                "keyval": key["keyval"],
+            }
+        ).encode("utf-8")
+    ).hexdigest()
+    assert tuf_verify_module._compute_standard_tuf_key_id(key) == expected

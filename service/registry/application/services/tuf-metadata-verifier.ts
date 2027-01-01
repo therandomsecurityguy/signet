@@ -56,6 +56,7 @@ export type TufParsedKeyAlgorithm =
 
 export type TufParsedKeyMaterial = {
   keyid: string;
+  standard_keyid: string;
   material_id: string;
   public_key: KeyObject;
   algorithm: TufParsedKeyAlgorithm;
@@ -103,6 +104,100 @@ function parseCanonicalSpkiPem(publicValue: unknown, label: string): { pem: stri
  */
 export function computeTufKeyId(key: TufKey): string {
   return createHash('sha256').update(canonicalJsonString(key), 'utf8').digest('hex');
+}
+
+function compareUnicodeCodePoints(left: string, right: string): number {
+  const leftPoints = Array.from(left);
+  const rightPoints = Array.from(right);
+  const length = Math.min(leftPoints.length, rightPoints.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftCode = leftPoints[index]!.codePointAt(0)!;
+    const rightCode = rightPoints[index]!.codePointAt(0)!;
+    if (leftCode !== rightCode) return leftCode - rightCode;
+  }
+  return leftPoints.length - rightPoints.length;
+}
+
+/**
+ * securesystemslib canonical JSON (`encode_canonical`) used by python-tuf and
+ * securesystemslib for signed metadata bytes and default key IDs. It sorts
+ * object keys by Unicode code point, supports only integer numbers, and
+ * escapes only backslash and quote characters (so PEM newlines remain raw).
+ */
+export function standardCanonicalJsonString(value: unknown): string {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) {
+      throw new RegistryCoreError(
+        'TUF_SIGNED_INVALID',
+        'Standard canonical JSON only supports safe integer numbers.',
+      );
+    }
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = value.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          index += 1;
+          continue;
+        }
+        throw new RegistryCoreError(
+          'TUF_SIGNED_INVALID',
+          'Standard canonical JSON cannot serialize unpaired surrogate code units.',
+        );
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) {
+        throw new RegistryCoreError(
+          'TUF_SIGNED_INVALID',
+          'Standard canonical JSON cannot serialize unpaired surrogate code units.',
+        );
+      }
+    }
+    return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => standardCanonicalJsonString(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort(compareUnicodeCodePoints)
+      .map((key) => `${standardCanonicalJsonString(key)}:${standardCanonicalJsonString(record[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  throw new RegistryCoreError(
+    'TUF_SIGNED_INVALID',
+    `Standard canonical JSON cannot serialize values of type ${typeof value}.`,
+  );
+}
+
+export function computeStandardTufKeyId(key: TufKey): string {
+  return createHash('sha256')
+    .update(
+      standardCanonicalJsonString({
+        keytype: key.keytype,
+        scheme: key.scheme,
+        keyval: key.keyval,
+      }),
+      'utf8',
+    )
+    .digest('hex');
+}
+
+const standardCanonicalNumbersIncompatible = new WeakSet<object>();
+
+/** Mark a parsed signed object whose source document used non-standard numeric lexemes. */
+export function markTufStandardCanonicalNumbersIncompatible(signed: object): void {
+  standardCanonicalNumbersIncompatible.add(signed);
+}
+
+function isTufStandardCanonicalNumbersCompatible(signed: object): boolean {
+  return !standardCanonicalNumbersIncompatible.has(signed);
 }
 
 /** Validate algorithm/scheme/material binding and derive public-material identity. */
@@ -251,6 +346,7 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
   const materialDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
   return {
     keyid: computeTufKeyId(key as unknown as TufKey),
+    standard_keyid: computeStandardTufKeyId(key as unknown as TufKey),
     material_id: createHash('sha256').update(materialDer).digest('hex'),
     public_key: publicKey,
     algorithm,
@@ -331,6 +427,12 @@ export type TufThresholdVerificationOptions = {
    * threshold signatures for interoperability or testing.
    */
   requirePqc?: boolean;
+  /**
+   * Signed-byte canonicalization(s) accepted for threshold signatures.
+   * Defaults to both Signet JCS and securesystemslib canonical JSON; use
+   * `securesystemslib` to check external standard-updater compatibility.
+   */
+  canonicalization?: 'both' | 'jcs' | 'securesystemslib';
 };
 
 /**
@@ -356,6 +458,17 @@ export function verifyTufThreshold(
   assertRole(role);
   if (options?.requirePqc !== undefined && typeof options.requirePqc !== 'boolean') {
     throw new RegistryCoreError('TUF_OPTION_INVALID', 'requirePqc must be a boolean.');
+  }
+  const canonicalization = options?.canonicalization ?? 'both';
+  if (
+    canonicalization !== 'both' &&
+    canonicalization !== 'jcs' &&
+    canonicalization !== 'securesystemslib'
+  ) {
+    throw new RegistryCoreError(
+      'TUF_OPTION_INVALID',
+      'canonicalization must be both, jcs, or securesystemslib.',
+    );
   }
   const requirePqc = options?.requirePqc !== false;
   if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
@@ -387,12 +500,39 @@ export function verifyTufThreshold(
   }
 
   const roleAuthorization = parseRoleAuthorization(roleDefinition, trustedKeys);
-  const signedBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  const standardNumbersCompatible = isTufStandardCanonicalNumbersCompatible(signed);
+  if (canonicalization === 'securesystemslib' && !standardNumbersCompatible) {
+    throw new RegistryCoreError(
+      'TUF_SIGNED_INVALID',
+      'TUF signed metadata contains numeric lexemes incompatible with standard canonical JSON.',
+    );
+  }
+  const jcsBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  let standardBytes: Buffer | null = null;
+  if (canonicalization !== 'jcs' && standardNumbersCompatible) {
+    try {
+      standardBytes = Buffer.from(standardCanonicalJsonString(signed), 'utf8');
+    } catch (error) {
+      if (canonicalization === 'securesystemslib') {
+        throw error instanceof RegistryCoreError
+          ? error
+          : new RegistryCoreError('TUF_SIGNED_INVALID', 'Signed metadata is not standard canonical JSON serializable.');
+      }
+    }
+  }
+  const signedCandidates =
+    canonicalization === 'jcs'
+      ? [jcsBytes]
+      : canonicalization === 'securesystemslib'
+        ? [standardBytes!]
+        : standardBytes !== null && !standardBytes.equals(jcsBytes)
+          ? [jcsBytes, standardBytes]
+          : [jcsBytes];
   const materialByKeyId = new Map<string, TufParsedKeyMaterial>();
   const materialIdByKeyId = new Map<string, string>();
   for (const keyid of roleAuthorization.keyids) {
     const material = parseTufKeyMaterial(trustedKeys[keyid]);
-    if (material.keyid !== keyid) {
+    if (material.keyid !== keyid && material.standard_keyid !== keyid) {
       throw new RegistryCoreError('TUF_KEY_ID_MISMATCH', `TUF key ID does not match its complete canonical key object: ${keyid}.`);
     }
     if (materialIdByKeyId.has(material.material_id)) {
@@ -432,7 +572,7 @@ export function verifyTufThreshold(
     try {
       const key = trustedKeys[parsedSignature.keyid]!;
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
-      const valid =
+      const verifyBytes = (signedBytes: Buffer): boolean =>
         material.algorithm === 'ed25519' ||
         material.algorithm === 'ed448' ||
         isTufPqcAlgorithm(material.algorithm)
@@ -456,6 +596,7 @@ export function verifyTufThreshold(
                 material.public_key,
                 signatureBytes,
               );
+      const valid = signedCandidates.some((candidate) => verifyBytes(candidate));
       if (valid) {
         validKeyIds.push(parsedSignature.keyid);
         if (isTufPqcAlgorithm(material.algorithm)) {

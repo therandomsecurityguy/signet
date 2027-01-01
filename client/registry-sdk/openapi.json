@@ -26485,7 +26485,8 @@
                               "timestamp_invalid",
                               "missing_snapshot_timestamp_roles",
                               "mirrors_role_present",
-                              "unsupported_key_algorithm"
+                              "unsupported_key_algorithm",
+                              "canonicalization_incompatible"
                             ]
                           }
                         },

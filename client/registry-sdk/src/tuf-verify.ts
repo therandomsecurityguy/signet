@@ -457,6 +457,7 @@ type TufParsedKeyAlgorithm =
 
 type TufParsedKeyMaterial = {
   keyid: string;
+  standard_keyid: string;
   material_id: string;
   public_key: KeyObject;
   algorithm: TufParsedKeyAlgorithm;
@@ -524,6 +525,80 @@ export function canonicalJsonString(value: unknown): string {
 
 function computeTufKeyId(key: TufKey): string {
   return createHash('sha256').update(canonicalJsonString(key), 'utf8').digest('hex');
+}
+
+function compareUnicodeCodePoints(left: string, right: string): number {
+  const leftPoints = Array.from(left);
+  const rightPoints = Array.from(right);
+  const length = Math.min(leftPoints.length, rightPoints.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftCode = leftPoints[index]!.codePointAt(0)!;
+    const rightCode = rightPoints[index]!.codePointAt(0)!;
+    if (leftCode !== rightCode) return leftCode - rightCode;
+  }
+  return leftPoints.length - rightPoints.length;
+}
+
+/** securesystemslib canonical JSON (`encode_canonical`) used by python-tuf. */
+export function standardCanonicalJsonString(value: unknown): string {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) {
+      fail('TUF_SIGNED_INVALID', 'Standard canonical JSON only supports safe integer numbers.');
+    }
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = value.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          index += 1;
+          continue;
+        }
+        fail(
+          'TUF_SIGNED_INVALID',
+          'Standard canonical JSON cannot serialize unpaired surrogate code units.',
+        );
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) {
+        fail(
+          'TUF_SIGNED_INVALID',
+          'Standard canonical JSON cannot serialize unpaired surrogate code units.',
+        );
+      }
+    }
+    return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => standardCanonicalJsonString(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort(compareUnicodeCodePoints)
+      .map((key) => `${standardCanonicalJsonString(key)}:${standardCanonicalJsonString(record[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  fail('TUF_SIGNED_INVALID', `Standard canonical JSON cannot serialize values of type ${typeof value}.`);
+}
+
+const standardCanonicalNumbersIncompatible = new WeakSet<object>();
+
+export function computeStandardTufKeyId(key: TufKey): string {
+  return createHash('sha256')
+    .update(
+      standardCanonicalJsonString({
+        keytype: key.keytype,
+        scheme: key.scheme,
+        keyval: key.keyval,
+      }),
+      'utf8',
+    )
+    .digest('hex');
 }
 
 function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
@@ -669,6 +744,7 @@ function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
   );
   return {
     keyid: computeTufKeyId(key as unknown as TufKey),
+    standard_keyid: computeStandardTufKeyId(key as unknown as TufKey),
     material_id: createHash('sha256').update(materialDer).digest('hex'),
     public_key: publicKey!,
     algorithm: algorithm!,
@@ -794,12 +870,22 @@ function verifyTufThreshold(
   }
 
   const roleAuthorization = parseRoleAuthorization(roleDefinition, trustedKeys);
-  const signedBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  const jcsBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  let standardBytes: Buffer | null = null;
+  if (!standardCanonicalNumbersIncompatible.has(signed)) {
+    try {
+      const candidate = Buffer.from(standardCanonicalJsonString(signed), 'utf8');
+      if (!candidate.equals(jcsBytes)) standardBytes = candidate;
+    } catch {
+      standardBytes = null;
+    }
+  }
+  const signedCandidates = standardBytes === null ? [jcsBytes] : [jcsBytes, standardBytes];
   const materialByKeyId = new Map<string, TufParsedKeyMaterial>();
   const materialIdByKeyId = new Map<string, string>();
   for (const keyid of roleAuthorization.keyids) {
     const material = parseTufKeyMaterial(trustedKeys[keyid]);
-    if (material.keyid !== keyid) {
+    if (material.keyid !== keyid && material.standard_keyid !== keyid) {
       fail(
         'TUF_KEY_ID_MISMATCH',
         `TUF key ID does not match its complete canonical key object: ${keyid}.`,
@@ -843,7 +929,7 @@ function verifyTufThreshold(
     try {
       const key = trustedKeys[parsedSignature.keyid]!;
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
-      const valid =
+      const verifyBytes = (signedBytes: Buffer): boolean =>
         material.algorithm === 'ed25519' ||
         material.algorithm === 'ed448' ||
         isTufPqcAlgorithm(material.algorithm)
@@ -867,6 +953,7 @@ function verifyTufThreshold(
                 material.public_key,
                 signatureBytes,
               );
+      const valid = signedCandidates.some((candidate) => verifyBytes(candidate));
       if (valid) {
         validKeyIds.push(parsedSignature.keyid);
         if (isTufPqcAlgorithm(material.algorithm)) {
@@ -1091,14 +1178,20 @@ function parseDecodedTufMetadata(
 ): ParsedTufMetadata {
   assertRole(expectedRole);
   assertRepositoryId(expectedRepositoryId);
-  const parsed = parseStrictJson(document);
-  return parseParsedTufMetadata(parsed, expectedRepositoryId, expectedRole);
+  const parsedDocument = parseStrictJsonDocument(document);
+  return parseParsedTufMetadata(
+    parsedDocument.value,
+    expectedRepositoryId,
+    expectedRole,
+    parsedDocument.standardCanonicalNumbersCompatible,
+  );
 }
 
 function parseParsedTufMetadata(
   parsed: unknown,
   expectedRepositoryId: string,
   expectedRole: TufRole,
+  standardCanonicalNumbersCompatible = true,
 ): ParsedTufMetadata {
   assertRole(expectedRole);
   assertRepositoryId(expectedRepositoryId);
@@ -1171,6 +1264,9 @@ function parseParsedTufMetadata(
   >;
   typedEnvelope.signatures = signatures;
   typedEnvelope.signed = parsedMetadata.signed;
+  if (!standardCanonicalNumbersCompatible) {
+    standardCanonicalNumbersIncompatible.add(parsedMetadata.signed);
+  }
   return parsedMetadata;
 }
 
@@ -1179,7 +1275,8 @@ function parseRootMetadataBytes(
   expectedRepositoryId?: string,
 ): ParsedRoot {
   const decoded = decodeTufMetadataBytes(document);
-  const parsed = parseStrictJson(decoded);
+  const parsedDocument = parseStrictJsonDocument(decoded);
+  const parsed = parsedDocument.value;
   let repositoryId = expectedRepositoryId;
   if (repositoryId === undefined) {
     const envelope = requireRecord(parsed, 'TUF_ENVELOPE_INVALID', 'TUF metadata must be a JSON object.');
@@ -1199,7 +1296,12 @@ function parseRootMetadataBytes(
     repositoryId = signet['repository_id'];
     assertRepositoryId(repositoryId);
   }
-  return parseParsedTufMetadata(parsed, repositoryId, 'root') as ParsedRoot;
+  return parseParsedTufMetadata(
+    parsed,
+    repositoryId,
+    'root',
+    parsedDocument.standardCanonicalNumbersCompatible,
+  ) as ParsedRoot;
 }
 
 function parseBaseSigned(value: Record<string, unknown>, role: TufRole): void {
@@ -1781,7 +1883,7 @@ function parseKeys(
       );
     }
     const material = parseTufKeyMaterial(rawKey);
-    if (material.keyid !== declaredKeyId || computeTufKeyId(rawKey as TufKey) !== declaredKeyId) {
+    if (material.keyid !== declaredKeyId && material.standard_keyid !== declaredKeyId) {
       fail(
         'TUF_KEY_ID_MISMATCH',
         `TUF key ID does not match its complete canonical key object: ${declaredKeyId}.`,
@@ -2187,8 +2289,13 @@ class StrictJsonParser {
   private nodes = 0;
   private arrayItems = 0;
   private objectFields = 0;
+  private standardNumbersCompatible = true;
 
   constructor(private readonly text: string) {}
+
+  standardCanonicalNumbersCompatible(): boolean {
+    return this.standardNumbersCompatible;
+  }
 
   parse(): unknown {
     this.skipWhitespace();
@@ -2346,8 +2453,12 @@ class StrictJsonParser {
     );
     if (!match) this.failJson();
     this.offset += match[0].length;
-    const value = Number(match[0]);
+    const token = match[0];
+    const value = Number(token);
     if (!Number.isFinite(value)) this.failJson();
+    if (!/^-?(?:0|[1-9][0-9]*)$/.test(token) || !Number.isSafeInteger(value)) {
+      this.standardNumbersCompatible = false;
+    }
     return value;
   }
 
@@ -2367,8 +2478,20 @@ class StrictJsonParser {
   }
 }
 
+function parseStrictJsonDocument(document: string): {
+  value: unknown;
+  standardCanonicalNumbersCompatible: boolean;
+} {
+  const parser = new StrictJsonParser(document);
+  const value = parser.parse();
+  return {
+    value,
+    standardCanonicalNumbersCompatible: parser.standardCanonicalNumbersCompatible(),
+  };
+}
+
 function parseStrictJson(document: string): unknown {
-  return new StrictJsonParser(document).parse();
+  return parseStrictJsonDocument(document).value;
 }
 
 function resolveNowMs(now: Date | number | string | undefined): number {

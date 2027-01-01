@@ -38,8 +38,10 @@ import {
 } from '../../../registry/application/services/tuf-metadata-format.js';
 import { readFileSync } from 'node:fs';
 import {
+  computeStandardTufKeyId,
   computeTufKeyId,
   parseTufKeyMaterial,
+  standardCanonicalJsonString,
   verifyTufThreshold as verifyTufThresholdRaw,
 } from '../../../registry/application/services/tuf-metadata-verifier.js';
 
@@ -1619,6 +1621,7 @@ describe('external standard TUF updater compatibility posture', () => {
       targets_valid: true,
       snapshot_valid: true,
       timestamp_valid: true,
+      canonicalization_compatible: true,
     };
   };
 
@@ -1658,12 +1661,22 @@ describe('external standard TUF updater compatibility posture', () => {
       'missing_snapshot_timestamp_roles',
     ]);
 
+    const supportedPem = base();
+    supportedPem.keys = [
+      ...supportedPem.keys,
+      { keytype: 'ecdsa', scheme: 'ecdsa-sha2-nistp384', keyval: { public: 'ignored' } },
+      { keytype: 'rsa', scheme: 'rsassa-pss-sha256', keyval: { public: 'ignored' } },
+    ] as TufKey[];
+    expect(assessTufExternalUpdaterCompatibility(supportedPem)).toMatchObject({
+      compatible: true,
+      blockers: [],
+    });
+
     const unsupportedKeys = [
       { keytype: 'ed448', scheme: 'ed448', keyval: { public: 'ignored' } },
       { keytype: 'ml-dsa-65', scheme: 'ml-dsa-65', keyval: { public: 'ignored' } },
       { keytype: 'ml-dsa', scheme: 'ml-dsa-65/1', keyval: { public: 'ignored' } },
       { keytype: 'ecdsa', scheme: 'ecdsa-sha2-nistp256', keyval: { public: 'ignored' } },
-      { keytype: 'rsa', scheme: 'rsassa-pss-sha256', keyval: { public: 'ignored' } },
     ] as unknown as TufKey[];
     for (const unsupported of unsupportedKeys) {
       const unsupportedKey = base();
@@ -1673,6 +1686,10 @@ describe('external standard TUF updater compatibility posture', () => {
       ]);
     }
 
+    expect(assessTufExternalUpdaterCompatibility({
+      ...base(),
+      canonicalization_compatible: false,
+    }).blockers).toEqual(['canonicalization_incompatible']);
     expect(assessTufExternalUpdaterCompatibility({
       ...base(),
       root_valid: false,
@@ -1817,8 +1834,118 @@ describe('external standard TUF updater fixture corpus', () => {
         targets_valid: true,
         snapshot_valid: true,
         timestamp_valid: true,
+        canonicalization_compatible: true,
       }).compatible).toBe(true);
     }
+  });
+});
+
+describe('external standard TUF updater PEM-key fixture corpus', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL('../../../../security/tuf-interop-vectors/external-updater-pem-fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as {
+    repository_id: string;
+    releases: Record<string, {
+      root: { text: string };
+      targets: { text: string };
+      delegated: Record<string, { text: string }>;
+      snapshot: { text: string };
+      timestamp: { text: string };
+    }>;
+  };
+
+  it('verifies standard-canonical P-384/RSA metadata and rejects P-256 keys', () => {
+    for (const version of ['1', '2'] as const) {
+      const release = fixture.releases[version]!;
+      const root = parseTufMetadataBytes(
+        Buffer.from(release.root.text, 'utf8'),
+        fixture.repository_id,
+        'root',
+      );
+      const targets = parseTufMetadataBytes(
+        Buffer.from(release.targets.text, 'utf8'),
+        fixture.repository_id,
+        'targets',
+      );
+      const snapshot = parseTufMetadataBytes(
+        Buffer.from(release.snapshot.text, 'utf8'),
+        fixture.repository_id,
+        'snapshot',
+      );
+      const timestamp = parseTufMetadataBytes(
+        Buffer.from(release.timestamp.text, 'utf8'),
+        fixture.repository_id,
+        'timestamp',
+      );
+      const delegated = parseTufMetadataBytes(
+        Buffer.from(release.delegated['skill-targets']!.text, 'utf8'),
+        fixture.repository_id,
+        'targets',
+      );
+      const keyPairs = new Set(
+        Object.values(root.signed.keys).map((key) => `${key.keytype}/${key.scheme}`),
+      );
+      expect(keyPairs).toContain('ecdsa/ecdsa-sha2-nistp384');
+      expect(keyPairs).toContain('rsa/rsassa-pss-sha256');
+      expect(keyPairs).not.toContain('ecdsa/ecdsa-sha2-nistp256');
+      const checks = [
+        [root.envelope, root.signed, root.signed.roles.root, 'root', root.signed.keys],
+        [targets.envelope, targets.signed, root.signed.roles.targets, 'targets', root.signed.keys],
+        [snapshot.envelope, snapshot.signed, root.signed.roles.snapshot!, 'snapshot', root.signed.keys],
+        [timestamp.envelope, timestamp.signed, root.signed.roles.timestamp!, 'timestamp', root.signed.keys],
+        [
+          delegated.envelope,
+          delegated.signed,
+          targets.signed.delegations!.roles.find((role) => role.name === 'skill-targets')!,
+          'targets',
+          targets.signed.delegations!.keys,
+        ],
+      ] as const;
+      for (const [index, [envelope, signed, roleDefinition, role, keys]] of checks.entries()) {
+        expect(
+          verifyTufThreshold(envelope, signed, roleDefinition, role, keys, { requirePqc: false }).verified,
+        ).toBe(true);
+        expect(
+          verifyTufThreshold(envelope, signed, roleDefinition, role, keys, {
+            requirePqc: false,
+            canonicalization: 'securesystemslib',
+          }).verified,
+        ).toBe(true);
+        expect(
+          verifyTufThreshold(envelope, signed, roleDefinition, role, keys, {
+            requirePqc: false,
+            canonicalization: 'jcs',
+          }).verified,
+        ).toBe(index >= 2);
+      }
+    }
+  });
+
+  it('reports P-256 as externally unsupported and JCS-only metadata as canonicalization-incompatible', () => {
+    const fixture = makeFixture('ecdsa-p384', 'ecdsa-p384');
+    const root: TufRootSigned = {
+      ...fixture.rootSigned,
+      roles: {
+        ...fixture.rootSigned.roles,
+        snapshot: { keyids: fixture.rootSigned.roles.targets.keyids, threshold: 1 },
+        timestamp: { keyids: fixture.rootSigned.roles.root.keyids, threshold: 1 },
+      },
+    };
+    const assessment = assessTufExternalUpdaterCompatibility({
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: true,
+      root,
+      keys: Object.values(root.keys),
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      canonicalization_compatible: false,
+    });
+    expect(assessment.blockers).toEqual(['canonicalization_incompatible']);
   });
 });
 
@@ -1965,5 +2092,93 @@ describe('external python-tuf interoperability fixture corpus (core parser/verif
         ),
       'TUF_DOCUMENT_JSON_INVALID',
     );
+  });
+});
+
+describe('standard canonical JSON compatibility', () => {
+  it('rejects unpaired surrogate code units and accepts valid pairs', () => {
+    expect(() => standardCanonicalJsonString({ value: '\ud800' })).toThrow(
+      /unpaired surrogate/,
+    );
+    expect(() => standardCanonicalJsonString({ '\udc00': true })).toThrow(
+      /unpaired surrogate/,
+    );
+    expect(standardCanonicalJsonString({ value: '\u{1f600}' })).toBe('{"value":"\u{1f600}"}');
+  });
+
+  it('sorts keys by Unicode code point and escapes only quote and backslash', () => {
+    expect(standardCanonicalJsonString({ '\ue000': 1, '\u{10000}': 2 })).toBe(
+      '{"\ue000":1,"\u{10000}":2}',
+    );
+    const raw = 'line1\nline2"\\\u0001';
+    const encoded = standardCanonicalJsonString({ a: raw });
+    expect(encoded).toContain('\n');
+    expect(encoded).not.toContain('\\n');
+    expect(encoded).toContain('\u0001');
+    expect(encoded).not.toContain('\\u0001');
+    expect(encoded).toContain('\\"');
+    expect(encoded).toContain('\\\\');
+    expect(() => standardCanonicalJsonString({ n: 1.5 })).toThrow(/safe integer/);
+    expect(() => standardCanonicalJsonString({ n: Number.MAX_SAFE_INTEGER + 1 })).toThrow(
+      /safe integer/,
+    );
+  });
+
+  it('derives standard key IDs from keytype, scheme, and keyval only', () => {
+    const { key } = generateKey('ed25519');
+    const expected = createHash('sha256')
+      .update(
+        standardCanonicalJsonString({
+          keytype: key.keytype,
+          scheme: key.scheme,
+          keyval: key.keyval,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    expect(computeStandardTufKeyId(key)).toBe(expected);
+    expect(parseTufKeyMaterial(key).standard_keyid).toBe(expected);
+    const extensionChanged = { ...key, extension: { source: 'changed' } };
+    expect(parseTufKeyMaterial(extensionChanged).standard_keyid).toBe(expected);
+    expect(computeStandardTufKeyId(extensionChanged)).toBe(expected);
+  });
+
+  it('treats non-integer numeric lexemes as JCS-only for threshold verification', () => {
+    const fixture = makeFixture('ed25519', 'ed25519');
+    const original = JSON.stringify(fixture.rootEnvelope);
+    const mutated = original.replace('"version":7', '"version":7.0');
+    expect(mutated).not.toBe(original);
+    const parsed = parseTufMetadataDocument(mutated, REPOSITORY_ID, 'root');
+    expect(parsed.signed.version).toBe(7);
+    expect(
+      verifyTufThreshold(
+        parsed.envelope,
+        parsed.signed,
+        parsed.signed.roles.root,
+        'root',
+        parsed.signed.keys,
+        { requirePqc: false, canonicalization: 'jcs' },
+      ).verified,
+    ).toBe(true);
+    expect(() =>
+      verifyTufThreshold(
+        parsed.envelope,
+        parsed.signed,
+        parsed.signed.roles.root,
+        'root',
+        parsed.signed.keys,
+        { requirePqc: false, canonicalization: 'securesystemslib' },
+      ),
+    ).toThrowError(expect.objectContaining({ code: 'TUF_SIGNED_INVALID' }));
+    expect(
+      verifyTufThreshold(
+        parsed.envelope,
+        parsed.signed,
+        parsed.signed.roles.root,
+        'root',
+        parsed.signed.keys,
+        { requirePqc: false },
+      ).verified,
+    ).toBe(true);
   });
 });
