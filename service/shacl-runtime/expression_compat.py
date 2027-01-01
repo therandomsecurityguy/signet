@@ -708,6 +708,16 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
                 )
             seen_params.add(path)
         list_fns[fn] = {"body": bodies[0]}
+    sparql_functions = {
+        subject
+        for subject in graph.subjects(RDF.type, SH_SPARQL_FUNCTION)
+        if isinstance(subject, URIRef)
+    }
+    for key_param in named_by_key:
+        if key_param in list_fns or key_param in sparql_functions:
+            raise ReportableRuntimeError(
+                f"Custom named parameter key parameter {key_param} collides with a declared function IRI."
+            )
     functions = {
         "named": named,
         "named_by_key": named_by_key,
