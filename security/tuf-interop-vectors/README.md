@@ -100,7 +100,7 @@ rejected by `python-tuf` (the status compatibility posture reports
 `mirrors_role_present`).
 
 This is toleranced Signet-profile metadata consumed by a real standard TUF 1.0
-updater for classical keys; it is not a claim of full feature parity with every
+updater for Ed25519 keys; it is not a claim of full feature parity with every
 `python-tuf`/`go-tuf` feature, external mirrors consumption (standard clients
 ignore Signet mirrors metadata), Signet ML-DSA key encoding/TAP21 alignment,
 Ed448 compatibility, or a complete staged/authenticated update protocol.

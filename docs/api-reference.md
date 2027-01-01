@@ -237,15 +237,19 @@ recovery, high-water checks, and non-atomic remote client-state custody
 publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
 `security/tuf-interop-vectors/`. Standard external-updater compatibility is
-started with a standalone classical-profile fixture exercised by the real
+started with a standalone Ed25519-profile fixture exercised by the real
 `python-tuf 7.0.1` `Updater`, literal multi-segment repository layout target
 URLs, and read-only `status.external_updater` compatibility posture
 (`compatible`, `blockers`, metadata/target base paths, target filename style;
 blockers cover invalid posture, missing snapshot/timestamp roles, a legacy
 top-level `roles.mirrors`, and key algorithms unsupported by standard external
-clients; repositories using it require `TUF_REQUIRE_PQC=false` for classical
-metadata and may use signed `signet.mirrors_role` to retain mirrors
-authorization with the standard four-role root shape). Opt-in online timestamp renewal through an
+clients—currently only `ed25519/ed25519` verifies under both Signet's JCS
+signed bytes and `python-tuf`/`securesystemslib` canonical JSON (PEM-based
+ECDSA/RSA/TAP21 ML-DSA keys differ on newline escaping and are reported as
+`unsupported_key_algorithm`); repositories using it require
+`TUF_REQUIRE_PQC=false` for classical metadata and may use signed
+`signet.mirrors_role` to retain mirrors authorization with the standard
+four-role root shape). Opt-in online timestamp renewal through an
 external `signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare
 schedulers, and read-only timestamp/snapshot `expiry_posture` warnings in
 status are documented in `docs/tuf-signer-custody.md`; private key custody

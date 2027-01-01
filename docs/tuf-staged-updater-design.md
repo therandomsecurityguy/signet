@@ -2,7 +2,7 @@
 
 Status: implemented bounded profile (2026-12-30). This is a decision record and
 behavior reference for the local staged updater; it is not a claim of full
-`python-tuf`/`go-tuf` updater feature parity. Standard classical-profile
+`python-tuf`/`go-tuf` updater feature parity. Standard Ed25519-profile
 external-updater compatibility has started separately (standard four-role
 fixture verified by the real `python-tuf 7.0.1` `Updater`, literal multi-segment
 repository target URLs, and `status.external_updater` posture); see
@@ -213,13 +213,13 @@ This is a bounded staged updater, not a complete TUF updater:
 - no two-phase local/remote commit or distributed lock fencing;
 - no compatibility claim for arbitrary `python-tuf`/`go-tuf` plugin/extensions,
   non-Signet profiles, external consumption of Signet mirrors metadata,
-  Ed448/ML-DSA external key encodings, or fully interoperable staged updater
-  protocols; the standard classical-profile fixture and
-  `status.external_updater` posture are the first implemented
-  external-updater compatibility slice, with legacy `roles.mirrors` and
-  unsupported key algorithms reported as blockers (`signet.mirrors_role` keeps
-  mirrors-enabled roots parseable while standard clients ignore the mirrors
-  metadata);
+  cross-canonicalization/PEM key algorithms (ECDSA/RSA/TAP21 ML-DSA), Ed448,
+  or fully interoperable staged updater protocols; the standard
+  Ed25519-profile fixture and `status.external_updater` posture are the first
+  implemented external-updater compatibility slice, with legacy `roles.mirrors`
+  and unsupported key algorithms reported as blockers (`signet.mirrors_role`
+  keeps mirrors-enabled roots parseable while standard clients ignore the
+  mirrors metadata);
 - legacy flat layout commands remain the default; staged generations live under
   `.tuf-generations/` and are addressed through the manifest/active pointer,
   not symlinked into the flat output root.

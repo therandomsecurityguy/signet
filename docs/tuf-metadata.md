@@ -1040,11 +1040,12 @@ compatibility. In particular, it does not provide:
 - a complete external-updater-compatible staged/authenticated protocol: the
   bounded local staged updater is implemented below (`checkTufStagedUpdate`/
   `createTufStagedUpdate`/`verifyTufStagedUpdate` and CLI `tuf staged ...`),
-  and the standard classical-profile fixture is verified with the real
+  and the standard Ed25519-profile fixture is verified with the real
   `python-tuf 7.0.1` `Updater` (see “Standard external TUF updater
   compatibility (started)”), while full `python-tuf`/`go-tuf` feature parity
-  (external consumption of Signet mirrors metadata, Ed448/Signet ML-DSA
-  external key encoding, arbitrary updater plugin/profile behavior), two-phase local/remote
+  (external consumption of Signet mirrors metadata, cross-canonicalization
+  compatibility for PEM key encodings including Ed448/Signet ML-DSA external
+  formats, arbitrary updater plugin/profile behavior), two-phase local/remote
   commit, automatic old-generation deletion/retention, distributed lock
   fencing, online signing of root/targets/snapshot/mirrors roles, built-in
   production key custody, and automatic key rotation/repair remain follow-up
@@ -2622,10 +2623,11 @@ custody/rotation runbook: `docs/runbooks/tuf-timestamp-rotation.md`.
 
 ## Standard external TUF updater compatibility (started)
 
-Standard TUF 1.0 updaters can consume the classical Signet profile when the
+Standard TUF 1.0 updaters can consume the Ed25519 Signet profile when the
 repository uses the four standard top-level roles (`root`, `targets`, `snapshot`,
-`timestamp`) and does **not** declare the Signet-only `roles.mirrors` role.
-The first implemented compatibility slice is:
+`timestamp`), uses `ed25519/ed25519` role keys only, and does **not** declare
+the Signet-only `roles.mirrors` role. The first implemented compatibility
+slice is:
 
 - **Literal multi-segment target layout URLs.** External updaters request
   consistent-snapshot target filenames as literal slash-separated path segments
@@ -2656,13 +2658,20 @@ The first implemented compatibility slice is:
   - `target_filename_style` — `hash_prefixed_basename` when
     `consistent_snapshot` is enabled, otherwise `logical_path`.
   The posture is advisory/read-only and never changes TUF validity or gates.
-  External standard TUF clients supported for compatibility checks are the
-  classical key algorithms whose Signet wire objects also parse in
-  `python-tuf`/`securesystemslib`: `ed25519/ed25519`,
-  `ecdsa/ecdsa-sha2-nistp256`, `ecdsa/ecdsa-sha2-nistp384`, and
-  `rsa/rsassa-pss-sha256`. Signet-profile Ed448 and Signet-named ML-DSA
-  keytype/scheme values are reported as `unsupported_key_algorithm`; those
-  require the remaining TAP21/external-format work. Because Signet requires
+  External standard TUF clients supported for compatibility checks currently
+  use `ed25519/ed25519` keys only: `python-tuf 7.0.1` canonicalizes signed
+  metadata with `securesystemslib` canonical JSON, which serializes PEM
+  newlines differently from Signet's RFC 8785 JCS signed bytes, so ECDSA, RSA,
+  and PEM-based TAP21 `ml-dsa` keys parse externally but cannot verify
+  Signet-signed metadata (and Signet cannot verify their externally signed
+  bytes under the current profile). Signet-profile Ed448, Signet-named ML-DSA
+  keytypes/schemes, ECDSA, RSA, and PEM ML-DSA are therefore reported as
+  `unsupported_key_algorithm`; cross-canonicalization compatibility and
+  TAP21/external-format alignment remain follow-up work. The posture is
+  syntactic/validity-based: unknown extension fields containing control
+  characters, non-integer numbers, non-ASCII object keys, or non-canonical
+  numeric lexemes can still make signed bytes diverge between JCS and
+  `python-tuf` canonicalization even with Ed25519 keys. Because Signet requires
   PQC-only role thresholds by default (`TUF_REQUIRE_PQC=true`), a classical
   externally consumable repository requires the explicit
   `TUF_REQUIRE_PQC=false` opt-out; otherwise status validity reports
@@ -2692,7 +2701,8 @@ The first implemented compatibility slice is:
 - **Current external-updater boundaries (follow-up):** full parity with every
   `python-tuf`/`go-tuf` feature and arbitrary profiles is not claimed; external
   consumption of Signet mirrors metadata (standard clients ignore it and use
-  their configured snapshot/targets base URLs), Ed448/Signet ML-DSA
+  their configured snapshot/targets base URLs), cross-canonicalization support
+  for PEM keys (ECDSA/RSA/TAP21 ML-DSA) and Ed448/Signet-named ML-DSA
   external-compatible key encoding (for example TAP21 `ml-dsa` keytype/scheme
   and prehash semantics), delegated role names outside the bounded
   single-segment grammar, arbitrary target path grammar, and a complete
@@ -2922,13 +2932,13 @@ over a TUF target entry.
   write `--state` files only on success).
 - Interoperability testing against a complete external TUF updater is
   partially delivered: a real `python-tuf 7.0.1` `Updater` conformance test
-  covers the classical standard-profile fixture with root rotation, consistent
+  covers the Ed25519 standard-profile fixture with root rotation, consistent
   snapshots, top-level/delegated/nested targets, literal multi-segment target
   URLs, and `status.external_updater` compatibility posture (`security/tuf-interop-vectors/`).
   Full parity (Signet mirrors metadata consumption by external clients,
-  Ed448/ML-DSA external key encoding, `go-tuf` and arbitrary updater
-  plugin/profile behavior, and a complete staged/authenticated protocol)
-  remains follow-up work. The
+  cross-canonicalization support for PEM/MLDSA keys, `go-tuf` and arbitrary
+  updater plugin/profile behavior, and a complete staged/authenticated
+  protocol) remains follow-up work. The
   checked-in `python-tuf` fixture corpus and bounded staged
   updater are implemented; server-side snapshot/timestamp roles, consistent
   snapshot layout endpoints (including version-prefixed timestamp copies),
@@ -2954,7 +2964,7 @@ over a TUF target entry.
   checks, and authenticated owner-scoped client state custody are implemented.
   A complete install/update client protocol interoperable with external
   `python-tuf`/`go-tuf` updaters beyond this bounded staged updater and the
-  standard classical profile conformance fixture, online
+  standard Ed25519 profile conformance fixture, online
   signing of roles beyond timestamp, built-in production key custody/automatic
   rotation, automatic/unattended pruning or deletion, automatic old-generation
   retention/deletion, and crash-recoverable journaling for

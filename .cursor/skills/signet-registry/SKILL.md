@@ -200,13 +200,14 @@ Verify the publication before relying on the artifact.
   recovery, high-water checks, and non-atomic remote client-state publication;
   the checked-in `python-tuf` interoperability fixture corpus lives under
   `security/tuf-interop-vectors/`; standard external-updater compatibility is
-  started with a separate four-role classical-profile fixture exercised by the
+  started with a separate four-role Ed25519-profile fixture exercised by the
   real `python-tuf 7.0.1` `Updater`, standard-client-safe `signet.mirrors_role`
   extended mirrors authorization, literal multi-segment repository layout
   target URLs, and read-only `status.external_updater` posture/blockers (legacy
   top-level `roles.mirrors` and unsupported key algorithms block standard
-  clients; classical metadata requires `TUF_REQUIRE_PQC=false`; full updater
-  feature parity remains bounded). Online timestamp renewal (`tuf timestamp renew`, API
+  clients—only Ed25519 currently verifies under both JCS and python-tuf
+  canonicalization; classical metadata requires `TUF_REQUIRE_PQC=false`; full
+  updater feature parity remains bounded). Online timestamp renewal (`tuf timestamp renew`, API
   `POST /v1/tuf/repositories/{id}/timestamp/renew`) is opt-in through an
   external `signet-tuf-signer-v1` signer seam; private keys stay outside the
   registry and signer output is re-verified against trusted root keys/PQC;
