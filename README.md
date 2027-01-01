@@ -110,7 +110,8 @@ For the readiness battery and safe-to-use read surfaces, see
   components, and bounded `sh:expression` constraints (including
   `sh:filterShape`/`sh:nodes`, bounded property-path node expressions, and
   bounded SHACL 1.2 `shnex:` `exists`/`if`/`distinct`/`remove`/`count`/
-  `pathValues`/`var`/`concat`/`filterShape`/`instancesOf`/`min`/`max`/`sum`
+  `pathValues`/`var`/`concat`/`filterShape`/`instancesOf`/`min`/`max`/`sum`/
+  `EmptyExpression`/`limit`/`offset`/`orderBy`/`flatMap`/`findFirst`/`matchAll`
   operators plus constant list expressions) through the optional fail-closed pyshacl runtime
   sidecar (`service/shacl-runtime`); see
   [`docs/shacl-node-expression-compatibility.md`](docs/shacl-node-expression-compatibility.md).

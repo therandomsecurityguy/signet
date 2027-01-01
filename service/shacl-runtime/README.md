@@ -10,7 +10,8 @@ alternative, zero-or-more, one-or-more, zero-or-one — `sh:union`/
 `sh:intersection`, `sh:filterShape`/`sh:nodes`, declared SPARQL functions,
 and bounded SHACL 1.2 `shnex:` operators `exists`, lazy `if`/`then`/`else`,
 `var`, `concat` with constant list expressions, `filterShape`/`nodes`,
-`instancesOf`, `min`/`max`/`sum`,
+`instancesOf`, `min`/`max`/`sum`, `EmptyExpression`, `limit`/`offset`,
+`orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`,
 `distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`) — the
 features no in-process JS engine in the registry implements.
 
@@ -85,8 +86,10 @@ normalizes) and deterministic ordering. Errors are structured:
   shapes to 8 levels, and implements the bounded `shnex:` subset (`exists`,
   lazy `if`/`then`/`else`, `distinct`, `remove`/`nodes`, `count`,
   `pathValues`/`focusNode`, `var`, `concat` with constant list expressions,
-  `filterShape`/`nodes`, `instancesOf`, `min`/`max`/`sum`) with depth 16,
-  exact-term matching, and 1024-node result/traversal/aggregate bounds.
+  `filterShape`/`nodes`, `instancesOf`, `min`/`max`/`sum`,
+  `EmptyExpression`, `limit`/`offset`, `orderBy`/`desc`, `flatMap`,
+  `findFirst`/`matchAll`) with depth 16, exact-term matching, and 1024-node
+  result/traversal/aggregate/sequence bounds.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, and untyped shapes inside filter shapes at registration and

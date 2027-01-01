@@ -18,7 +18,12 @@ boundary:
 - ``shnex:remove`` + ``shnex:nodes`` (set remove preserving input order);
 - ``shnex:count`` (bounded integer count);
 - ``shnex:pathValues`` + optional ``shnex:focusNode`` (same bounded property
-  path grammar as legacy ``sh:path``).
+  path grammar as legacy ``sh:path``);
+- ``shnex:EmptyExpression`` (empty blank node -> empty output sequence);
+- bounded list transforms ``shnex:limit``, ``shnex:offset``, and
+  ``shnex:orderBy`` + optional ``shnex:desc``;
+- bounded advanced sequence operations ``shnex:flatMap``, ``shnex:findFirst``,
+  and ``shnex:matchAll``.
 
 Legacy SHACL-AF node expressions stay supported. Malformed, mixed, or
 unsupported ``shnex:`` graphs fail closed with ``ReportableRuntimeError``.
@@ -65,6 +70,13 @@ SHNEX_INSTANCES_OF = SHNEX_NS + "instancesOf"
 SHNEX_MIN = SHNEX_NS + "min"
 SHNEX_MAX = SHNEX_NS + "max"
 SHNEX_SUM = SHNEX_NS + "sum"
+SHNEX_LIMIT = SHNEX_NS + "limit"
+SHNEX_OFFSET = SHNEX_NS + "offset"
+SHNEX_ORDER_BY = SHNEX_NS + "orderBy"
+SHNEX_DESC = SHNEX_NS + "desc"
+SHNEX_FLAT_MAP = SHNEX_NS + "flatMap"
+SHNEX_FIND_FIRST = SHNEX_NS + "findFirst"
+SHNEX_MATCH_ALL = SHNEX_NS + "matchAll"
 
 SUPPORTED_SHNEX_PREDICATES = frozenset(
     {
@@ -85,6 +97,13 @@ SUPPORTED_SHNEX_PREDICATES = frozenset(
         SHNEX_MIN,
         SHNEX_MAX,
         SHNEX_SUM,
+        SHNEX_LIMIT,
+        SHNEX_OFFSET,
+        SHNEX_ORDER_BY,
+        SHNEX_DESC,
+        SHNEX_FLAT_MAP,
+        SHNEX_FIND_FIRST,
+        SHNEX_MATCH_ALL,
     }
 )
 
@@ -93,6 +112,24 @@ MAX_SHNEX_EXPRESSION_DEPTH = 16
 MAX_SHNEX_LIST_ITEMS = 64
 MAX_SHNEX_RESULT_NODES = 1024
 MAX_SHNEX_INSTANCE_NODES = 1024
+MAX_SHNEX_EVALUATION_STEPS = 16384
+MAX_SHNEX_SAFE_INTEGER = 9007199254740991
+SHACL_NS = "http://www.w3.org/ns/shacl#"
+SH_NODE_SHAPE = URIRef(SHACL_NS + "NodeShape")
+SH_PROPERTY_SHAPE = URIRef(SHACL_NS + "PropertyShape")
+SH_PATH = URIRef(SHACL_NS + "path")
+SH_PATTERN = URIRef(SHACL_NS + "pattern")
+SH_RULE = URIRef(SHACL_NS + "rule")
+SH_TARGET_PREDICATES = {
+    URIRef(SHACL_NS + name)
+    for name in (
+        "targetClass",
+        "targetNode",
+        "targetObjectsOf",
+        "targetSubjectsOf",
+        "target",
+    )
+}
 RDF_FIRST = str(RDF.first)
 RDF_REST = str(RDF.rest)
 RDF_NIL = RDF.nil
@@ -104,22 +141,36 @@ _CURRENT_EXECUTOR: contextvars.ContextVar[Any] = contextvars.ContextVar(
 _FILTER_SHAPE_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
     "signet_shacl_filter_shape_depth", default=0
 )
+_SHNEX_EVALUATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
+    contextvars.ContextVar("signet_shnex_evaluation_budget", default=None)
+)
+
+
+def _consume_shnex_budget(steps: int = 1) -> None:
+    budget = _SHNEX_EVALUATION_BUDGET.get()
+    if budget is None:
+        return
+    if budget[0] < steps:
+        raise ReportableRuntimeError(
+            f"shnex node expression evaluation exceeds the {MAX_SHNEX_EVALUATION_STEPS}-step budget."
+        )
+    budget[0] -= steps
 
 _installed = False
 
 
-def _term_key(node: Any) -> tuple[Any, ...]:
-    """Exact RDF term identity (rdflib Literal equality is value-based)."""
+def _term_key(node: Any) -> tuple[str, str, str, str]:
+    """Exact RDF term identity with a total, deterministic tuple order."""
     if isinstance(node, Literal):
         return (
             "Literal",
             str(node),
-            str(node.datatype) if node.datatype is not None else None,
-            node.language,
+            str(node.datatype) if node.datatype is not None else "",
+            node.language or "",
         )
     if isinstance(node, BNode):
-        return ("BNode", str(node))
-    return (type(node).__name__, str(node))
+        return ("BNode", str(node), "", "")
+    return (type(node).__name__, str(node), "", "")
 
 
 def _is_true_only(nodes: Any) -> bool:
@@ -138,6 +189,59 @@ def _single_shnex_value(pairs: list[tuple[Any, Any]], predicate: str) -> Any:
             f"A {predicate.replace(SHNEX_NS, 'shnex:')} node expression requires exactly one value."
         )
     return values[0]
+
+
+def _shnex_sequence(value: Any) -> list[Any]:
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, set):
+        return sorted(value, key=_term_key)
+    return list(value)
+
+
+def _shnex_nonnegative_integer(
+    pairs: list[tuple[Any, Any]], predicate: str
+) -> int:
+    value = _single_shnex_value(pairs, predicate)
+    label = predicate.replace(SHNEX_NS, "shnex:")
+    lexical = str(value) if isinstance(value, Literal) else ""
+    if (
+        not isinstance(value, Literal)
+        or value.datatype != XSD.integer
+        or value.language is not None
+        or not lexical.isascii()
+        or not lexical.isdigit()
+    ):
+        raise ReportableRuntimeError(
+            f"A {label} node expression requires one nonnegative xsd:integer literal."
+        )
+    number = int(lexical)
+    if number < 0 or number > MAX_SHNEX_SAFE_INTEGER:
+        raise ReportableRuntimeError(
+            f"A {label} node expression requires one nonnegative xsd:integer literal."
+        )
+    return number
+
+
+def _shnex_desc(pairs: list[tuple[Any, Any]]) -> bool:
+    values = [obj for pred, obj in pairs if str(pred) == SHNEX_DESC]
+    if not values:
+        return False
+    if len(values) != 1:
+        raise ReportableRuntimeError(
+            "A shnex:orderBy node expression must declare at most one shnex:desc."
+        )
+    value = values[0]
+    if (
+        not isinstance(value, Literal)
+        or value.datatype != XSD.boolean
+        or value.language is not None
+        or str(value) not in ("true", "false", "1", "0")
+    ):
+        raise ReportableRuntimeError(
+            "A shnex:desc value must be an xsd:boolean literal."
+        )
+    return str(value) in ("true", "1")
 
 
 def _iter_shacl_list(
@@ -198,16 +302,62 @@ def _evaluate_list_expression(expr: Any, sg: Any) -> list[Any]:
     return items
 
 
+def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
+    if not isinstance(shape_node, (BNode, URIRef)):
+        raise ReportableRuntimeError(
+            "A filter shape expression must reference a shape node."
+        )
+    root_types = set(sg.objects(shape_node, RDF.type))
+    if SH_NODE_SHAPE not in root_types or SH_PROPERTY_SHAPE in root_types:
+        raise ReportableRuntimeError(
+            "A filter shape expression must reference an explicitly typed sh:NodeShape."
+        )
+    if list(sg.objects(shape_node, SH_PATH)):
+        raise ReportableRuntimeError(
+            "A filter shape NodeShape must not declare sh:path."
+        )
+    visited: set[str] = set()
+    stack: list[tuple[Any, int]] = [(shape_node, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if not isinstance(node, (BNode, URIRef)):
+            raise ReportableRuntimeError(
+                "A filter shape graph must not contain literal shape nodes."
+            )
+        key = f"{type(node).__name__}:{node}"
+        if key in visited:
+            continue
+        visited.add(key)
+        if len(visited) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A filter shape graph exceeds the {MAX_SHNEX_RESULT_NODES}-node limit."
+            )
+        if depth > MAX_SHNEX_EXPRESSION_DEPTH:
+            raise ReportableRuntimeError(
+                f"A filter shape graph exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level depth limit."
+            )
+        if any(list(sg.objects(node, pred)) for pred in SH_TARGET_PREDICATES):
+            raise ReportableRuntimeError(
+                "A filter shape must not declare SHACL targets; it is evaluated only as a node filter."
+            )
+        if list(sg.objects(node, SH_PATTERN)):
+            raise ReportableRuntimeError(
+                "A filter shape must not use sh:pattern."
+            )
+        if list(sg.objects(node, SH_RULE)):
+            raise ReportableRuntimeError("A filter shape must not declare sh:rule.")
+        for _predicate, obj in sg.predicate_objects(node):
+            if isinstance(obj, (BNode, URIRef)):
+                stack.append((obj, depth + 1))
+
+
 def _filter_nodes_by_shape(
     shape_node: Any,
     candidates: Any,
     data_graph: Any,
     sg: Any,
 ) -> list[Any]:
-    if not isinstance(shape_node, (BNode, URIRef)):
-        raise ReportableRuntimeError(
-            "A filter shape expression must reference a shape node."
-        )
+    _validate_runtime_filter_shape(shape_node, sg)
     executor = _CURRENT_EXECUTOR.get()
     if executor is None:
         raise ReportableRuntimeError(
@@ -230,6 +380,7 @@ def _filter_nodes_by_shape(
         for candidate in candidates:
             if candidate is None:
                 continue
+            _consume_shnex_budget()
             conforms, _reports = filter_shape.validate(
                 executor, data_graph, candidate
             )
@@ -324,6 +475,7 @@ def _evaluate_shnex_expression(
         raise ReportableRuntimeError(
             f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
         )
+    _consume_shnex_budget()
     pairs = [
         (pred, obj)
         for pred, obj in sg.predicate_objects(expr)
@@ -440,6 +592,153 @@ def _evaluate_shnex_expression(
             ) from err
         return [chosen]
 
+    if keys == {SHNEX_LIMIT, SHNEX_NODES}:
+        limit_count = _shnex_nonnegative_integer(pairs, SHNEX_LIMIT)
+        produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
+        if len(produced) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:limit expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        return produced[: min(limit_count, MAX_SHNEX_RESULT_NODES)]
+
+    if keys == {SHNEX_OFFSET, SHNEX_NODES}:
+        offset_count = _shnex_nonnegative_integer(pairs, SHNEX_OFFSET)
+        produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
+        if len(produced) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:offset expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        return (
+            []
+            if offset_count >= len(produced)
+            else produced[offset_count:]
+        )
+
+    if keys in (
+        {SHNEX_ORDER_BY, SHNEX_NODES},
+        {SHNEX_ORDER_BY, SHNEX_NODES, SHNEX_DESC},
+    ):
+        order_expression = _single_shnex_value(pairs, SHNEX_ORDER_BY)
+        produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
+        if len(produced) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:orderBy expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        descending = _shnex_desc(pairs)
+
+        def order_key(node: Any) -> tuple[int, Any]:
+            _consume_shnex_budget()
+            values = _shnex_sequence(
+                evaluate_child(
+                    order_expression,
+                    node,
+                    data_graph,
+                    sg,
+                    recurse_depth=recurse_depth + 1,
+                )
+            )
+            if not values:
+                return (0, "")
+            return (1, _sparql_order_key(values[0]))
+
+        try:
+            return sorted(produced, key=order_key, reverse=descending)
+        except ReportableRuntimeError:
+            raise
+        except Exception as err:  # noqa: BLE001 - fail closed as runtime error
+            raise ReportableRuntimeError(
+                f"A shnex:orderBy expression could not order its input nodes: {err}"
+            ) from err
+
+    if keys == {SHNEX_FLAT_MAP} or keys == {SHNEX_FLAT_MAP, SHNEX_NODES}:
+        flat_expression = _single_shnex_value(pairs, SHNEX_FLAT_MAP)
+        if SHNEX_NODES in keys:
+            input_nodes = _shnex_sequence(
+                child(_single_shnex_value(pairs, SHNEX_NODES))
+            )
+        else:
+            if focus_node is None:
+                raise ReportableRuntimeError(
+                    "A shnex:flatMap expression without shnex:nodes requires a focus node."
+                )
+            input_nodes = [focus_node]
+        if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:flatMap expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        flat_result: list[Any] = []
+        for input_node in input_nodes:
+            _consume_shnex_budget()
+            produced = _shnex_sequence(
+                evaluate_child(
+                    flat_expression,
+                    input_node,
+                    data_graph,
+                    sg,
+                    recurse_depth=recurse_depth + 1,
+                )
+            )
+            flat_result.extend(produced)
+            if len(flat_result) > MAX_SHNEX_RESULT_NODES:
+                raise ReportableRuntimeError(
+                    f"A shnex:flatMap expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
+                )
+        return flat_result
+
+    if keys == {SHNEX_FIND_FIRST} or keys == {SHNEX_FIND_FIRST, SHNEX_NODES}:
+        shape_node = _single_shnex_value(pairs, SHNEX_FIND_FIRST)
+        if SHNEX_NODES in keys:
+            input_nodes = _shnex_sequence(
+                child(_single_shnex_value(pairs, SHNEX_NODES))
+            )
+        else:
+            if focus_node is None:
+                raise ReportableRuntimeError(
+                    "A shnex:findFirst expression without shnex:nodes requires a focus node."
+                )
+            input_nodes = [focus_node]
+        if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:findFirst expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        _filter_nodes_by_shape(shape_node, [], data_graph, sg)
+        for input_node in input_nodes:
+            if input_node is None:
+                continue
+            passing = _filter_nodes_by_shape(
+                shape_node, [input_node], data_graph, sg
+            )
+            if passing:
+                return [input_node]
+        return []
+
+    if keys == {SHNEX_MATCH_ALL} or keys == {SHNEX_MATCH_ALL, SHNEX_NODES}:
+        shape_node = _single_shnex_value(pairs, SHNEX_MATCH_ALL)
+        if SHNEX_NODES in keys:
+            input_nodes = _shnex_sequence(
+                child(_single_shnex_value(pairs, SHNEX_NODES))
+            )
+        else:
+            if focus_node is None:
+                raise ReportableRuntimeError(
+                    "A shnex:matchAll expression without shnex:nodes requires a focus node."
+                )
+            input_nodes = [focus_node]
+        if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
+            raise ReportableRuntimeError(
+                f"A shnex:matchAll expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
+            )
+        if any(node is None for node in input_nodes):
+            return [Literal(False)]
+        passing = _filter_nodes_by_shape(
+            shape_node, input_nodes, data_graph, sg
+        )
+        return [
+            Literal(True)
+            if len(passing) == len(input_nodes)
+            else Literal(False)
+        ]
+
     if keys == {SHNEX_EXISTS}:
         operand = _single_shnex_value(pairs, SHNEX_EXISTS)
         produced = child(operand)
@@ -511,9 +810,10 @@ def _evaluate_shnex_expression(
                 )
             effective_focus = focus_node
         try:
-            return expression_helper.value_nodes_from_path(
+            values = expression_helper.value_nodes_from_path(
                 sg, effective_focus, path, data_graph
             )
+            return sorted(values, key=_term_key)
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
@@ -522,7 +822,7 @@ def _evaluate_shnex_expression(
             ) from err
 
     raise ReportableRuntimeError(
-        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, or sum."
+        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, or matchAll."
     )
 
 
@@ -530,61 +830,94 @@ def _make_nodes_from_node_expression(
     original: Callable[..., Any],
 ) -> Callable[..., Any]:
     def nodes_from_node_expression(expr, focus_node, data_graph, sg, recurse_depth=0):
-        if isinstance(expr, BNode):
-            expression_pairs = list(sg.predicate_objects(expr))
-            has_list_predicate = any(
-                str(pred) in (RDF_FIRST, RDF_REST)
-                for pred, _obj in expression_pairs
+        token = None
+        if recurse_depth == 0 and _SHNEX_EVALUATION_BUDGET.get() is None:
+            token = _SHNEX_EVALUATION_BUDGET.set([MAX_SHNEX_EVALUATION_STEPS])
+        try:
+            return _nodes_from_node_expression_inner(
+                original,
+                nodes_from_node_expression,
+                expr,
+                focus_node,
+                data_graph,
+                sg,
+                recurse_depth,
             )
-            if has_list_predicate:
-                if any(
-                    str(pred) not in (RDF_FIRST, RDF_REST)
-                    for pred, _obj in expression_pairs
-                ):
-                    raise ReportableRuntimeError(
-                        "A list expression may declare only rdf:first and rdf:rest."
-                    )
-                return _evaluate_list_expression(expr, sg)
-            if any(str(pred).startswith(SHNEX_NS) for pred, _obj in expression_pairs):
-                return _evaluate_shnex_expression(
-                    expr,
-                    focus_node,
-                    data_graph,
-                    sg,
-                    recurse_depth,
-                    nodes_from_node_expression,
-                )
-            filter_shapes = set(sg.objects(expr, SH_filterShape))
-            nodes_exprs = set(sg.objects(expr, SH_nodes))
-            if filter_shapes or nodes_exprs:
-                if len(filter_shapes) != 1 or len(nodes_exprs) != 1:
-                    raise ReportableRuntimeError(
-                        "A sh:filterShape node expression requires exactly one sh:filterShape and one sh:nodes."
-                    )
-                other_predicates = {
-                    predicate
-                    for predicate, _obj in sg.predicate_objects(expr)
-                    if predicate not in (SH_message, SH_filterShape, SH_nodes)
-                }
-                if other_predicates:
-                    raise ReportableRuntimeError(
-                        "A sh:filterShape node expression must not combine sh:filterShape/sh:nodes with other expression predicates."
-                    )
-                filter_node = next(iter(filter_shapes))
-                candidates = nodes_from_node_expression(
-                    next(iter(nodes_exprs)),
-                    focus_node,
-                    data_graph,
-                    sg,
-                    recurse_depth=recurse_depth + 1,
-                )
-                return set(
-                    _filter_nodes_by_shape(filter_node, candidates, data_graph, sg)
-                )
-        return original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+        finally:
+            if token is not None:
+                _SHNEX_EVALUATION_BUDGET.reset(token)
 
     return nodes_from_node_expression
 
+
+def _nodes_from_node_expression_inner(
+    original: Callable[..., Any],
+    evaluate_child: Callable[..., Any],
+    expr: Any,
+    focus_node: Any,
+    data_graph: Any,
+    sg: Any,
+    recurse_depth: int,
+) -> Any:
+    if isinstance(expr, BNode):
+        expression_pairs = list(sg.predicate_objects(expr))
+        if not expression_pairs:
+            return []
+        if all(str(pred) == str(SH_message) for pred, _obj in expression_pairs):
+            raise ReportableRuntimeError(
+                "A sh:message-only blank node is not an empty node expression."
+            )
+        has_list_predicate = any(
+            str(pred) in (RDF_FIRST, RDF_REST)
+            for pred, _obj in expression_pairs
+        )
+        if has_list_predicate:
+            if any(
+                str(pred) not in (RDF_FIRST, RDF_REST)
+                for pred, _obj in expression_pairs
+            ):
+                raise ReportableRuntimeError(
+                    "A list expression may declare only rdf:first and rdf:rest."
+                )
+            return _evaluate_list_expression(expr, sg)
+        if any(str(pred).startswith(SHNEX_NS) for pred, _obj in expression_pairs):
+            return _evaluate_shnex_expression(
+                expr,
+                focus_node,
+                data_graph,
+                sg,
+                recurse_depth,
+                evaluate_child,
+            )
+        filter_shapes = set(sg.objects(expr, SH_filterShape))
+        nodes_exprs = set(sg.objects(expr, SH_nodes))
+        if filter_shapes or nodes_exprs:
+            if len(filter_shapes) != 1 or len(nodes_exprs) != 1:
+                raise ReportableRuntimeError(
+                    "A sh:filterShape node expression requires exactly one sh:filterShape and one sh:nodes."
+                )
+            other_predicates = {
+                predicate
+                for predicate, _obj in sg.predicate_objects(expr)
+                if predicate not in (SH_message, SH_filterShape, SH_nodes)
+            }
+            if other_predicates:
+                raise ReportableRuntimeError(
+                    "A sh:filterShape node expression must not combine sh:filterShape/sh:nodes with other expression predicates."
+                )
+            filter_node = next(iter(filter_shapes))
+            candidates = evaluate_child(
+                next(iter(nodes_exprs)),
+                focus_node,
+                data_graph,
+                sg,
+                recurse_depth=recurse_depth + 1,
+            )
+            return _filter_nodes_by_shape(filter_node, candidates, data_graph, sg)
+    result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+    if isinstance(result, set):
+        return sorted(result, key=_term_key)
+    return result
 
 def install_pyshacl_node_expression_compat() -> None:
     """Install the filter-shape execution fix once per worker process."""

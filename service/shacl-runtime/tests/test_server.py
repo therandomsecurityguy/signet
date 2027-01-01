@@ -215,6 +215,149 @@ SHNEX_FAIL_DATA = """
 <urn:sg:skill-version:demo@v1> <urn:sg:property:blocked> "b" .
 """
 
+SHNEX_SEQUENCE_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:shape:shnex-sequence> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [
+            shnex:matchAll [
+                a sh:NodeShape ;
+                sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ]
+            ] ;
+            shnex:nodes [ shnex:concat ( <urn:item:1> <urn:item:2> <urn:item:3> ) ]
+        ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "matchAll state required"
+    ] ;
+    sh:expression [
+        shnex:if [
+            shnex:matchAll [
+                a sh:NodeShape ;
+                sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+            ] ;
+            shnex:nodes [ shnex:concat ( <urn:item:1> <urn:item:2> <urn:item:3> ) ]
+        ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "matchAll approved mismatch"
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_lowest> ;
+        sh:object [
+            shnex:limit 1 ;
+            shnex:nodes [
+                shnex:orderBy [ shnex:pathValues <urn:sg:property:score> ] ;
+                shnex:nodes [ shnex:pathValues <urn:sg:property:item> ]
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_highest> ;
+        sh:object [
+            shnex:limit 1 ;
+            shnex:nodes [
+                shnex:offset 1 ;
+                shnex:nodes [
+                    shnex:orderBy [ shnex:pathValues <urn:sg:property:score> ] ;
+                    shnex:nodes [ shnex:pathValues <urn:sg:property:item> ] ;
+                    shnex:desc true
+                ]
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_flat_count> ;
+        sh:object [
+            shnex:count [
+                shnex:flatMap [
+                    shnex:concat ( [ shnex:var "focusNode" ] "x" )
+                ] ;
+                shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ]
+            ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_first> ;
+        sh:object [
+            shnex:findFirst [
+                a sh:NodeShape ;
+                sh:property [ sh:path <urn:sg:property:state> ; sh:hasValue "approved" ]
+            ] ;
+            shnex:nodes [ shnex:concat ( <urn:item:1> <urn:item:2> <urn:item:3> ) ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_empty_count> ;
+        sh:object [ shnex:count [] ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_first_tag> ;
+        sh:object [
+            shnex:limit 1 ;
+            shnex:nodes [ shnex:concat ( [ shnex:pathValues <urn:sg:property:tag> ] ) ]
+        ]
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_mixed> ;
+        sh:object [ shnex:limit 1 ; shnex:nodes [ shnex:pathValues <urn:sg:property:mixed> ] ]
+    ] ;
+    sh:expression [
+        shnex:if [
+            shnex:matchAll [
+                a sh:NodeShape ;
+                sh:property [ sh:path <urn:sg:property:state> ; sh:minCount 1 ]
+            ] ;
+            shnex:nodes [ shnex:concat () ]
+        ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "matchAll empty input must be true"
+    ] ;
+    sh:property [ sh:path <urn:sg:property:derived_lowest> ; sh:hasValue <urn:item:2> ; sh:message "lowest item mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_highest> ; sh:hasValue <urn:item:1> ; sh:message "highest offset mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_flat_count> ; sh:hasValue 4 ; sh:message "flat map count mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_first> ; sh:hasValue <urn:item:2> ; sh:message "findFirst mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_empty_count> ; sh:hasValue 0 ; sh:message "empty expression count mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_first_tag> ; sh:hasValue "a" ; sh:message "deterministic first tag mismatch" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_mixed> ; sh:hasValue "a" ; sh:message "mixed literal ordering mismatch" ] .
+"""
+
+SHNEX_SEQUENCE_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:1> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:2> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:item> <urn:item:3> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "a" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "b" .
+<urn:item:1> <urn:sg:property:score> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:item:1> <urn:sg:property:state> "rejected" .
+<urn:item:2> <urn:sg:property:score> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:item:2> <urn:sg:property:state> "approved" .
+<urn:item:3> <urn:sg:property:score> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:item:3> <urn:sg:property:state> "rejected" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:mixed> "a" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:mixed> "a"@en .
+"""
+
 SHNEX_IF_FALSE_BRANCH_SHAPES = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
@@ -720,6 +863,42 @@ def test_shnex_selected_new_operators_and_list_expressions(service):
     assert "approved instance count mismatch" in messages
 
 
+def test_shnex_sequence_and_match_operators(service):
+    status, ok = validate(service[0], SHNEX_SEQUENCE_DATA, SHNEX_SEQUENCE_SHAPES)
+    assert status == 200, ok
+    assert ok["conforms"] is True, ok
+    assert ok["results"] == []
+
+
+def test_nested_flatmap_evaluation_budget_fails_closed(service):
+    items = [f"<urn:item:{index}>" for index in range(64)]
+    body = "rdf:nil"
+    for item in reversed(items):
+        body = f"[ rdf:first {item} ; rdf:rest {body} ]"
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+<urn:shape:flatmap-bomb> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:exists [
+            shnex:flatMap [
+                shnex:flatMap [
+                    shnex:flatMap [] ;
+                    shnex:nodes {body}
+                ] ;
+                shnex:nodes {body}
+            ] ;
+            shnex:nodes {body}
+        ]
+    ] .
+"""
+    status, result = validate(service[0], EXPRESSION_OK_DATA, shapes)
+    assert status == 422
+    assert result["error"]["code"] == "VALIDATION_FAILURE"
+
+
 def test_malformed_shnex_expressions_fail_closed(service):
     for expression in [
         "[ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ; shnex:count <urn:sg:property:b> ]",
@@ -731,6 +910,14 @@ def test_malformed_shnex_expressions_fail_closed(service):
         "[ shnex:filterShape [ a sh:NodeShape ] ]",
         "[ rdf:first [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ; rdf:rest rdf:nil ]",
         "[ shnex:sum [ shnex:pathValues <urn:sg:property:approved> ] ]",
+        "[ shnex:limit -1 ; shnex:nodes sh:this ]",
+        '[ shnex:offset "2" ; shnex:nodes sh:this ]',
+        '[ shnex:orderBy sh:this ; shnex:nodes sh:this ; shnex:desc "yes" ]',
+        "[ shnex:flatMap sh:this ; shnex:desc true ]",
+        "[ shnex:findFirst [ sh:property [ sh:path <urn:sg:property:state> ] ] ]",
+        '[ shnex:findFirst "not-a-shape" ; shnex:nodes [ shnex:concat () ] ]',
+        "[ shnex:matchAll [ a sh:NodeShape ] ; shnex:nodes sh:this ; shnex:desc true ]",
+        '[ sh:message "only a message" ]',
     ]:
         shapes = f"""
 @prefix sh: <http://www.w3.org/ns/shacl#> .

@@ -404,6 +404,15 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:min [ shnex:pathValues <urn:sg:property:score> ] ] ;
   sh:expression [ shnex:max [ shnex:pathValues <urn:sg:property:score> ] ] ;
   sh:expression [ shnex:sum [ shnex:pathValues <urn:sg:property:score> ] ] ;
+  sh:expression [] ;
+  sh:expression [ shnex:limit 2 ; shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ] ] ;
+  sh:expression [ shnex:offset 1 ; shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ] ] ;
+  sh:expression [ shnex:orderBy [ shnex:pathValues <urn:sg:property:score> ] ; shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ] ; shnex:desc true ] ;
+  sh:expression [ shnex:flatMap [ shnex:pathValues <urn:sg:property:description> ] ] ;
+  sh:expression [ shnex:flatMap [ shnex:pathValues <urn:sg:property:description> ] ; shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ] ] ;
+  sh:expression [ shnex:findFirst [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
+  sh:expression [ shnex:matchAll [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ] ;
+  sh:expression [ shnex:matchAll [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; shnex:nodes [ shnex:instancesOf <urn:example:Thing> ] ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
@@ -481,7 +490,57 @@ ex:isTwo a sh:SPARQLFunction ;
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ shnex:limit [ shnex:pathValues <urn:sg:property:a> ] ] .
 `,
-        /unsupported operator shnex:limit/,
+        /shnex:limit node expression must declare exactly shnex:limit, shnex:nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:limit "-1"^^xsd:integer ; shnex:nodes sh:this ] .
+`,
+        /shnex:limit node expression requires one nonnegative xsd:integer literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:orderBy sh:this ; shnex:nodes sh:this ; shnex:desc "yes"^^xsd:boolean ] .
+`,
+        /shnex:desc must be an xsd:boolean literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:orderBy sh:this ] .
+`,
+        /shnex:orderBy node expression must declare exactly shnex:orderBy, shnex:nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:flatMap sh:this ; shnex:desc true ] .
+`,
+        /shnex:flatMap node expression must declare exactly shnex:flatMap/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:findFirst [ sh:property [ sh:path <urn:sg:property:a> ] ] ] .
+`,
+        /shnex:findFirst must be an explicitly typed sh:NodeShape/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:message "only a message" ] .
+`,
+        /node expression is empty/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
