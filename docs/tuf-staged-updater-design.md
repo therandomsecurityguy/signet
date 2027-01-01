@@ -12,8 +12,9 @@ updaters, literal multi-segment repository target URLs, and
 ## Scope
 
 The staged updater adds an explicit **check → stage → apply** workflow plus
-read-only **status** and explicit **discard** over the existing verified TUF
-client primitives. It is additive: the existing flat-layout one-shot commands
+read-only **status**, explicit **discard**, and bounded **prune** over the
+existing verified TUF client primitives. It is additive: the existing
+flat-layout one-shot commands
 (`tuf update`, `tuf refresh`, `tuf fetch-targets`, etc.) remain the default and
 unchanged.
 
@@ -70,6 +71,23 @@ The staged layout is an immutable generation store under
 - **`discard`** (CLI `tuf staged discard`, `discardTufPendingGeneration`):
   holds the lock, recovers any journal/stale staging temp, and removes only the
   verified `pending/` directory tree. It never modifies the active generation.
+- **`prune`** (CLI `tuf staged prune --output-dir <dir> [--keep <n>]
+  [--dry-run]`, `pruneTufGenerations`): holds the lock (except read-only
+  `--dry-run`) and recovers any apply journal/stale staging temp first, then
+  keeps the active generation plus up to `--keep` (default 1, 0..64) archived
+  generations along the manifest `previous_generation_id` lineage. Other
+  64-hex generation directories are removed through the bounded safe tree
+  remover; `pending/`, `active.json`, lock/journal/temp entries, and unknown
+  directory entries are never touched. `--dry-run` writes nothing and reports
+  `reason: "planned"` plus the kept/pruned generation id lists; it fails
+  closed with `TUF_UPDATER_LOCKED` when locked or
+  `TUF_STAGED_UPDATE_RECOVERY_REQUIRED` when a journal/incomplete staging
+  directory needs recovery. Pruning fails closed on a missing active pointer
+  when generation directories exist, missing active/corrupt/cyclic lineage
+  manifests, digest mismatches, or symlink/non-directory 64-hex entries, and
+  never deletes the active or pending generation. Real removal is idempotent
+  per remaining candidate list but not one crash-atomic multi-directory
+  transaction.
 
 ## Generation manifest and verification
 
@@ -161,7 +179,8 @@ generation, and `validateTufStagedUpdateHighWater` against the active client
 state (byte-identical same-version replay or exact `+1` metadata progression,
 non-regression, no consistent-snapshot downgrade, no delegated removal without a
 targets advance). Staged generations are immutable; old generation directories
-are retained (no automatic deletion).
+are retained unless explicitly removed with bounded `tuf staged prune
+--keep <n> [--dry-run]` (no automatic timer/policy deletion).
 
 ## Remote client-state custody
 
@@ -212,8 +231,9 @@ This is a bounded staged updater, not a complete TUF updater:
   and performs no signing or automatic timestamp scheduling;
 - no automatic publication verification/revocation checks beyond documented TUF
   bindings;
-- no automatic old-generation deletion/retention policy beyond keeping immutable
-  generations;
+- no automatic/unattended old-generation deletion/retention timer or policy
+  (explicit bounded `tuf staged prune --keep <n> [--dry-run]` is implemented;
+  multi-directory prune removal is not a single crash-atomic transaction);
 - no two-phase local/remote commit or distributed lock fencing;
 - no compatibility claim for arbitrary `python-tuf`/`go-tuf` plugin/extensions,
   non-Signet profiles, external consumption of Signet mirrors metadata,

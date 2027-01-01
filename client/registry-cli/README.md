@@ -155,7 +155,7 @@ Its first job is local-first bootstrap:
   ECDSA P-256/P-384/RSA-PSS/ML-DSA keys from the key file, and never logs key
   material. Never use for production custody; production KMS/HSM/secret-manager
   signers implement the same protocol over HTTPS.
-- `registry-operator tuf staged check|stage|apply|status|discard ...`
+- `registry-operator tuf staged check|stage|apply|status|discard|prune ...`
   — bounded local staged updater over immutable generations under
   `<output-dir>/.tuf-generations/` (canonical content-addressed
   `generation.json`, verified root/mirrors/metadata/targets/client-state/
@@ -1661,7 +1661,9 @@ flat outputs remain the default). Generations are immutable directories under
 `<output-dir>/.tuf-generations/<generation_id>/`, identified by the SHA-256 of
 canonical `generation.json`; `active.json` points at the active generation and
 preserved target bytes are copied into each new generation so it is
-self-contained. Old generations are retained (no automatic deletion).
+self-contained. Old generations are retained until explicitly pruned with
+bounded `tuf staged prune --output-dir <dir> [--keep <n>] [--dry-run]`
+(default `--keep 1` archive plus the active generation; dry-run is read-only).
 
 ```bash
 # Read-only plan (re-authenticates active state against the pinned root)
@@ -1685,10 +1687,21 @@ registry-operator tuf staged apply --output-dir installed \
 
 # Remove an unwanted pending stage without touching the active generation
 registry-operator tuf staged discard --output-dir installed
+
+# Plan or remove old immutable generations (keeps active + 1 previous by default)
+registry-operator tuf staged prune --output-dir installed --keep 1 --dry-run
+registry-operator tuf staged prune --output-dir installed --keep 1
 ```
 
 Staging is blocked while a pending update exists (`TUF_STAGED_UPDATE_PENDING`);
-use `apply` or `discard`. Concurrent mutating commands fail with
+use `apply` or `discard`. `prune` keeps the active generation plus up to
+`--keep` (0..64, default 1) archived generations along the manifest
+`previous_generation_id` lineage, removes other 64-hex generation directories
+only (never pending/active/unknown entries), and fails closed on orphaned
+generation directories, corrupt/cyclic lineage, digest mismatches, or
+symlink/non-directory generation entries; dry-run writes nothing and fails with
+`TUF_STAGED_UPDATE_RECOVERY_REQUIRED` if a journal/incomplete stage needs
+recovery. Concurrent mutating commands fail with
 `TUF_UPDATER_LOCKED` (same-host dead PID or cross-host stale-time locks can be
 recovered; release only removes the matching random lock token). `apply`
 recovers a `prepared` apply journal by restoring the previous active pointer and

@@ -2795,6 +2795,270 @@ export async function discardTufPendingGeneration(
   }
 }
 
+export type TufGenerationPruneResult = {
+  valid: true;
+  reason: 'planned' | 'pruned' | 'none';
+  changed: boolean;
+  dry_run: boolean;
+  keep: number;
+  output_dir: string;
+  active_generation_id: string | null;
+  kept_generation_ids: string[];
+  pruned_generation_ids: string[];
+  recovered?: 'rolled_back' | 'rolled_forward' | 'incomplete_staging_removed';
+};
+
+const TUF_GENERATION_PRUNE_MAX_KEEP = 64;
+
+async function listTufGenerationIds(outputDir: string): Promise<string[]> {
+  const root = generationsRoot(outputDir);
+  let handle;
+  try {
+    handle = await opendir(root);
+  } catch (error) {
+    throw new TufStagedError(
+      'TUF_GENERATION_CORRUPT',
+      `Unable to scan TUF generations directory: ${stagedErrorMessage(error)}`,
+    );
+  }
+  const ids: string[] = [];
+  let entryCount = 0;
+  try {
+    for await (const entry of handle) {
+      entryCount += 1;
+      if (entryCount > TUF_GENERATION_MAX_WALK_ENTRIES) {
+        throw new TufStagedError(
+          'TUF_GENERATION_CORRUPT',
+          `TUF generations directory exceeds the entry limit of ${TUF_GENERATION_MAX_WALK_ENTRIES}.`,
+        );
+      }
+      if (!isValidSha256(entry.name)) continue;
+      const stats = await lstatOptional(join(root, entry.name));
+      if (stats === undefined) continue;
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        throw new TufStagedError(
+          'TUF_GENERATION_CORRUPT',
+          `TUF generation entry ${entry.name} must be a real directory.`,
+        );
+      }
+      ids.push(entry.name);
+    }
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  return ids.sort();
+}
+
+async function readPruneGenerationManifest(
+  outputDir: string,
+  generationId: string,
+): Promise<TufGenerationManifest> {
+  const directory = generationPath(outputDir, generationId);
+  const stats = await lstatOptional(directory);
+  if (stats === undefined) {
+    throw new TufStagedError(
+      'TUF_GENERATION_CORRUPT',
+      `TUF generation ${generationId} is missing.`,
+    );
+  }
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new TufStagedError(
+      'TUF_GENERATION_CORRUPT',
+      `TUF generation ${generationId} must be a real directory.`,
+    );
+  }
+  const manifestBytes = await readRegularFileBounded(
+    join(directory, TUF_GENERATION_MANIFEST_FILENAME),
+    TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES,
+    `TUF generation ${generationId} manifest`,
+  );
+  if (sha256Hex(manifestBytes) !== generationId) {
+    throw new TufStagedError(
+      'TUF_GENERATION_CORRUPT',
+      `TUF generation ${generationId} manifest digest does not match its directory id.`,
+    );
+  }
+  try {
+    return parseTufGenerationManifest(manifestBytes);
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      throw new TufStagedError(error.code, error.message);
+    }
+    throw error;
+  }
+}
+
+async function planTufGenerationPrune(
+  outputDir: string,
+  keep: number,
+): Promise<{
+  active_generation_id: string | null;
+  kept_generation_ids: string[];
+  pruned_generation_ids: string[];
+}> {
+  const ids = await listTufGenerationIds(outputDir);
+  const pointer = await readTufActivePointer(outputDir);
+  if (pointer === null) {
+    if (ids.length > 0) {
+      throw new TufStagedError(
+        'TUF_GENERATION_CORRUPT',
+        'TUF generation directories exist without an active generation pointer.',
+      );
+    }
+    return {
+      active_generation_id: null,
+      kept_generation_ids: [],
+      pruned_generation_ids: [],
+    };
+  }
+  const activeId = pointer.generation_id;
+  if (!ids.includes(activeId)) {
+    throw new TufStagedError(
+      'TUF_GENERATION_CORRUPT',
+      `Active TUF generation directory is missing: ${activeId}.`,
+    );
+  }
+  const kept = new Set<string>([activeId]);
+  const seen = new Set<string>([activeId]);
+  const activeManifest = await readPruneGenerationManifest(outputDir, activeId);
+  let cursor = activeManifest.previous_generation_id;
+  let archivedKept = 0;
+  while (cursor !== null && archivedKept < keep) {
+    if (!isValidSha256(cursor)) {
+      throw new TufStagedError(
+        'TUF_GENERATION_CORRUPT',
+        'TUF generation previous_generation_id is invalid.',
+      );
+    }
+    if (seen.has(cursor)) {
+      throw new TufStagedError(
+        'TUF_GENERATION_CORRUPT',
+        'TUF generation lineage contains a cycle.',
+      );
+    }
+    if (!ids.includes(cursor)) break;
+    const manifest = await readPruneGenerationManifest(outputDir, cursor);
+    kept.add(cursor);
+    seen.add(cursor);
+    archivedKept += 1;
+    cursor = manifest.previous_generation_id;
+  }
+  const keptGenerationIds = [...kept].sort();
+  const prunedGenerationIds = ids.filter((id) => !kept.has(id)).sort();
+  return {
+    active_generation_id: activeId,
+    kept_generation_ids: keptGenerationIds,
+    pruned_generation_ids: prunedGenerationIds,
+  };
+}
+
+export async function pruneTufGenerations(
+  outputDir: string,
+  options: {
+    keep?: number;
+    dry_run?: boolean;
+    now?: Date | number | string;
+    staleAfterMs?: number;
+  } = {},
+): Promise<TufGenerationPruneResult> {
+  const keep = options.keep ?? 1;
+  if (!Number.isSafeInteger(keep) || keep < 0 || keep > TUF_GENERATION_PRUNE_MAX_KEEP) {
+    throw new TufStagedError(
+      'TUF_STAGED_UPDATE_INVALID',
+      `TUF generation prune keep must be an integer between 0 and ${TUF_GENERATION_PRUNE_MAX_KEEP}.`,
+    );
+  }
+  const dryRun = options.dry_run === true;
+  const resolvedOutput = resolve(outputDir);
+  const base = {
+    valid: true as const,
+    dry_run: dryRun,
+    keep,
+    output_dir: resolvedOutput,
+  };
+  const emptyResult = {
+    ...base,
+    reason: 'none' as const,
+    changed: false,
+    active_generation_id: null,
+    kept_generation_ids: [],
+    pruned_generation_ids: [],
+  };
+  const outputExists = await ensureRealDirectory(
+    resolvedOutput,
+    false,
+    'TUF output directory',
+  );
+  if (!outputExists) return emptyResult;
+  const gensExists = await ensureRealDirectory(
+    generationsRoot(resolvedOutput),
+    false,
+    'TUF generations directory',
+  );
+  if (!gensExists) return emptyResult;
+  if (dryRun) {
+    const lockState = await readTufUpdaterLockInfo(resolvedOutput);
+    if (lockState.info !== undefined || lockState.invalid) {
+      throw new TufStagedError(
+        'TUF_UPDATER_LOCKED',
+        `TUF updater is locked: ${lockFilePath(resolvedOutput)}`,
+      );
+    }
+    if ((await lstatOptional(stageTempPath(resolvedOutput))) !== undefined) {
+      throw new TufStagedError(
+        'TUF_STAGED_UPDATE_RECOVERY_REQUIRED',
+        'Incomplete TUF staging requires recovery before pruning.',
+      );
+    }
+    if ((await readTufApplyTransactionJournal(resolvedOutput)) !== null) {
+      throw new TufStagedError(
+        'TUF_STAGED_UPDATE_RECOVERY_REQUIRED',
+        'Pending TUF apply transaction requires recovery before pruning.',
+      );
+    }
+    const plan = await planTufGenerationPrune(resolvedOutput, keep);
+    return {
+      ...base,
+      ...plan,
+      reason: plan.pruned_generation_ids.length > 0 ? 'planned' : 'none',
+      changed: false,
+    };
+  }
+  const lock = await acquireTufUpdaterLock(resolvedOutput, {
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    ...(options.staleAfterMs !== undefined ? { staleAfterMs: options.staleAfterMs } : {}),
+  });
+  try {
+    const recovery = await recoverTufApplyTransaction(resolvedOutput);
+    const removedIncomplete = await removeIncompleteTufStageTemp(resolvedOutput);
+    const recovered =
+      recovery !== null
+        ? recovery.status
+        : removedIncomplete
+          ? ('incomplete_staging_removed' as const)
+          : undefined;
+    const plan = await planTufGenerationPrune(resolvedOutput, keep);
+    if (plan.pruned_generation_ids.length > 0) {
+      for (const generationId of plan.pruned_generation_ids) {
+        await removeStagedTreeInGenerations(
+          resolvedOutput,
+          generationPath(resolvedOutput, generationId),
+        );
+      }
+      await fsyncDirectoryBestEffort(generationsRoot(resolvedOutput));
+    }
+    return {
+      ...base,
+      ...plan,
+      reason: plan.pruned_generation_ids.length > 0 ? 'pruned' : 'none',
+      changed: plan.pruned_generation_ids.length > 0,
+      ...(recovered !== undefined ? { recovered } : {}),
+    };
+  } finally {
+    await lock.release();
+  }
+}
+
 export async function inspectTufGenerationStatus(
   outputDir: string,
   options: { now?: Date | number | string; require_pqc?: boolean } = {},

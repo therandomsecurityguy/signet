@@ -388,11 +388,13 @@ public-by-digest CAS so custody is not a secret store), and a bounded local
 staged updater (SDK `checkTufStagedUpdate`/`createTufStagedUpdate`/
 `verifyTufStagedUpdate`/`parseTufGenerationManifest`/
 `validateTufStagedUpdateHighWater` and Python equivalents; CLI `tuf staged
-check|stage|apply|status|discard`; immutable content-addressed generations under
-`.tuf-generations/`, exclusive local lock with stale recovery, prepared/
+check|stage|apply|status|discard|prune`; immutable content-addressed generations
+under `.tuf-generations/`, exclusive local lock with stale recovery, prepared/
 committed apply journal rollback/roll-forward, pending protection/discard,
-re-authenticated high-water checks, preserved-target self-contained copies, and
-non-atomic remote custody publication after local commit) with a checked-in
+explicit bounded old-generation pruning with lineage retention and read-only
+dry-run, re-authenticated high-water checks, preserved-target self-contained
+copies, and non-atomic remote custody publication after local commit) with a
+checked-in
 external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
 corpus (`security/tuf-interop-vectors/`) plus a standard-profile fixture
 exercised by the real `python-tuf 7.0.1` and `go-tuf/v2 v2.6.0` updaters
@@ -417,8 +419,9 @@ remain API-only. Raw reads re-hash exact bytes locally and fail closed without
 a matching `Content-Digest`. Existing `PUBLIC_KEY` and publication verification
 semantics are unchanged. A complete external-updater-compatible install/update
 protocol beyond this bounded staged updater, online signing of roles beyond
-timestamp/built-in production key custody, automatic old-generation deletion,
-automatic/unattended pruning or deletion, journaled crash recovery for
+timestamp/built-in production key custody, automatic/unattended old-generation
+deletion (explicit bounded `tuf staged prune --keep <n> [--dry-run]` is
+implemented), automatic/unattended pruning or deletion, journaled crash recovery for
 unrecorded-file/entry pruning, and full external-updater feature parity beyond
 the standard-profile fixture conformance (external consumption of Signet
 mirrors metadata, cross-canonicalization/PEM key compatibility including

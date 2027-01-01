@@ -21,6 +21,7 @@ import {
   applyTufPendingGeneration,
   discardTufPendingGeneration,
   inspectTufGenerationStatus,
+  pruneTufGenerations,
   readTufActiveGeneration,
   recoverTufApplyTransaction,
   removeIncompleteTufStageTemp,
@@ -92,7 +93,8 @@ export type TufAction =
   | 'staged-stage'
   | 'staged-apply'
   | 'staged-status'
-  | 'staged-discard';
+  | 'staged-discard'
+  | 'staged-prune';
 
 export type TufCliArgs = Record<string, string | boolean | string[] | undefined>;
 
@@ -188,6 +190,8 @@ const USAGE = {
     'registry-operator tuf staged status --output-dir <dir> [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   'staged-discard':
     'registry-operator tuf staged discard --output-dir <dir>',
+  'staged-prune':
+    'registry-operator tuf staged prune --output-dir <dir> [--keep <n>] [--dry-run]',
 } as const;
 
 function readOptionalStringArg(
@@ -4661,6 +4665,26 @@ export async function runTufCommand(
       if (error instanceof TufStagedError) {
         log(redactTufSummary(stagedFailureSummary(outputDir, error)));
         throw new Error(`TUF staged discard failed: ${error.reason}`, { cause: error });
+      }
+      throw error;
+    }
+  }
+
+  if (action === 'staged-prune') {
+    const usage = USAGE['staged-prune'];
+    assertNoStagedRawStateArgs(args, usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const keep = readOptionalIntegerArg(args, 'keep', usage, { min: 0, max: 64 }) ?? 1;
+    const dryRun = readOptionalBooleanFlag(args, 'dry-run', usage);
+    try {
+      const result = await pruneTufGenerations(outputDir, { keep, dry_run: dryRun });
+      const summary: Record<string, unknown> = { ...result, output_dir: outputDir };
+      log(redactTufSummary(summary));
+      return summary;
+    } catch (error) {
+      if (error instanceof TufStagedError) {
+        log(redactTufSummary(stagedFailureSummary(outputDir, error)));
+        throw new Error(`TUF staged prune failed: ${error.reason}`, { cause: error });
       }
       throw error;
     }
