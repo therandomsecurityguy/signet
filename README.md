@@ -173,8 +173,9 @@ For the readiness battery and safe-to-use read surfaces, see
   `python-tuf` interoperability fixture corpus, checked-in standard-profile
   external-updater fixtures (Ed25519 exercised by the real `python-tuf 7.0.1`
   and `go-tuf/v2 v2.6.0` updaters; ECDSA P-384/RSA-PSS with securesystemslib
-  canonical JSON exercised by `python-tuf 7.0.1`; P-256 intentionally excluded)
-  using `signet.mirrors_role` extended mirrors authorization, literal
+  canonical JSON and TAP21 `ml-dsa` ML-DSA-44/65/87/1 with SPKI PEM and
+  prehashed signatures exercised by `python-tuf 7.0.1`; P-256 intentionally
+  excluded) using `signet.mirrors_role` extended mirrors authorization, literal
   multi-segment layout target URLs, and `status.external_updater` compatibility
   posture, and an
   opt-in external signer seam with bounded online timestamp renewal,
@@ -315,8 +316,9 @@ for the AWS/EKS path. Deploy runbook:
   default disabled, deterministic UTC-day jobs, verified snapshot drain), while
   explicit `mode=recertify` remains separate; mutable report pointers, legacy
   Trillian backend support, and full external TUF updater feature parity
-  (beyond the standard Ed25519 and P-384/RSA-PSS external-updater compatibility
-  fixtures and posture) remain deferred; corpus-wide latest strict-report selection
+  (beyond the standard Ed25519, P-384/RSA-PSS, and TAP21 ML-DSA
+  external-updater compatibility fixtures and posture) remain deferred;
+  corpus-wide latest strict-report selection
   is delivered as a separate bounded read-only surface (local TUF
   client state can be
   re-authenticated offline against a pinned root and stored through

@@ -602,7 +602,7 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   `security/tuf-interop-vectors/fixtures.json` corpus (external `python-tuf
   7.0.1` metadata + `securesystemslib 1.6.0` signatures) is used by the SDK
   verifier and staged-updater tests; the directory also includes standard
-  Ed25519 and P-384/RSA-PSS standard-canonical PEM-key fixtures; 
+  Ed25519, P-384/RSA-PSS standard-canonical PEM-key, and TAP21 ML-DSA fixtures;
   `status.external_updater` reports the read-only standard-updater
   compatibility posture/blockers (including `canonicalization_incompatible`),
   and repository-layout

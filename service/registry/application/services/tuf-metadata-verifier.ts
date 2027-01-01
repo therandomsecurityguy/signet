@@ -54,12 +54,15 @@ export type TufParsedKeyAlgorithm =
   | 'ml-dsa-65'
   | 'ml-dsa-87';
 
+export type TufSignaturePayloadMode = 'raw' | 'tap21';
+
 export type TufParsedKeyMaterial = {
   keyid: string;
   standard_keyid: string;
   material_id: string;
   public_key: KeyObject;
   algorithm: TufParsedKeyAlgorithm;
+  payload_mode: TufSignaturePayloadMode;
 };
 
 const MLDSA_KEY_TYPES = ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'] as const;
@@ -68,6 +71,27 @@ const MLDSA_SIGNATURE_BY_KEYTYPE: Record<(typeof MLDSA_KEY_TYPES)[number], numbe
   'ml-dsa-65': MLDSA65_SIGNATURE_BYTES,
   'ml-dsa-87': MLDSA87_SIGNATURE_BYTES,
 };
+const TAP21_MLDSA_SCHEMES: Record<string, (typeof MLDSA_KEY_TYPES)[number]> = {
+  'ml-dsa-44/1': 'ml-dsa-44',
+  'ml-dsa-65/1': 'ml-dsa-65',
+  'ml-dsa-87/1': 'ml-dsa-87',
+};
+
+function lookupTap21MlDsaScheme(scheme: unknown): (typeof MLDSA_KEY_TYPES)[number] | undefined {
+  return typeof scheme === 'string' &&
+    Object.prototype.hasOwnProperty.call(TAP21_MLDSA_SCHEMES, scheme)
+    ? TAP21_MLDSA_SCHEMES[scheme]
+    : undefined;
+}
+
+/** TAP21 ML-DSA payload: `tuf` + version 1 + SHA-512(canonical signed bytes). */
+function tap21MlDsaPayload(signedBytes: Buffer): Buffer {
+  return Buffer.concat([
+    Buffer.from('tuf', 'ascii'),
+    Buffer.from([1]),
+    createHash('sha512').update(signedBytes).digest(),
+  ]);
+}
 
 export function isTufPqcAlgorithm(algorithm: TufParsedKeyAlgorithm): boolean {
   return algorithm === 'ml-dsa-44' || algorithm === 'ml-dsa-65' || algorithm === 'ml-dsa-87';
@@ -211,6 +235,7 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
   const publicValue = key['keyval']['public'];
   let publicKey: KeyObject;
   let algorithm: TufParsedKeyMaterial['algorithm'];
+  let payloadMode: TufSignaturePayloadMode = 'raw';
 
   if (keytype === 'ed25519') {
     if (scheme !== 'ed25519') {
@@ -252,7 +277,12 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
       throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'Ed448 public key material is invalid.');
     }
     algorithm = 'ed448';
-  } else if (keytype === 'ecdsa' || keytype === 'rsa' || (MLDSA_KEY_TYPES as readonly string[]).includes(keytype as string)) {
+  } else if (
+    keytype === 'ecdsa' ||
+    keytype === 'rsa' ||
+    keytype === 'ml-dsa' ||
+    (MLDSA_KEY_TYPES as readonly string[]).includes(keytype as string)
+  ) {
     if (keytype === 'ecdsa') {
       const expectedCurve =
         scheme === 'ecdsa-sha2-nistp256'
@@ -313,14 +343,27 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
       }
       algorithm = 'rsa';
     } else {
-      const mldsaType = keytype as (typeof MLDSA_KEY_TYPES)[number];
-      const label = mldsaType.toUpperCase();
-      if (scheme !== mldsaType) {
-        throw new RegistryCoreError(
-          'TUF_KEY_ALGORITHM_INVALID',
-          `An ${label} TUF key must use the ${mldsaType} scheme.`,
-        );
+      let mldsaType: (typeof MLDSA_KEY_TYPES)[number];
+      if (keytype === 'ml-dsa') {
+        const mapped = lookupTap21MlDsaScheme(scheme);
+        if (mapped === undefined) {
+          throw new RegistryCoreError(
+            'TUF_KEY_ALGORITHM_INVALID',
+            'A TAP21 ml-dsa TUF key must use the ml-dsa-44/1, ml-dsa-65/1, or ml-dsa-87/1 scheme.',
+          );
+        }
+        mldsaType = mapped;
+        payloadMode = 'tap21';
+      } else {
+        mldsaType = keytype as (typeof MLDSA_KEY_TYPES)[number];
+        if (scheme !== mldsaType) {
+          throw new RegistryCoreError(
+            'TUF_KEY_ALGORITHM_INVALID',
+            `An ${mldsaType.toUpperCase()} TUF key must use the ${mldsaType} scheme.`,
+          );
+        }
       }
+      const label = mldsaType.toUpperCase();
       const { pem, der } = parseCanonicalSpkiPem(publicValue, label);
       try {
         publicKey = createPublicKey({ key: pem, format: 'pem' });
@@ -339,7 +382,7 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
   } else {
     throw new RegistryCoreError(
       'TUF_KEY_ALGORITHM_INVALID',
-      'Only Ed25519, Ed448, ECDSA P-256/P-384, RSA-PSS SHA-256, and ML-DSA-44/65/87 TUF keys are supported.',
+      'Only Ed25519, Ed448, ECDSA P-256/P-384, RSA-PSS SHA-256, ML-DSA-44/65/87, and TAP21 ml-dsa-44/65/87/1 TUF keys are supported.',
     );
   }
 
@@ -350,6 +393,7 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
     material_id: createHash('sha256').update(materialDer).digest('hex'),
     public_key: publicKey,
     algorithm,
+    payload_mode: payloadMode,
   };
 }
 
@@ -399,6 +443,23 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
       throw new RegistryCoreError(
         'TUF_SIGNATURE_INVALID',
         `RSA-PSS signatures must be exactly ${signatureBytes || 'the key modulus'} bytes.`,
+      );
+    }
+    return bytes;
+  }
+  if (key.keytype === 'ml-dsa') {
+    const mldsaType = lookupTap21MlDsaScheme(key.scheme);
+    if (mldsaType === undefined) {
+      throw new RegistryCoreError(
+        'TUF_KEY_ALGORITHM_INVALID',
+        'TAP21 ml-dsa key scheme mismatch.',
+      );
+    }
+    const expectedBytes = MLDSA_SIGNATURE_BY_KEYTYPE[mldsaType];
+    if (bytes.length !== expectedBytes) {
+      throw new RegistryCoreError(
+        'TUF_SIGNATURE_INVALID',
+        `${mldsaType.toUpperCase()} signatures must be exactly ${expectedBytes} bytes.`,
       );
     }
     return bytes;
@@ -573,11 +634,18 @@ export function verifyTufThreshold(
       const key = trustedKeys[parsedSignature.keyid]!;
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
       const verifyBytes = (signedBytes: Buffer): boolean =>
-        material.algorithm === 'ed25519' ||
-        material.algorithm === 'ed448' ||
         isTufPqcAlgorithm(material.algorithm)
-          ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
-          : material.algorithm === 'rsa'
+          ? verifySignature(
+              null,
+              material.payload_mode === 'tap21'
+                ? tap21MlDsaPayload(signedBytes)
+                : signedBytes,
+              material.public_key,
+              signatureBytes,
+            )
+          : material.algorithm === 'ed25519' || material.algorithm === 'ed448'
+            ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
+            : material.algorithm === 'rsa'
             ? verifySignature(
                 'sha256',
                 signedBytes,

@@ -483,6 +483,9 @@ jobs:
       - name: Run external python-tuf PEM-key updater conformance
         run: python security/tuf-interop-vectors/verify_external_pem_updater.py
 
+      - name: Run external python-tuf TAP21 ML-DSA updater conformance
+        run: python security/tuf-interop-vectors/verify_external_tap21_updater.py
+
   tuf-go-tuf-interop:
     name: security/tuf-interop-vectors (go-tuf external updater)
     runs-on: ubuntu-latest

@@ -56,7 +56,10 @@ export type TufTestKeyAlgorithm =
   | 'rsa'
   | 'ml-dsa-44'
   | 'ml-dsa-65'
-  | 'ml-dsa-87';
+  | 'ml-dsa-87'
+  | 'ml-dsa-44/1'
+  | 'ml-dsa-65/1'
+  | 'ml-dsa-87/1';
 
 type TufTestCanonicalization = 'jcs' | 'securesystemslib';
 
@@ -76,6 +79,20 @@ export function createTufKey(
   algorithm: TufTestKeyAlgorithm = 'ed25519',
   options?: { standardKeyId?: boolean },
 ): TufTestKey {
+  if (
+    algorithm === 'ml-dsa-44/1' ||
+    algorithm === 'ml-dsa-65/1' ||
+    algorithm === 'ml-dsa-87/1'
+  ) {
+    const baseType = algorithm.slice(0, -2) as 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87';
+    const { privateKey, publicKey } = generateKeyPairSync(baseType);
+    const key: TufKey = {
+      keytype: 'ml-dsa',
+      scheme: algorithm,
+      keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
+    };
+    return makeTufTestKey(key, privateKey, { standardKeyId: true, ...options });
+  }
   if (
     algorithm === 'ml-dsa-44' ||
     algorithm === 'ml-dsa-65' ||
@@ -146,16 +163,25 @@ function tufSignature(
   signed: unknown,
   canonicalization: TufTestCanonicalization = 'jcs',
 ) {
-  const bytes = Buffer.from(
+  const signedBytes = Buffer.from(
     canonicalization === 'securesystemslib'
       ? standardCanonicalJsonString(signed)
       : canonicalJsonString(signed),
     'utf8',
   );
+  const bytes =
+    key.key.keytype === 'ml-dsa'
+      ? Buffer.concat([
+          Buffer.from('tuf', 'ascii'),
+          Buffer.from([1]),
+          createHash('sha512').update(signedBytes).digest(),
+        ])
+      : signedBytes;
   let signature: Buffer;
   if (
     key.key.keytype === 'ed25519' ||
     key.key.keytype === 'ed448' ||
+    key.key.keytype === 'ml-dsa' ||
     key.key.keytype === 'ml-dsa-44' ||
     key.key.keytype === 'ml-dsa-65' ||
     key.key.keytype === 'ml-dsa-87'

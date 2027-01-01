@@ -1666,6 +1666,9 @@ describe('external standard TUF updater compatibility posture', () => {
       ...supportedPem.keys,
       { keytype: 'ecdsa', scheme: 'ecdsa-sha2-nistp384', keyval: { public: 'ignored' } },
       { keytype: 'rsa', scheme: 'rsassa-pss-sha256', keyval: { public: 'ignored' } },
+      { keytype: 'ml-dsa', scheme: 'ml-dsa-44/1', keyval: { public: 'ignored' } },
+      { keytype: 'ml-dsa', scheme: 'ml-dsa-65/1', keyval: { public: 'ignored' } },
+      { keytype: 'ml-dsa', scheme: 'ml-dsa-87/1', keyval: { public: 'ignored' } },
     ] as TufKey[];
     expect(assessTufExternalUpdaterCompatibility(supportedPem)).toMatchObject({
       compatible: true,
@@ -1675,7 +1678,7 @@ describe('external standard TUF updater compatibility posture', () => {
     const unsupportedKeys = [
       { keytype: 'ed448', scheme: 'ed448', keyval: { public: 'ignored' } },
       { keytype: 'ml-dsa-65', scheme: 'ml-dsa-65', keyval: { public: 'ignored' } },
-      { keytype: 'ml-dsa', scheme: 'ml-dsa-65/1', keyval: { public: 'ignored' } },
+      { keytype: 'ml-dsa', scheme: 'ml-dsa-65/2', keyval: { public: 'ignored' } },
       { keytype: 'ecdsa', scheme: 'ecdsa-sha2-nistp256', keyval: { public: 'ignored' } },
     ] as unknown as TufKey[];
     for (const unsupported of unsupportedKeys) {
@@ -2180,5 +2183,152 @@ describe('standard canonical JSON compatibility', () => {
         { requirePqc: false },
       ).verified,
     ).toBe(true);
+  });
+});
+
+
+describe('external standard TUF updater TAP21 ML-DSA fixture corpus', () => {
+  it('verifies TAP21 ml-dsa prehashed signatures and counts them as PQC', () => {
+    const fixtures = JSON.parse(
+      readFileSync(
+        new URL('../../../../security/tuf-interop-vectors/external-updater-tap21-fixtures.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      repository_id: string;
+      releases: Record<string, {
+        root: { text: string };
+        targets: { text: string };
+        snapshot: { text: string };
+        timestamp: { text: string };
+        delegated: Record<string, { text: string }>;
+      }>;
+    };
+    const repositoryId = fixtures.repository_id;
+    for (const version of ['1', '2'] as const) {
+      const release = fixtures.releases[version]!;
+      const root = parseTufMetadataBytes(
+        Buffer.from(release.root.text, 'utf8'),
+        repositoryId,
+        'root',
+      );
+      const targets = parseTufMetadataBytes(
+        Buffer.from(release.targets.text, 'utf8'),
+        repositoryId,
+        'targets',
+      );
+      const snapshot = parseTufMetadataBytes(
+        Buffer.from(release.snapshot.text, 'utf8'),
+        repositoryId,
+        'snapshot',
+      );
+      const timestamp = parseTufMetadataBytes(
+        Buffer.from(release.timestamp.text, 'utf8'),
+        repositoryId,
+        'timestamp',
+      );
+      const delegated = parseTufMetadataBytes(
+        Buffer.from(release.delegated['skill-targets']!.text, 'utf8'),
+        repositoryId,
+        'targets',
+      );
+      expect(
+        verifyTufThreshold(
+          root.envelope,
+          root.signed,
+          root.signed.roles.root,
+          'root',
+          root.signed.keys,
+          { requirePqc: true },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          targets.envelope,
+          targets.signed,
+          root.signed.roles.targets,
+          'targets',
+          root.signed.keys,
+          { requirePqc: true },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          snapshot.envelope,
+          snapshot.signed,
+          root.signed.roles.snapshot!,
+          'snapshot',
+          root.signed.keys,
+          { requirePqc: true },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          timestamp.envelope,
+          timestamp.signed,
+          root.signed.roles.timestamp!,
+          'timestamp',
+          root.signed.keys,
+          { requirePqc: true },
+        ).verified,
+      ).toBe(true);
+      const delegation = targets.signed.delegations!;
+      expect(
+        verifyTufThreshold(
+          delegated.envelope,
+          delegated.signed,
+          delegation.roles.find((role) => role.name === 'skill-targets')!,
+          'targets',
+          delegation.keys,
+          { requirePqc: true },
+        ).verified,
+      ).toBe(true);
+    }
+  });
+
+  it('rejects native and TAP21 ML-DSA keytype/scheme mismatches', () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL('../../../../security/tuf-interop-vectors/external-updater-tap21-fixtures.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { repository_id: string; releases: Record<string, { root: { text: string } }> };
+    const parsed = JSON.parse(fixture.releases['1']!.root.text) as {
+      signed: TufRootSigned;
+      signatures: unknown[];
+    };
+    const keyId = Object.keys(parsed.signed.keys)[0]!;
+    const tap21Key = parsed.signed.keys[keyId]!;
+    const withNativeKeytype = structuredClone(parsed) as { signed: TufRootSigned };
+    withNativeKeytype.signed.keys[keyId] = {
+      ...tap21Key,
+      keytype: 'ml-dsa-44',
+      scheme: 'ml-dsa-44/1',
+    } as TufKey;
+    expectCode(
+      () =>
+        parseTufMetadataDocument(
+          JSON.stringify(withNativeKeytype),
+          fixture.repository_id,
+          'root',
+        ),
+      'TUF_KEY_ALGORITHM_INVALID',
+    );
+    for (const scheme of ['ml-dsa-65', 'constructor', 'toString', '__proto__']) {
+      const withBadTapScheme = structuredClone(parsed) as { signed: TufRootSigned };
+      withBadTapScheme.signed.keys[keyId] = {
+        ...tap21Key,
+        scheme,
+      } as TufKey;
+      expectCode(
+        () =>
+          parseTufMetadataDocument(
+            JSON.stringify(withBadTapScheme),
+            fixture.repository_id,
+            'root',
+          ),
+        'TUF_KEY_ALGORITHM_INVALID',
+      );
+    }
   });
 });

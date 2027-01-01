@@ -9305,6 +9305,78 @@ describe('external standard updater PEM-key fixture (securesystemslib canonicali
   });
 });
 
+describe('external standard updater TAP21 ML-DSA fixture (securesystemslib canonicalization)', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL('../../../security/tuf-interop-vectors/external-updater-tap21-fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as {
+    repository_id: string;
+    now: string;
+    releases: Record<string, {
+      root: { text: string; sha256: string };
+      targets: { text: string };
+      snapshot: { text: string };
+      timestamp: { text: string };
+      delegated: Record<string, { text: string }>;
+    }>;
+  };
+
+  it('verifies TAP21 ML-DSA prehashed metadata with PQC thresholds required', () => {
+    for (const version of ['1', '2'] as const) {
+      const release = fixture.releases[version]!;
+      expect(
+        verifyTufRootMetadata({
+          root: release.root.text,
+          expectedSha256: release.root.sha256,
+          now: fixture.now,
+          requirePqc: true,
+        }).valid,
+      ).toBe(true);
+      expect(
+        verifyTufTargetsMetadata({
+          root: release.root.text,
+          targets: release.targets.text,
+          snapshot: release.snapshot.text,
+          timestamp: release.timestamp.text,
+          delegatedRoles: { 'skill-targets': release.delegated['skill-targets']!.text },
+          expectedRootSha256: release.root.sha256,
+          now: fixture.now,
+          requirePqc: true,
+        }).valid,
+      ).toBe(true);
+    }
+    const root1 = fixture.releases['1']!.root;
+    const root2 = fixture.releases['2']!.root;
+    expect(
+      verifyTufRootMetadata({
+        root: root2.text,
+        previousRoot: root1.text,
+        expectedSha256: root2.sha256,
+        now: fixture.now,
+        requirePqc: true,
+      }).valid,
+    ).toBe(true);
+    for (const scheme of ['constructor', 'toString', '__proto__']) {
+      const parsed = JSON.parse(root1.text) as {
+        signed: { keys: Record<string, { scheme: string }> };
+      };
+      const key = Object.values(parsed.signed.keys)[0]!;
+      key.scheme = scheme;
+      const mutated = JSON.stringify(parsed);
+      const result = verifyTufRootMetadata({
+        root: mutated,
+        expectedSha256: createHash('sha256').update(mutated, 'utf8').digest('hex'),
+        now: fixture.now,
+        requirePqc: true,
+      });
+      expect(result.valid).toBe(false);
+      expect(result.reason).toBe('TUF_KEY_ALGORITHM_INVALID');
+    }
+  });
+});
+
 describe('standard canonical JSON string safety', () => {
   it('rejects unpaired surrogate code units and accepts valid pairs', () => {
     expect(() => standardCanonicalJsonString({ value: '\ud800' })).toThrow(

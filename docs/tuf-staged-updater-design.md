@@ -5,7 +5,8 @@ behavior reference for the local staged updater; it is not a claim of full
 `python-tuf`/`go-tuf` updater feature parity. Standard external-updater
 compatibility is implemented separately for the standard four-role profile:
 an Ed25519 fixture verified by the real `python-tuf 7.0.1` and `go-tuf/v2
-v2.6.0` updaters and a P-384/RSA-PSS standard-canonical PEM-key fixture
+v2.6.0` updaters, a P-384/RSA-PSS standard-canonical PEM-key fixture, and a
+TAP21 ML-DSA (`ml-dsa`, `ml-dsa-44/1`/`ml-dsa-65/1`/`ml-dsa-87/1`) fixture
 verified by `python-tuf 7.0.1` (P-256 intentionally excluded), literal
 multi-segment repository target URLs, and `status.external_updater` posture;
 see `docs/tuf-metadata.md`.
@@ -249,14 +250,14 @@ This is a bounded staged updater, not a complete TUF updater:
 - no two-phase local/remote commit or distributed lock fencing;
 - no compatibility claim for arbitrary `python-tuf`/`go-tuf` plugin/extensions,
   non-Signet profiles, external consumption of Signet mirrors metadata,
-  TAP21 ML-DSA/Ed448 external key encodings, ECDSA P-256 (intentionally
+  Ed448/Signet-native ML-DSA external key encodings, ECDSA P-256 (intentionally
   excluded from external compatibility), or fully interoperable staged updater
   protocols; the standard Ed25519-profile fixture (verified with `python-tuf
   7.0.1` and `go-tuf/v2 v2.6.0` updaters), the P-384/RSA-PSS standard-canonical
-  fixture (verified with `python-tuf 7.0.1`), and `status.external_updater`
-  posture are the implemented external-updater compatibility slice, with legacy
-  `roles.mirrors`, unsupported key algorithms, and JCS-only PEM signed bytes
-  reported as blockers (`signet.mirrors_role`
+  fixture and TAP21 ML-DSA fixture (verified with `python-tuf 7.0.1`), and
+  `status.external_updater` posture are the implemented external-updater
+  compatibility slice, with legacy `roles.mirrors`, unsupported key algorithms,
+  and JCS-only PEM signed bytes reported as blockers (`signet.mirrors_role`
   keeps mirrors-enabled roots parseable while standard clients ignore the
   mirrors metadata);
 - legacy flat layout commands remain the default; staged generations live under
