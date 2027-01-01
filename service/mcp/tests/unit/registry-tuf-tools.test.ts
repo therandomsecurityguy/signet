@@ -88,6 +88,13 @@ const statusOutput = {
   snapshot_valid: false,
   timestamp_valid: false,
   mirrors_valid: false,
+  external_updater: {
+    compatible: false,
+    blockers: ['missing_snapshot_timestamp_roles'] as const,
+    metadata_base_path: '/v1/tuf/repositories/signet/repository/metadata/',
+    target_base_path: '/v1/tuf/repositories/signet/repository/targets/',
+    target_filename_style: 'logical_path' as const,
+  },
 };
 
 const metadataDocument = {
@@ -254,6 +261,13 @@ describe('TUF tool input/output schemas', () => {
         snapshot_valid: false,
         timestamp_valid: false,
         mirrors_valid: false,
+        external_updater: {
+          compatible: false,
+          blockers: ['root_invalid'],
+          metadata_base_path: '/v1/tuf/repositories/signet/repository/metadata/',
+          target_base_path: '/v1/tuf/repositories/signet/repository/targets/',
+          target_filename_style: 'logical_path',
+        },
       }).success,
     ).toBe(true);
     expect(
@@ -304,6 +318,18 @@ describe('TUF tool input/output schemas', () => {
     ).toBe(false);
     expect(
       RegistryGetTufStatusOutputSchema.safeParse({ ...statusOutput, snapshot_valid: 'yes' }).success,
+    ).toBe(false);
+    expect(
+      RegistryGetTufStatusOutputSchema.safeParse({
+        ...statusOutput,
+        external_updater: { ...statusOutput.external_updater, compatible: 'yes' },
+      }).success,
+    ).toBe(false);
+    expect(
+      RegistryGetTufStatusOutputSchema.safeParse({
+        ...statusOutput,
+        external_updater: { ...statusOutput.external_updater, blockers: ['unknown_blocker'] },
+      }).success,
     ).toBe(false);
     expect(
       RegistryGetTufStatusOutputSchema.safeParse({

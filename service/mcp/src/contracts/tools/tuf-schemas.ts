@@ -72,6 +72,24 @@ export const TufMetadataDetailsSchema = z.object({
   root_sha256: Sha256Schema.optional(),
 });
 
+export const TufExternalUpdaterBlockerSchema = z.enum([
+  'root_invalid',
+  'targets_invalid',
+  'snapshot_invalid',
+  'timestamp_invalid',
+  'missing_snapshot_timestamp_roles',
+  'mirrors_role_present',
+  'unsupported_key_algorithm',
+]);
+
+export const TufExternalUpdaterCompatibilitySchema = z.object({
+  compatible: z.boolean(),
+  blockers: z.array(TufExternalUpdaterBlockerSchema),
+  metadata_base_path: z.string(),
+  target_base_path: z.string(),
+  target_filename_style: z.enum(['hash_prefixed_basename', 'logical_path']),
+});
+
 export const TufRepositoryStatusSchema = z.object({
   repository_id: TufRepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
@@ -113,6 +131,7 @@ export const TufRepositoryStatusSchema = z.object({
         .optional(),
     })
     .optional(),
+  external_updater: TufExternalUpdaterCompatibilitySchema,
 });
 
 export const TufDocumentSchema = z.record(z.string(), z.unknown());

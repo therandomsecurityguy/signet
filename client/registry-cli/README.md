@@ -1703,7 +1703,10 @@ consistent-snapshot downgrade, no delegated removal without targets advance);
 `previous_root_sha256`, matching PQC policy, and non-regressing versions. The
 checked-in `python-tuf 7.0.1`/`securesystemslib 1.6.0` interoperability corpus
 under `security/tuf-interop-vectors/` is exercised by the CLI offline
-verification tests. See `docs/tuf-staged-updater-design.md` for the full state
+verification tests; the same directory contains a standard-profile fixture
+verified with the real `python-tuf` `Updater`, and `tuf status` includes the
+read-only `external_updater` compatibility posture/blockers. See
+`docs/tuf-staged-updater-design.md` for the full state
 machine and limits.
 
 ### Online timestamp renewal and local signer helper

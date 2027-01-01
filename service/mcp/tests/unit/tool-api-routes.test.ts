@@ -2326,6 +2326,13 @@ describe('Tool API routes', () => {
       snapshot_valid: false,
       timestamp_valid: false,
       mirrors_valid: false,
+      external_updater: {
+        compatible: false,
+        blockers: ['root_invalid'],
+        metadata_base_path: '/v1/tuf/repositories/signet/repository/metadata/',
+        target_base_path: '/v1/tuf/repositories/signet/repository/targets/',
+        target_filename_style: 'logical_path',
+      },
     });
 
     const metadataRes = await execute('registry.get_tuf_metadata', {

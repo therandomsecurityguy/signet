@@ -238,6 +238,25 @@ export type TufExpiryPosture = {
   state: TufExpiryPostureState;
 };
 
+export const TUF_EXTERNAL_UPDATER_BLOCKERS = [
+  'root_invalid',
+  'targets_invalid',
+  'snapshot_invalid',
+  'timestamp_invalid',
+  'missing_snapshot_timestamp_roles',
+  'mirrors_role_present',
+  'unsupported_key_algorithm',
+] as const;
+export type TufExternalUpdaterBlocker = (typeof TUF_EXTERNAL_UPDATER_BLOCKERS)[number];
+
+export type TufExternalUpdaterCompatibility = {
+  compatible: boolean;
+  blockers: TufExternalUpdaterBlocker[];
+  metadata_base_path: string;
+  target_base_path: string;
+  target_filename_style: 'hash_prefixed_basename' | 'logical_path';
+};
+
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: typeof TUF_PROFILE;
@@ -258,6 +277,8 @@ export type TufRepositoryStatus = {
     timestamp?: TufExpiryPosture;
     snapshot?: TufExpiryPosture;
   };
+  /** Advisory posture for standard TUF 1.0 updaters (for example python-tuf). */
+  external_updater: TufExternalUpdaterCompatibility;
 };
 
 export type TufTargetVerification = {

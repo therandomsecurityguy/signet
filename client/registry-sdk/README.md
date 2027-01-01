@@ -601,7 +601,9 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   `TUF_GENERATION_CORRUPT`, and propagated TUF verdict reasons. The
   `security/tuf-interop-vectors/fixtures.json` corpus (external `python-tuf
   7.0.1` metadata + `securesystemslib 1.6.0` signatures) is used by the SDK
-  verifier and staged-updater tests.
+  verifier and staged-updater tests; `status.external_updater` reports the
+  read-only standard-updater compatibility posture, and repository-layout
+  target reads accept literal multi-segment paths used by external updaters.
 - `createTufClientState(metadata)`, `serializeTufClientState(state)`, `parseTufClientState(document)`, and `tufClientStatePreviousInputs(state)`
   persist and restore bounded local TUF client state from a successful
   `TufMetadataSyncResult` (`state_version: 1`, `repository_id`, `root_sha256`,

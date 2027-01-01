@@ -3254,6 +3254,24 @@ describe('TUF root/targets HTTP integration', () => {
     expect(layout.headers.get('content-digest')).toBe(contentDigest(publication.frozenBytes.toString('utf8')));
     expect(Buffer.from(await layout.arrayBuffer())).toEqual(publication.frozenBytes);
 
+    // Standard external TUF updaters (for example python-tuf) request nested
+    // consistent-snapshot target filenames as literal path segments rather
+    // than one %2F-encoded segment.
+    const rawLayout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${layoutFilename}`,
+    );
+    await expectStatus(rawLayout, 200, 'read nested target layout via literal path segments');
+    expect(rawLayout.headers.get('x-signet-tuf-filename')).toBe(layoutFilename);
+    expect(rawLayout.headers.get('content-digest')).toBe(contentDigest(publication.frozenBytes.toString('utf8')));
+    expect(Buffer.from(await rawLayout.arrayBuffer())).toEqual(publication.frozenBytes);
+    await expectHttpError(
+      await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/nested/..%2Fescape.json`,
+      ),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+
     // Whole-path hash prefixes and traversal encodings are rejected fail-closed.
     for (const bad of [
       `${digest}.${nestedPath}`,
@@ -3490,6 +3508,13 @@ describe('TUF root/targets HTTP integration', () => {
         valid: true,
         details: { role: 'targets', role_name: 'skill-targets', version: 1 },
       }],
+      external_updater: {
+        compatible: true,
+        blockers: [],
+        metadata_base_path: `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/`,
+        target_base_path: `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/`,
+        target_filename_style: 'hash_prefixed_basename',
+      },
     });
 
     const content = await app.request(
@@ -4030,7 +4055,14 @@ describe('TUF root/targets HTTP integration', () => {
     const initialStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
     await expectStatus(initialStatus, 200, 'initial mirrors status');
     const initialStatusBody = await initialStatus.json() as Record<string, unknown>;
-    expect(initialStatusBody).toMatchObject({ root_valid: true, mirrors_valid: false });
+    expect(initialStatusBody).toMatchObject({
+      root_valid: true,
+      mirrors_valid: false,
+      external_updater: {
+        compatible: false,
+        blockers: ['missing_snapshot_timestamp_roles', 'mirrors_role_present', 'targets_invalid'],
+      },
+    });
     expect(initialStatusBody).not.toHaveProperty('mirrors');
 
     const first = fixture.mirrors;

@@ -27,6 +27,7 @@ import {
   type TufRepositoryStatus,
   type TufRole,
   type TufRoleDefinition,
+  type TufRootSigned,
   type TufSignetTarget,
   type TufTarget,
   type TufTargetsSigned,
@@ -44,6 +45,7 @@ import { parseTufSignerResponse } from './tuf-http-signer.js';
 import { canonicalJsonString } from './canonical-json.js';
 import {
   TUF_METADATA_LIMITS,
+  assessTufExternalUpdaterCompatibility,
   assertTufTargetPath,
   decodeTufMetadataBytes,
   isValidTufDelegatedRoleName,
@@ -1101,6 +1103,8 @@ export class TufMetadataService {
     let timestampValid = false;
     let mirrorsValid = false;
     let consistentSnapshot = false;
+    let rootSignedForCompatibility: TufRootSigned | null = null;
+    const compatibilityKeys: TufKey[] = [];
     const validDelegated = new Set<string>();
     if (rootClaim) {
       const rootDetails = this.claimDetails(rootClaim);
@@ -1108,6 +1112,8 @@ export class TufMetadataService {
         const parsedRoot = await this.loadClaimDocument(rootClaim);
         if (parsedRoot.parsed.role === 'root') {
           consistentSnapshot = parsedRoot.parsed.signed.consistent_snapshot === true;
+          rootSignedForCompatibility = parsedRoot.parsed.signed;
+          compatibilityKeys.push(...Object.values(parsedRoot.parsed.signed.keys));
         }
       } catch {
         // Leave consistent_snapshot false if the current root bytes are unreadable.
@@ -1130,6 +1136,9 @@ export class TufMetadataService {
         const root = await this.verifiedRoot(repositoryId);
         rootValid = true;
         rootDetails.expires = root.details.expires;
+        if (root.parsed.role === 'root') {
+          rootSignedForCompatibility = root.parsed.signed;
+        }
         const hasSnapshotRoles = Boolean(
           root.parsed.role === 'root' &&
           root.parsed.signed.roles.snapshot &&
@@ -1140,6 +1149,9 @@ export class TufMetadataService {
           try {
             targets = await this.loadVerifiedTargetsForRoot(root);
             targetsValid = true;
+            if (targets.parsed.signed.delegations) {
+              compatibilityKeys.push(...Object.values(targets.parsed.signed.delegations.keys));
+            }
           } catch {
             targetsValid = false;
           }
@@ -1152,6 +1164,11 @@ export class TufMetadataService {
             try {
               delegatedGraph = await this.loadVerifiedDelegationGraph(root, targets);
               for (const roleName of delegatedGraph.keys()) validDelegated.add(roleName);
+              for (const delegated of delegatedGraph.values()) {
+                if (delegated.loaded.parsed.role === 'targets' && delegated.loaded.parsed.signed.delegations) {
+                  compatibilityKeys.push(...Object.values(delegated.loaded.parsed.signed.delegations.keys));
+                }
+              }
             } catch {
               targetsValid = false;
               delegatedGraph = null;
@@ -1186,6 +1203,16 @@ export class TufMetadataService {
         // Status is a read-only posture report: invalid/expired metadata is
         // represented as false, while raw history remains available.
       }
+      const externalUpdater = assessTufExternalUpdaterCompatibility({
+        repository_id: repositoryId,
+        consistent_snapshot: consistentSnapshot,
+        root: rootSignedForCompatibility,
+        keys: compatibilityKeys,
+        root_valid: rootValid,
+        targets_valid: targetsValid,
+        snapshot_valid: snapshotValid,
+        timestamp_valid: timestampValid,
+      });
       return {
         repository_id: repositoryId,
         profile: TUF_PROFILE,
@@ -1202,6 +1229,7 @@ export class TufMetadataService {
         timestamp_valid: timestampValid,
         mirrors_valid: mirrorsValid,
         ...expiryPostureField,
+        external_updater: externalUpdater,
       };
     }
     return {
@@ -1230,6 +1258,16 @@ export class TufMetadataService {
       timestamp_valid: false,
       mirrors_valid: false,
       ...expiryPostureField,
+      external_updater: assessTufExternalUpdaterCompatibility({
+        repository_id: repositoryId,
+        consistent_snapshot: false,
+        root: null,
+        keys: [],
+        root_valid: false,
+        targets_valid: false,
+        snapshot_valid: false,
+        timestamp_valid: false,
+      }),
     };
   }
 

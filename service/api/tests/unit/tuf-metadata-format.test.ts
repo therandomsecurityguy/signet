@@ -21,6 +21,7 @@ import {
 } from '../../../registry/application/services/canonical-json.js';
 import {
   TUF_METADATA_LIMITS,
+  assessTufExternalUpdaterCompatibility,
   canonicalTufSignedBytes,
   isTufMetadataExpired,
   isValidTufDelegatedRoleName,
@@ -1543,6 +1544,195 @@ describe('TUF target and expiry validation', () => {
   });
 });
 
+
+describe('external standard TUF updater compatibility posture', () => {
+  const base = () => {
+    const fixture = makeFixture();
+    const root: TufRootSigned = {
+      ...fixture.rootSigned,
+      roles: {
+        ...fixture.rootSigned.roles,
+        snapshot: { keyids: fixture.rootSigned.roles.targets.keyids, threshold: 1 },
+        timestamp: { keyids: fixture.rootSigned.roles.root.keyids, threshold: 1 },
+      },
+    };
+    return {
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: true,
+      root,
+      keys: Object.values(root.keys),
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+    };
+  };
+
+  it('reports compatible repositories with standard roles, keys, and layout paths', () => {
+    expect(assessTufExternalUpdaterCompatibility(base())).toEqual({
+      compatible: true,
+      blockers: [],
+      metadata_base_path: `/v1/tuf/repositories/${REPOSITORY_ID}/repository/metadata/`,
+      target_base_path: `/v1/tuf/repositories/${REPOSITORY_ID}/repository/targets/`,
+      target_filename_style: 'hash_prefixed_basename',
+    });
+    expect(assessTufExternalUpdaterCompatibility({
+      ...base(),
+      consistent_snapshot: false,
+    }).target_filename_style).toBe('logical_path');
+  });
+
+  it('reports standard-root, key-algorithm, and validity blockers deterministically', () => {
+    const withMirrors = base();
+    withMirrors.root.roles.mirrors = { keyids: withMirrors.root.roles.targets.keyids, threshold: 1 };
+    expect(assessTufExternalUpdaterCompatibility(withMirrors).blockers).toEqual(['mirrors_role_present']);
+
+    const missingRoles = base();
+    delete missingRoles.root.roles.snapshot;
+    delete missingRoles.root.roles.timestamp;
+    expect(assessTufExternalUpdaterCompatibility(missingRoles).blockers).toEqual([
+      'missing_snapshot_timestamp_roles',
+    ]);
+
+    const unsupportedKey = base();
+    unsupportedKey.keys = [
+      ...unsupportedKey.keys,
+      { keytype: 'ml-dsa-65', scheme: 'ml-dsa-65', keyval: { public: 'ignored' } },
+    ];
+    expect(assessTufExternalUpdaterCompatibility(unsupportedKey).blockers).toEqual([
+      'unsupported_key_algorithm',
+    ]);
+
+    expect(assessTufExternalUpdaterCompatibility({
+      ...base(),
+      root_valid: false,
+    }).blockers).toEqual(['root_invalid']);
+    expect(assessTufExternalUpdaterCompatibility({
+      ...base(),
+      targets_valid: false,
+    }).blockers).toEqual(['targets_invalid']);
+    expect(assessTufExternalUpdaterCompatibility({
+      ...base(),
+      snapshot_valid: false,
+      timestamp_valid: false,
+    }).blockers).toEqual(['snapshot_invalid', 'timestamp_invalid']);
+  });
+});
+
+describe('external standard TUF updater fixture corpus', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL('../../../../security/tuf-interop-vectors/external-updater-fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as {
+    repository_id: string;
+    releases: Record<string, {
+      root: { text: string };
+      targets: { text: string };
+      delegated: Record<string, { text: string }>;
+      snapshot: { text: string };
+      timestamp: { text: string };
+    }>;
+  };
+
+  it('parses and verifies Signet-profile metadata with a standard external updater role set', () => {
+    for (const version of ['1', '2'] as const) {
+      const release = fixture.releases[version]!;
+      const root = parseTufMetadataBytes(
+        Buffer.from(release.root.text, 'utf8'),
+        fixture.repository_id,
+        'root',
+      );
+      const targets = parseTufMetadataBytes(
+        Buffer.from(release.targets.text, 'utf8'),
+        fixture.repository_id,
+        'targets',
+      );
+      const snapshot = parseTufMetadataBytes(
+        Buffer.from(release.snapshot.text, 'utf8'),
+        fixture.repository_id,
+        'snapshot',
+      );
+      const timestamp = parseTufMetadataBytes(
+        Buffer.from(release.timestamp.text, 'utf8'),
+        fixture.repository_id,
+        'timestamp',
+      );
+      const delegated = parseTufMetadataBytes(
+        Buffer.from(release.delegated['skill-targets']!.text, 'utf8'),
+        fixture.repository_id,
+        'targets',
+      );
+      expect(Object.keys(root.signed.roles).sort()).toEqual(['root', 'snapshot', 'targets', 'timestamp']);
+      expect(root.signed.roles.mirrors).toBeUndefined();
+      expect(
+        verifyTufThreshold(
+          root.envelope,
+          root.signed,
+          root.signed.roles.root,
+          'root',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          targets.envelope,
+          targets.signed,
+          root.signed.roles.targets,
+          'targets',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          snapshot.envelope,
+          snapshot.signed,
+          root.signed.roles.snapshot!,
+          'snapshot',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          timestamp.envelope,
+          timestamp.signed,
+          root.signed.roles.timestamp!,
+          'timestamp',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      const delegation = targets.signed.delegations!.roles.find((role) => role.name === 'skill-targets')!;
+      expect(
+        verifyTufThreshold(
+          delegated.envelope,
+          delegated.signed,
+          delegation,
+          'targets',
+          targets.signed.delegations!.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(assessTufExternalUpdaterCompatibility({
+        repository_id: fixture.repository_id,
+        consistent_snapshot: true,
+        root: root.signed,
+        keys: [
+          ...Object.values(root.signed.keys),
+          ...Object.values(targets.signed.delegations!.keys),
+        ],
+        root_valid: true,
+        targets_valid: true,
+        snapshot_valid: true,
+        timestamp_valid: true,
+      }).compatible).toBe(true);
+    }
+  });
+});
 
 describe('external python-tuf interoperability fixture corpus (core parser/verifier)', () => {
   const fixtures = JSON.parse(

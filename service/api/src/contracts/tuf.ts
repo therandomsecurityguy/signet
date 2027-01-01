@@ -64,7 +64,7 @@ const TargetLayoutFilenameSchema = z.string()
       ),
     { message: 'Target layout path must be a canonical relative path.' },
   )
-  .describe('Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use.');
+  .describe('Canonical target layout path. Nested paths may be sent as literal slash-separated URL path segments (standard TUF updater request style) or as one percent-encoded segment; either form is decoded once and validated against the repository consistent-snapshot layout before use.');
 
 const TufAcceptedMetadataDetailsSchema = z.object({
   repository_id: RepositoryIdSchema,
@@ -103,6 +103,24 @@ export const TufExpiryPostureSchema = z.object({
   state: TufExpiryPostureStateSchema,
 });
 
+export const TufExternalUpdaterBlockerSchema = z.enum([
+  'root_invalid',
+  'targets_invalid',
+  'snapshot_invalid',
+  'timestamp_invalid',
+  'missing_snapshot_timestamp_roles',
+  'mirrors_role_present',
+  'unsupported_key_algorithm',
+]);
+
+export const TufExternalUpdaterCompatibilitySchema = z.object({
+  compatible: z.boolean(),
+  blockers: z.array(TufExternalUpdaterBlockerSchema),
+  metadata_base_path: z.string(),
+  target_base_path: z.string(),
+  target_filename_style: z.enum(['hash_prefixed_basename', 'logical_path']),
+});
+
 export const TufRepositoryStatusSchema = z.object({
   repository_id: RepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
@@ -126,6 +144,7 @@ export const TufRepositoryStatusSchema = z.object({
     timestamp: TufExpiryPostureSchema.optional(),
     snapshot: TufExpiryPostureSchema.optional(),
   }).optional(),
+  external_updater: TufExternalUpdaterCompatibilitySchema,
 });
 
 export const TufTimestampRenewalInputSchema = z.object({

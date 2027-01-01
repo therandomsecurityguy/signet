@@ -23,8 +23,11 @@ readable, and reissuing binds it to the current root. A bounded local staged
 updater (check/stage/apply/status/discard with immutable generations, exclusive
 locking, durable apply journals, and re-authenticated high-water checks) and an
 external `python-tuf` interoperability fixture corpus are implemented below;
-they remain a bounded profile, not full Python/Go TUF updater compatibility
-(see `tuf-staged-updater-design.md`). Opt-in online timestamp renewal through an
+the standard-profile external updater fixture and real `python-tuf 7.0.1`
+`Updater` conformance test, literal multi-segment repository target paths, and
+`status.external_updater` compatibility posture start standard external-updater
+compatibility. This remains a bounded profile, not full Python/Go TUF updater
+feature parity (see `tuf-staged-updater-design.md`). Opt-in online timestamp renewal through an
 external signer/key-custody seam (`signet-tuf-signer-v1`), bounded Helm and
 Cloudflare schedulers, and read-only timestamp/snapshot expiry posture are also
 implemented (`tuf-signer-custody.md`); production custody stays outside the
@@ -1030,7 +1033,11 @@ compatibility. In particular, it does not provide:
 - a complete external-updater-compatible staged/authenticated protocol: the
   bounded local staged updater is implemented below (`checkTufStagedUpdate`/
   `createTufStagedUpdate`/`verifyTufStagedUpdate` and CLI `tuf staged ...`),
-  while full `python-tuf`/`go-tuf` interoperability, two-phase local/remote
+  and the standard classical-profile fixture is verified with the real
+  `python-tuf 7.0.1` `Updater` (see “Standard external TUF updater
+  compatibility (started)”), while full `python-tuf`/`go-tuf` feature parity
+  (Signet mirrors role in roots, Ed448/Signet ML-DSA external key encoding,
+  arbitrary updater plugin/profile behavior), two-phase local/remote
   commit, automatic old-generation deletion/retention, distributed lock
   fencing, online signing of root/targets/snapshot/mirrors roles, built-in
   production key custody, and automatic key rotation/repair remain follow-up
@@ -1169,7 +1176,7 @@ category without buffering or hashing an invalid/oversized body.
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through configured external signer (fresh-skip/idempotent replay/bounded expiry; `tuf:write`, audited) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors/delegated validity posture plus optional `expiry_posture` timestamp/snapshot warnings |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors/delegated validity posture plus optional `expiry_posture` timestamp/snapshot warnings and read-only `external_updater` compatibility posture (`compatible`, `blockers`, repository layout base paths, target filename style) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -1185,7 +1192,7 @@ category without buffering or hashing an invalid/oversized body.
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles; requires the full chain when snapshot/timestamp roles are configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict (resolves delegated roles; requires the full chain when configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF repository-layout metadata read (version-prefixed when consistent snapshots are enabled, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<parent-dirs>/<sha256>.<basename>` when consistent snapshots are enabled, otherwise the logical target path). Encode the entire filename/path as one URL path segment (slashes as `%2F`); it is decoded once and validated against the canonical layout. |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<parent-dirs>/<sha256>.<basename>` when consistent snapshots are enabled, otherwise the logical target path). Nested paths may be sent as literal slash-separated URL segments (standard external TUF updater request style) or as one percent-encoded segment; either form is decoded once and validated against the canonical layout. |
 | GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current client-state custody record (404 when absent/cleared) |
 | PUT | `/v1/tuf-client-state/{repositoryId}` | Create or replace caller's client state (`expected_revision` required for live state; optional when recreating after clear; `tuf:write`) |
 | DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision=<n>` | Clear caller's client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain immutable) |
@@ -1315,7 +1322,7 @@ over the same registry core:
 
 | Tool | Purpose |
 |---|---|
-| `registry.get_tuf_status` | Current root/targets/snapshot/timestamp/mirrors/delegated metadata details, `consistent_snapshot`, and validity posture for a repository |
+| `registry.get_tuf_status` | Current root/targets/snapshot/timestamp/mirrors/delegated metadata details, `consistent_snapshot`, validity posture, and `external_updater` compatibility posture for a repository |
 | `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, `timestamp`, or `mirrors` (latest or explicit version); delegated targets metadata is addressed with `role: "targets"` and optional `role_name` |
 | `registry.get_tuf_target_content` | Digest-verified target content (`repository_id`, `target_path`, signed `target_sha256`, byte `length`, parsed JSON document) for one canonical target path (1-16 safe relative segments, total at most 512 ASCII characters) |
 | `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one canonical target path (1-16 safe relative segments; including `targets_role` for delegated resolution) |
@@ -2606,6 +2613,76 @@ custody/rotation runbook: `docs/runbooks/tuf-timestamp-rotation.md`.
   read-only (no renewal write tools/forms; webapp only renders status expiry
   posture).
 
+## Standard external TUF updater compatibility (started)
+
+Standard TUF 1.0 updaters can consume the classical Signet profile when the
+repository uses the four standard top-level roles (`root`, `targets`, `snapshot`,
+`timestamp`) and does **not** declare the Signet-only `roles.mirrors` role.
+The first implemented compatibility slice is:
+
+- **Literal multi-segment target layout URLs.** External updaters request
+  consistent-snapshot target filenames as literal slash-separated path segments
+  (`/repository/targets/nested/dir/<sha256>.file.json`). The repository layout
+  target route now accepts both that standard request form and the existing
+  single percent-encoded segment (`...%2F...`) form; both are decoded once and
+  validated against the canonical repository layout, with the same
+  `Content-Digest`, `x-signet-tuf-filename`, and fail-closed behavior.
+- **Compatibility posture in repository status.**
+  `GET /v1/tuf/repositories/{repositoryId}/status` includes an
+  `external_updater` object (also surfaced through MCP `registry.get_tuf_status`,
+  SDK status types, CLI `tuf status`, and the webapp `/tuf` status panel):
+  - `compatible: boolean` — true only when the standard TUF 1.0 updater
+    prerequisites below are satisfied and Signet validity flags all pass.
+  - `blockers: string[]` — deterministic subset of `root_invalid`,
+    `targets_invalid`, `snapshot_invalid`, `timestamp_invalid`,
+    `missing_snapshot_timestamp_roles`, `mirrors_role_present`, and
+    `unsupported_key_algorithm`.
+  - `metadata_base_path` / `target_base_path` — repository-relative base paths
+    to give an external updater (`.../repository/metadata/` and
+    `.../repository/targets/` by default).
+  - `target_filename_style` — `hash_prefixed_basename` when
+    `consistent_snapshot` is enabled, otherwise `logical_path`.
+  The posture is advisory/read-only and never changes TUF validity or gates.
+  External standard TUF clients supported for compatibility checks are the
+  classical key algorithms whose Signet wire objects also parse in
+  `python-tuf`/`securesystemslib`: `ed25519/ed25519`,
+  `ecdsa/ecdsa-sha2-nistp256`, `ecdsa/ecdsa-sha2-nistp384`, and
+  `rsa/rsassa-pss-sha256`. Signet-profile Ed448 and Signet-named ML-DSA
+  keytype/scheme values are reported as `unsupported_key_algorithm`; those
+  require the remaining TAP21/external-format work. Because Signet requires
+  PQC-only role thresholds by default (`TUF_REQUIRE_PQC=true`), a classical
+  externally consumable repository requires the explicit
+  `TUF_REQUIRE_PQC=false` opt-out; otherwise status validity reports
+  `root_invalid` for classical metadata. Standard clients also require paired
+  snapshot/timestamp roles, so legacy root/targets repositories report
+  `missing_snapshot_timestamp_roles`. A root carrying `roles.mirrors` is
+  rejected by `python-tuf` with “Role names must be the top-level metadata
+  roles”, so it reports `mirrors_role_present`; Signet mirrors metadata is not
+  consumed by standard external updaters. Signet extension fields (`signet`,
+  `custom.signet`) are ignored by standard clients while remaining bound by the
+  signed bytes.
+- **Checked-in standard-profile fixture and real `python-tuf` conformance.**
+  `security/tuf-interop-vectors/external-updater-fixtures.json` is generated by
+  `generate_external_updater_fixtures.py` with the standard four-role root and
+  `consistent_snapshot` v1/v2 releases (old+new root threshold rotation,
+  top-level/delegated/nested targets, hash-prefixed basename filenames).
+  `security/tuf-interop-vectors/verify_external_updater.py` runs the real
+  `tuf.ngclient.Updater` from `python-tuf 7.0.1`: a v1 client refresh/downloads
+  all targets, a fresh v1-root-pinned client rotates to root v2 and downloads
+  v2 targets through literal multi-segment URLs, and a control asserts the
+  legacy Signet root with `roles.mirrors` is rejected by `python-tuf`. CI job
+  `tuf-external-updater-interop` runs the script with hash-pinned tooling; the
+  core parser/threshold tests also parse and verify the fixture. See
+  `security/tuf-interop-vectors/README.md`.
+- **Current external-updater boundaries (follow-up):** full parity with every
+  `python-tuf`/`go-tuf` feature and arbitrary profiles is not claimed; Signet
+  mirrors consumption, Ed448/Signet ML-DSA external-compatible key encoding
+  (for example TAP21 `ml-dsa` keytype/scheme and prehash semantics), delegated
+  role names outside the bounded single-segment grammar, arbitrary target path
+  grammar, and a complete staged/authenticated update protocol remain future
+  work. Root extra top-level roles remain a hard standard-client blocker until
+  a backward-compatible root extension representation is introduced.
+
 ## Staged updater, immutable generations, and interoperability fixtures
 
 The bounded local staged updater is additive to the one-shot commands and is
@@ -2725,7 +2802,12 @@ target paths, mirrors, expiry, malformed/tampered documents, mismatches, and
 rollback vectors with full expected verdict tuples; registry core/API parser +
 threshold tests, both SDKs, and the CLI offline verifier tests consume the same
 corpus, and the TypeScript SDK also runs the staged updater against the fixture
-repository. See `security/tuf-interop-vectors/README.md`.
+repository. The separate standard-profile corpus
+`security/tuf-interop-vectors/external-updater-fixtures.json` (standard
+four-role root without `roles.mirrors`, v1/v2 rotation, literal nested target
+layout) is generated by `generate_external_updater_fixtures.py` and consumed by
+`verify_external_updater.py` with the real `python-tuf` `Updater` as described
+above. See `security/tuf-interop-vectors/README.md`.
 
 ## Verification boundaries
 
@@ -2821,9 +2903,16 @@ over a TUF target entry.
   success, and
   `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh`/`tuf update`
   write `--state` files only on success).
-- Interoperability testing against a complete external TUF updater remains
-  follow-up work (the checked-in `python-tuf` fixture corpus and bounded staged
-  updater are implemented); server-side snapshot/timestamp roles, consistent
+- Interoperability testing against a complete external TUF updater is
+  partially delivered: a real `python-tuf 7.0.1` `Updater` conformance test
+  covers the classical standard-profile fixture with root rotation, consistent
+  snapshots, top-level/delegated/nested targets, literal multi-segment target
+  URLs, and `status.external_updater` compatibility posture (`security/tuf-interop-vectors/`).
+  Full parity (Signet mirrors in standard roots, Ed448/ML-DSA external key
+  encoding, `go-tuf` and arbitrary updater plugin/profile behavior, and a
+  complete staged/authenticated protocol) remains follow-up work. The
+  checked-in `python-tuf` fixture corpus and bounded staged
+  updater are implemented; server-side snapshot/timestamp roles, consistent
   snapshot layout endpoints (including version-prefixed timestamp copies),
   root-authorized mirrors metadata, bounded delegated targets,
   standalone offline snapshot/timestamp verification, offline chain/delegation
@@ -2846,7 +2935,8 @@ over a TUF target entry.
   updater immutable generations with lock/journal recovery and high-water
   checks, and authenticated owner-scoped client state custody are implemented.
   A complete install/update client protocol interoperable with external
-  `python-tuf`/`go-tuf` updaters beyond this bounded staged updater, online
+  `python-tuf`/`go-tuf` updaters beyond this bounded staged updater and the
+  standard classical profile conformance fixture, online
   signing of roles beyond timestamp, built-in production key custody/automatic
   rotation, automatic/unattended pruning or deletion, automatic old-generation
   retention/deletion, and crash-recoverable journaling for
