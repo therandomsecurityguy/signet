@@ -2089,6 +2089,7 @@ export type RegistryPolicySimulationViolation = {
   resultPath?: string;
   sourceConstraintComponent: string;
   sourceShape: string;
+  sourceConstraint?: string;
   message: string;
   severity: 'Violation' | 'Warning' | 'Info';
 };

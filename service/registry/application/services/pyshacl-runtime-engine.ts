@@ -51,6 +51,7 @@ type SidecarRow = {
   focusNode?: unknown;
   path?: unknown;
   sourceConstraintComponent?: unknown;
+  sourceConstraint?: unknown;
   severity?: unknown;
   message?: unknown;
   value?: unknown;
@@ -111,6 +112,7 @@ export function createPyshaclRuntimeEngine(config: ShaclRuntimeConfig): ShaclExe
           const focusNode = typeof row.focusNode === 'string' ? row.focusNode : '';
           const path = typeof row.path === 'string' ? row.path : undefined;
           const component = typeof row.sourceConstraintComponent === 'string' ? row.sourceConstraintComponent : '';
+          const sourceConstraint = typeof row.sourceConstraint === 'string' ? row.sourceConstraint : '';
           const severity = typeof row.severity === 'string' ? row.severity : '';
           const message = typeof row.message === 'string' ? row.message : undefined;
           const value = typeof row.value === 'string' ? row.value : undefined;
@@ -118,6 +120,7 @@ export function createPyshaclRuntimeEngine(config: ShaclRuntimeConfig): ShaclExe
             focusNode,
             ...(path ? { path } : {}),
             sourceConstraintComponent: stripNamespace(component),
+            ...(sourceConstraint ? { sourceConstraint } : {}),
             ...(message ? { message } : {}),
             severity: stripNamespace(severity) || 'Violation',
             ...(value !== undefined ? { value } : {}),

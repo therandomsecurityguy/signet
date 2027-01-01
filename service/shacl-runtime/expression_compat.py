@@ -1114,6 +1114,7 @@ class NodeByExpressionConstraint(ConstraintComponent):
                                 f"A sh:nodeByExpression expression exceeds the {MAX_SHNEX_RESULT_NODES}-node output limit."
                             )
                         for shape_iri in outputs:
+                            _consume_shnex_budget()
                             if not isinstance(shape_iri, URIRef):
                                 raise ReportableRuntimeError(
                                     "A sh:nodeByExpression output node must be a shape IRI."
@@ -1127,6 +1128,7 @@ class NodeByExpressionConstraint(ConstraintComponent):
                                 raise ReportableRuntimeError(
                                     f"The shape {shape_iri} produced by sh:nodeByExpression must not be deactivated."
                                 )
+                            _consume_shnex_budget()
                             conforms, nested = found.validate(
                                 executor,
                                 data_graph,
@@ -1135,16 +1137,31 @@ class NodeByExpressionConstraint(ConstraintComponent):
                             )
                             if not conforms or len(nested) > 0:
                                 non_conformant = True
+                                expression_messages = list(
+                                    self.shape.sg.objects(expr, SH_message)
+                                )
+                                if len(expression_messages) > 1 or any(
+                                    not isinstance(message, Literal)
+                                    for message in expression_messages
+                                ):
+                                    raise ReportableRuntimeError(
+                                        "A sh:nodeByExpression expression sh:message must be at most one string literal."
+                                    )
+                                messages = (
+                                    expression_messages
+                                    if expression_messages
+                                    else [
+                                        Literal(
+                                            f"Value does not conform to shape {shape_iri}."
+                                        )
+                                    ]
+                                )
                                 text, node, triples = self.make_v_result(
                                     data_graph,
                                     focus,
                                     value_node=value_node,
                                     source_constraint=shape_iri,
-                                    extra_messages=[
-                                        Literal(
-                                            f"Value does not conform to shape {shape_iri}."
-                                        )
-                                    ],
+                                    extra_messages=messages,
                                 )
                                 for sub_text, sub_node, sub_triples in nested:
                                     triples.append((node, SH_detail, sub_node))

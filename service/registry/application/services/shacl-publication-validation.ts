@@ -533,6 +533,7 @@ export async function validatePublicationGraphWithTurtleShapes(
         ...(path ? { resultPath: path } : {}),
         sourceConstraintComponent: result.sourceConstraintComponent,
         sourceShape,
+        ...(result.sourceConstraint ? { sourceConstraint: result.sourceConstraint } : {}),
         message: result.message ?? result.sourceConstraintComponent,
         severity: normalizeSeverity(result.severity),
       },

@@ -185,6 +185,7 @@ const MAX_NODE_EXPRESSION_PATH_DEPTH = 8;
 const MAX_NODE_EXPRESSION_LIST_ITEMS = 64;
 const MAX_NODE_EXPRESSION_FUNCTION_ARGS = 32;
 const MAX_NODE_EXPRESSION_VISITS = 1024;
+const MAX_NODE_BY_EXPRESSION_VALUES = 64;
 const FILTER_SHAPE_TARGET_PREDICATES = [
   TARGET_CLASS,
   TARGET_NODE,
@@ -1183,7 +1184,16 @@ function validateNodeExpressions(store: Store): Set<string> {
       expressionNodes,
     );
   }
+  const nodeByExpressionCounts = new Map<string, number>();
   for (const nodeByExpressionQuad of store.getQuads(null, NODE_BY_EXPRESSION, null, null)) {
+    const subjectKey = `${nodeByExpressionQuad.subject.termType}:${nodeByExpressionQuad.subject.value}`;
+    const count = (nodeByExpressionCounts.get(subjectKey) ?? 0) + 1;
+    nodeByExpressionCounts.set(subjectKey, count);
+    if (count > MAX_NODE_BY_EXPRESSION_VALUES) {
+      throw new TurtlePolicyError(
+        `Shape ${nodeByExpressionQuad.subject.value} sh:nodeByExpression may declare at most ${MAX_NODE_BY_EXPRESSION_VALUES} node expressions.`,
+      );
+    }
     validateNodeExpression(
       store,
       nodeByExpressionQuad.object,

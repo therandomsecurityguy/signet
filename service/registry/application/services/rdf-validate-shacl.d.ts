@@ -11,6 +11,7 @@ declare module 'rdf-validate-shacl' {
     path?: ShaclTerm;
     sourceConstraintComponent: ShaclTerm;
     sourceShape?: ShaclTerm;
+    sourceConstraint?: ShaclTerm;
     message?: ShaclTerm[];
     severity: ShaclTerm;
     value?: ShaclTerm;

@@ -166,6 +166,36 @@ describe('validation report export', () => {
     expect(nquads).not.toContain('http://www.w3.org/ns/shacl#urn:example');
   });
 
+  it('maps NodeByExpressionConstraintComponent and sourceConstraint into the SHACL vocabulary', async () => {
+    const { nquads } = await canonicalizeValidationReport(
+      report({
+        layers: [
+          {
+            layer: 'policy',
+            violations: [
+              violation({
+                resultPath: 'urn:sg:property:description',
+                sourceConstraintComponent: 'NodeByExpressionConstraintComponent',
+                sourceShape: 'urn:policy:node-by-expression',
+                sourceConstraint: 'urn:shape:required-description',
+                message: 'node expression produced shape violated',
+              }),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(nquads).toContain(
+      `<${SH}sourceConstraintComponent> <${SH}NodeByExpressionConstraintComponent> .`,
+    );
+    expect(nquads).toContain(
+      `<${SH}sourceConstraint> <urn:shape:required-description> .`,
+    );
+    expect(nquads).toContain(
+      '<urn:sg:property:source_constraint> "urn:shape:required-description" .',
+    );
+  });
+
   it('encodes a conforming report with no results', async () => {
     const { nquads } = await canonicalizeValidationReport(
       report({ conforms: true, layers: [{ layer: 'graph_shape', violations: [] }] }),

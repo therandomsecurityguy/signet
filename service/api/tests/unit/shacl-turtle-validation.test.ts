@@ -8,6 +8,7 @@ import {
 } from '../../../registry/application/services/shacl-publication-validation.js';
 import { predicateIri, SG_PREDICATE_PREFIX, SG_PROPERTY_PREFIX } from '../../../registry/application/services/sg-vocabulary.js';
 import { parseTurtlePolicyShapes, TurtlePolicyError } from '../../../registry/application/services/shacl-turtle-policy.js';
+import type { ShaclExecutionPort } from '../../../registry/application/services/shacl-execution-port.js';
 
 function graph(overrides: Partial<ValidationDataGraph> = {}): ValidationDataGraph {
   return {
@@ -219,6 +220,53 @@ describe('authored Turtle policy execution', () => {
     const violations = await validatePublicationGraphWithTurtleShapes({ graph: graph(), shapes_turtle: shapes });
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatchObject({ severity: 'Warning', message: 'license_recommended' });
+  });
+
+  it('maps sh:nodeByExpression results including sourceConstraint from the runtime', async () => {
+    const shapes = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:policy:node-by-expression> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:property [
+        sh:path <urn:sg:property:description> ;
+        sh:nodeByExpression [ shnex:pathValues <urn:sg:property:required_shape> ]
+    ] .
+`;
+    const engine: ShaclExecutionPort = {
+      engine: 'injected-runtime',
+      async validate() {
+        return {
+          conforms: false,
+          results: [
+            {
+              focusNode: 'urn:sg:skill-version:skill:demo@v1',
+              path: 'urn:sg:property:description',
+              sourceConstraintComponent: 'NodeByExpressionConstraintComponent',
+              sourceShape: 'urn:policy:node-by-expression',
+              sourceConstraint: 'urn:shape:required-description',
+              message: 'node expression shape violated',
+              severity: 'Violation',
+              value: 'x',
+            },
+          ],
+        };
+      },
+    };
+    const violations = await validatePublicationGraphWithTurtleShapes(
+      { graph: graph(), shapes_turtle: shapes },
+      engine,
+    );
+    expect(violations).toEqual([
+      expect.objectContaining({
+        focusNode: 'urn:sg:skill-version:skill:demo@v1',
+        resultPath: 'urn:sg:property:description',
+        sourceConstraintComponent: 'NodeByExpressionConstraintComponent',
+        sourceShape: 'urn:policy:node-by-expression',
+        sourceConstraint: 'urn:shape:required-description',
+        message: 'node expression shape violated',
+        severity: 'Violation',
+      }),
+    ]);
   });
 
   it('orders violations deterministically', async () => {

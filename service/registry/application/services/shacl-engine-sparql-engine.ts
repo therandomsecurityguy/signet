@@ -70,12 +70,16 @@ async function createAdapter(): Promise<ShaclExecutionPort> {
         conforms: report.conforms,
         results: (report.results ?? []).map((result) => {
           const path = extractPathIri(result.path);
+          const sourceConstraint = (
+            result as { sourceConstraint?: { value?: string } }
+          ).sourceConstraint?.value;
           return {
             focusNode: result.focusNode?.value ?? '',
             ...(path ? { path } : {}),
             sourceConstraintComponent: (result.constraintComponent?.value ?? '').startsWith(SHACL_NS)
               ? (result.constraintComponent?.value ?? '').slice(SHACL_NS.length)
               : (result.constraintComponent?.value ?? ''),
+            ...(sourceConstraint ? { sourceConstraint } : {}),
             ...(result.message?.[0]?.value ? { message: result.message[0].value } : {}),
             severity: normalizeSeverity(result.severity),
             ...(result.value?.value !== undefined ? { value: result.value.value } : {}),

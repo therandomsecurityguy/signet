@@ -148,6 +148,17 @@ const EXPRESSION_POLICY_TURTLE = `@prefix sh: <http://www.w3.org/ns/shacl#> .
     sh:property [ sh:path <urn:sg:property:description> ; sh:pattern "TODO" ] .
 `;
 
+const NODE_BY_EXPRESSION_POLICY_TURTLE = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:policy:node-by-expression> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:property [
+        sh:path <urn:sg:property:description> ;
+        sh:nodeByExpression [ shnex:pathValues <urn:sg:property:required_shape> ] ;
+        sh:message "node by expression violation"
+    ] .
+`;
+
 async function registerPolicy(app: ReturnType<typeof buildApp>, token: string, version: string, turtle: string) {
   const create = await app.request('/v1/policy-packages', {
     method: 'POST',
@@ -248,6 +259,74 @@ describe('SHACL-AF policy execution via the runtime sidecar', () => {
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#nodes');
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#targetNode');
     expect(shapesSent).not.toContain('http://www.w3.org/ns/shacl#pattern');
+  });
+
+  it('routes sh:nodeByExpression policies to the runtime and exports sourceConstraint', async () => {
+    const runtime = await startFakeRuntime({
+      body: {
+        conforms: false,
+        results: [
+          {
+            focusNode: 'urn:sg:skill-version:nodeby-gated@v1',
+            path: 'urn:sg:property:description',
+            sourceConstraintComponent: 'http://www.w3.org/ns/shacl#NodeByExpressionConstraintComponent',
+            sourceShape: 'urn:policy:node-by-expression',
+            sourceConstraint: 'urn:shape:required-description',
+            severity: 'http://www.w3.org/ns/shacl#Violation',
+            message: 'nodeByExpression violation',
+            value: 'x',
+          },
+        ],
+      },
+    });
+    const { app, token } = await buildTestApp({
+      SHACL_RUNTIME_URL: runtime.baseUrl,
+      SHACL_RUNTIME_TOKEN: 'runtime-token',
+    });
+    await registerPolicy(app, token, 'node-by-expression-policy/v1', NODE_BY_EXPRESSION_POLICY_TURTLE);
+
+    const validate = await draftAndValidate(app, token, 'nodeby-gated', 'node-by-expression-policy/v1');
+    expect(validate.status).toBe(200);
+    const body = (await validate.json()) as ValidateBody;
+    expect(body.result.skill_version.properties.lifecycle_status).toBe('rejected');
+    expect(body.result.skill_version.properties.validation_failures).toContain('nodeByExpression violation');
+    expect(runtime.requests).toHaveLength(1);
+    const shapesSent = String(runtime.requests[0]?.body['shapes_turtle']);
+    expect(shapesSent).toContain('http://www.w3.org/ns/shacl#nodeByExpression');
+    expect(shapesSent).not.toContain('http://www.w3.org/ns/shacl#pattern');
+
+    const version = await app.request('/v1/skills/nodeby-gated/versions/1');
+    const versionBody = (await version.json()) as {
+      governance_artifacts: Array<{ role: string; sha256?: string }>;
+    };
+    let exported:
+      | {
+          sourceConstraintComponent?: string;
+          sourceConstraint?: string;
+        }
+      | undefined;
+    for (const ref of versionBody.governance_artifacts.filter((a) => a.role === 'validation_report' && a.sha256)) {
+      const payload = (await (await app.request(`/v1/artifacts/${ref.sha256}`)).json()) as {
+        payload?: {
+          validator?: string;
+          layers?: Array<{
+            layer: string;
+            violations?: Array<{ sourceConstraintComponent?: string; sourceConstraint?: string }>;
+          }>;
+        };
+      };
+      if (payload.payload?.validator !== 'shacl-v1') continue;
+      exported = payload.payload.layers
+        ?.find((layer) => layer.layer === 'policy')
+        ?.violations?.find((violation) =>
+          violation.sourceConstraintComponent === 'NodeByExpressionConstraintComponent',
+        );
+      break;
+    }
+    expect(exported).toMatchObject({
+      sourceConstraintComponent: 'NodeByExpressionConstraintComponent',
+      sourceConstraint: 'urn:shape:required-description',
+    });
   });
 
   it('fails closed for sh:expression policies when the runtime is not configured', async () => {
@@ -652,6 +731,15 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:nodeByExpression [ sh:message "only a message" ] .
 `,
         /node expression is empty/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+${Array.from({ length: 65 }, () => '  sh:nodeByExpression [ shnex:pathValues <urn:sg:property:description> ] ;').join('\n')}
+  sh:property [ sh:path <urn:sg:property:description> ] .
+`,
+        /sh:nodeByExpression may declare at most 64 node expressions/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .

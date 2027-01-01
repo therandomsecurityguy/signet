@@ -153,6 +153,7 @@ export const PolicySimulationViolationSchema = z.object({
   resultPath: z.string().optional(),
   sourceConstraintComponent: z.string(),
   sourceShape: z.string(),
+  sourceConstraint: z.string().optional(),
   message: z.string(),
   severity: z.enum(['Violation', 'Warning', 'Info']),
 });

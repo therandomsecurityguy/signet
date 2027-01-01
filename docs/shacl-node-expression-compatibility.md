@@ -46,11 +46,12 @@ registration is silently ignored during validation.
 | Nodes matching | `shnex:nodesMatching` | Supported | One explicitly typed `sh:NodeShape` (same restrictions as filter shapes); scans distinct graph subjects/predicates/objects (cap 1024 nodes), charges each triple scan to the evaluation budget, and returns conforming nodes deterministically sorted by exact term identity. |
 | Conforms to shape | `shnex:conformsToShape` (RDF list of 2 expressions) | Supported | Exactly two node-expression arguments: node expression and shape expression. Both arguments are evaluated and each must produce at most one value before empty-argument handling; an empty node or shape then returns empty. The shape must resolve to an IRI of an explicitly typed `sh:NodeShape` (same filter-shape restrictions) and returns `(true)`/`(false)`. Constant shape IRIs other than `sh:this` are validated at registration; `sh:this` and dynamic shape IRIs resolve fail-closed at runtime. |
 | Custom SHACL 1.2 functions | `shnex:` custom node-expression functions | Not supported | Use declared `sh:SPARQLFunction`s. |
-| Expression constraint | `sh:nodeByExpression` | Supported | Constraint on node/property shapes: evaluates one or more node expressions with each value node as focus, requires each produced node to be an IRI of a well-formed, non-deactivated shape in the shapes graph, and reports a violation with `sh:value`, `sh:sourceConstraint` (the produced shape IRI), and `sh:sourceConstraintComponent sh:NodeByExpressionConstraintComponent` when the value does not conform. Up to 64 expressions per shape and 1024 output nodes per evaluation; evaluation failures, non-IRI/missing/deactivated shapes, and malformed expressions fail closed. |
+| Expression constraint | `sh:nodeByExpression` | Supported | Constraint on node/property shapes: evaluates one or more node expressions with each value node as focus, requires each produced node to be an IRI of a well-formed, non-deactivated shape in the shapes graph, and reports a violation with `sh:NodeByExpressionConstraintComponent` when the value does not conform. The runtime result carries `value` and sets `sh:sourceConstraint` to the produced shape IRI (propagated through sidecar results, registry violations, validation-report RDF export, and policy simulation); expression-level `sh:message` is honored. Up to 64 expressions per shape and 1024 output nodes per evaluation; evaluation failures, non-IRI/missing/deactivated shapes, and malformed expressions fail closed. |
 | JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
 
-Any `shnex:` predicate used outside a supported `sh:expression` or
-`sh:TripleRule` node expression is refused at registration.
+Any `shnex:` predicate used outside a supported `sh:expression`,
+`sh:nodeByExpression`, or `sh:TripleRule` node expression is refused at
+registration.
 
 ## Bounds and fail-closed behavior
 

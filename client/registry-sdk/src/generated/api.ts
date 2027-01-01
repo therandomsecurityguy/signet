@@ -4065,6 +4065,7 @@ export interface paths {
                                     resultPath?: string;
                                     sourceConstraintComponent: string;
                                     sourceShape: string;
+                                    sourceConstraint?: string;
                                     message: string;
                                     /** @enum {string} */
                                     severity: "Violation" | "Warning" | "Info";

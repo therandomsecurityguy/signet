@@ -44,6 +44,7 @@ def _sort_key(row: dict[str, Any]) -> str:
             row.get("sourceConstraintComponent") or "",
             row.get("message") or "",
             row.get("value") or "",
+            row.get("sourceConstraint") or "",
         ]
     )
 
@@ -64,16 +65,18 @@ def _extract_results(report: Graph) -> list[dict[str, Any]]:
         component = report.value(result, SH.sourceConstraintComponent)
         severity = report.value(result, SH.resultSeverity)
         value = report.value(result, SH.value)
-        rows.append(
-            {
-                "focusNode": str(focus) if focus is not None else "",
-                "path": str(path) if isinstance(path, URIRef) else None,
-                "sourceConstraintComponent": str(component) if component is not None else "",
-                "severity": str(severity) if severity is not None else "",
-                "message": _first_message(report, result),
-                "value": str(value) if value is not None else None,
-            }
-        )
+        source_constraint = report.value(result, SH.sourceConstraint)
+        row: dict[str, Any] = {
+            "focusNode": str(focus) if focus is not None else "",
+            "path": str(path) if isinstance(path, URIRef) else None,
+            "sourceConstraintComponent": str(component) if component is not None else "",
+            "severity": str(severity) if severity is not None else "",
+            "message": _first_message(report, result),
+            "value": str(value) if value is not None else None,
+        }
+        if source_constraint is not None:
+            row["sourceConstraint"] = str(source_constraint)
+        rows.append(row)
     rows.sort(key=_sort_key)
     return rows
 
