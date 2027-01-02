@@ -176,12 +176,32 @@ export function serializeOwlOntologyTurtle(
       }
     }
   }
-  const iriFor = (id: string): string =>
-    ownRecordValue(iriById, id) ?? owlClassIriForConceptId(id);
-  const propertyIriFor = (id: string): string =>
-    ownRecordValue(propertyIriById, id) ?? owlPropertyIriForPropertyId(id);
-  const individualIriFor = (id: string): string =>
-    ownRecordValue(individualIriById, id) ?? owlIndividualIriForIndividualId(id);
+  const requireWriterId = (id: string): void => {
+    if (!isWellFormedUnicode(id)) {
+      throw new OwlOntologyError(
+        '[OWL_TURTLE_SYNTAX] Authored-OWL identifier contains an unpaired surrogate code point.',
+        'OWL_TURTLE_SYNTAX',
+      );
+    }
+  };
+  const iriFor = (id: string): string => {
+    const mapped = ownRecordValue(iriById, id);
+    if (mapped !== undefined) return mapped;
+    requireWriterId(id);
+    return owlClassIriForConceptId(id);
+  };
+  const propertyIriFor = (id: string): string => {
+    const mapped = ownRecordValue(propertyIriById, id);
+    if (mapped !== undefined) return mapped;
+    requireWriterId(id);
+    return owlPropertyIriForPropertyId(id);
+  };
+  const individualIriFor = (id: string): string => {
+    const mapped = ownRecordValue(individualIriById, id);
+    if (mapped !== undefined) return mapped;
+    requireWriterId(id);
+    return owlIndividualIriForIndividualId(id);
+  };
 
   if (ontologyHasV2Axioms(document)) {
     let normalized;

@@ -579,7 +579,9 @@ constructs**:
   (object/data), data `hasValue`, `hasSelf`, minimum cardinality (`min 0`
   denotes the top class; ≥2 requires forced-distinct qualifying targets,
   never raw target counts), and sound exact/max cardinality only when a known
-  upper bound (functional/max property or class cardinality constraint) meets
+  upper bound (functional/max property or class cardinality constraint,
+  including max/exact constraints inherited by subproperties and qualified
+  maxima combined with a universal range covering all values) meets
   the bound (exact also needs a forced-distinct lower bound; a datatype-
   qualified max is not treated as a total upper bound) — a bare `cardinality`
   equivalence does not impose a global maximum on unrelated individuals
@@ -591,9 +593,12 @@ constructs**:
   final inferred individual types; class-level `objectHasValue` checks
   include qualified maximum cardinalities and declared, domain/range, and
   full individual-inferred target types (including `oneOf` member typing and
-  reverse equivalences) in a post-reasoning fixpoint that propagates newly
-  unsatisfiable classes to dependent hasValue/existential/positive-cardinality
-  classes and fails individuals typed with a newly unsatisfiable class;
+  reverse equivalences) in a post-reasoning fixpoint that uses final
+  forced-merge individual groups and propagated `differentFrom`, propagates
+  newly unsatisfiable classes to dependent hasValue/existential/positive-
+  cardinality classes (with precomputed per-class universal indexes charged
+  to the step budget), and fails individuals typed with a newly unsatisfiable
+  class;
   data universal restrictions propagate to subproperty existential and
   qualified-minimum checks even without asserted data facts; functional,
   inverse-functional, cardinality, `oneOf`, and key-forced merges are batched

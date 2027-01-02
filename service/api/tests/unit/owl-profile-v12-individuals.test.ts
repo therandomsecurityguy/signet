@@ -1402,6 +1402,95 @@ ex:D a owl:Class . ex:p a owl:ObjectProperty . ex:i a owl:NamedIndividual, ex:D 
       ),
     );
     expect(maxReverseAccepted.unsatisfiable_classes).toEqual([]);
+
+    // Superproperty max bounds apply to subproperties, and universal ranges
+    // combine with qualified maxima to bound total values.
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:p a owl:ObjectProperty .
+ex:q a owl:ObjectProperty ; rdfs:subPropertyOf ex:p .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:q ; owl:maxCardinality 0 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 0 ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:p a owl:DatatypeProperty .
+ex:q a owl:DatatypeProperty ; rdfs:subPropertyOf ex:p .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:q ; owl:cardinality 0 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 0 ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:p a owl:ObjectProperty .
+ex:q a owl:ObjectProperty ; rdfs:subPropertyOf ex:p .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:q ; owl:maxCardinality 2 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:T a owl:Class . ex:p a owl:ObjectProperty .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:allValuesFrom ex:T ] ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 ; owl:onClass ex:T ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:P a owl:DatatypeProperty .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:P ; owl:maxCardinality 1 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:P ; owl:allValuesFrom xsd:integer ] ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:P ; owl:maxQualifiedCardinality 1 ; owl:onDataRange xsd:integer ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+
+    // Late enumeration/hasValue checks use final forced-merge groups and
+    // propagated differentFrom relationships.
+    const mergedOneOf = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:f a owl:ObjectProperty, owl:FunctionalProperty .
+ex:s a owl:NamedIndividual ; ex:f ex:j1, ex:j2 .
+ex:j1 a owl:NamedIndividual ; owl:differentFrom ex:k .
+ex:j2 a owl:NamedIndividual .
+ex:k a owl:NamedIndividual .
+ex:D a owl:Class ; rdfs:subClassOf [ owl:oneOf ( ex:j2 ) ] ; rdfs:subClassOf [ owl:oneOf ( ex:k ) ] .`,
+      ),
+    );
+    expect(mergedOneOf.unsatisfiable_classes).toContain('D');
+    const mergedHasValue = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:f a owl:ObjectProperty, owl:FunctionalProperty .
+ex:s a owl:NamedIndividual ; ex:f ex:j1, ex:j2 .
+ex:j1 a owl:NamedIndividual ; owl:differentFrom ex:k .
+ex:j2 a owl:NamedIndividual .
+ex:k a owl:NamedIndividual .
+ex:p a owl:ObjectProperty .
+ex:A a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:j2 ] ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:k ] ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ] .`,
+      ),
+    );
+    expect(mergedHasValue.unsatisfiable_classes).toContain('A');
   });
 
   it('rejects unpaired surrogates in literals, labels, aliases, IRIs and writer input', () => {
@@ -1491,6 +1580,13 @@ ex:D a owl:Class . ex:p a owl:ObjectProperty . ex:i a owl:NamedIndividual, ex:D 
         { a: `urn:example:bad:${surrogate}` },
       ),
     ).toThrow();
+    expect(() =>
+      serializeOwlOntologyTurtle({
+        kind: 'skill_area',
+        concepts: [{ id: `bad${surrogate}` }],
+        disjoint: [],
+      }),
+    ).toThrow(/OWL_TURTLE_SYNTAX/);
   });
 
   it('rejects imported class/property ID collisions and aligns dedup caps', () => {
