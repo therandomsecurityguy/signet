@@ -68,16 +68,20 @@ export async function getFreePort(): Promise<number> {
 type FakeS3Command = {
   constructor: { name: string };
   input: {
+    IfNoneMatch?: string;
+    IfMatch?: string;
     Bucket?: string;
     Key?: string;
     Prefix?: string;
     Delimiter?: string;
+    ContinuationToken?: string;
     Body?: Buffer | string;
   };
 };
 
-export function createFakeS3() {
+export function createFakeS3(pageSize = 1000) {
   const objects = new Map<string, Buffer>();
+  const etag = (body: Buffer) => `"${createHash('sha256').update(body).digest('hex')}"`;
   return {
     objects,
     async send(command: FakeS3Command): Promise<unknown> {
@@ -85,11 +89,13 @@ export function createFakeS3() {
       const bucket = command.input.Bucket ?? '';
       if (name === 'HeadBucketCommand') return {};
       if (name === 'PutObjectCommand') {
-        const body = command.input.Body;
-        objects.set(
-          `${bucket}/${command.input.Key ?? ''}`,
-          Buffer.isBuffer(body) ? body : Buffer.from(String(body ?? ''), 'utf8'),
-        );
+        const key = `${bucket}/${command.input.Key ?? ''}`;
+        const current = objects.get(key);
+        const { IfNoneMatch, IfMatch, Body } = command.input;
+        if ((IfNoneMatch === '*' && current) || (IfMatch && (!current || etag(current) !== IfMatch))) {
+          throw Object.assign(new Error('Conditional write failed.'), { name: 'PreconditionFailed' });
+        }
+        objects.set(key, Buffer.isBuffer(Body) ? Body : Buffer.from(String(Body ?? ''), 'utf8'));
         return {};
       }
       if (name === 'GetObjectCommand') {
@@ -100,11 +106,14 @@ export function createFakeS3() {
           err.name = 'NoSuchKey';
           throw err;
         }
-        return { Body: body };
+        return { Body: body, ETag: etag(body) };
       }
       if (name === 'ListObjectsV2Command') {
         const prefix = `${bucket}/${command.input.Prefix ?? ''}`;
         const keys = [...objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+        const offset = Number(command.input.ContinuationToken ?? 0);
+        const end = offset + pageSize;
+        const cursor = (count: number) => end < count ? { IsTruncated: true, NextContinuationToken: String(end) } : {};
         if (command.input.Delimiter) {
           const commonPrefixes = new Set(
             keys.map((key) => {
@@ -114,12 +123,13 @@ export function createFakeS3() {
             }),
           );
           return {
-            CommonPrefixes: [...commonPrefixes].map((value) => ({
+            ...cursor(commonPrefixes.size),
+            CommonPrefixes: [...commonPrefixes].slice(offset, end).map((value) => ({
               Prefix: `${command.input.Prefix ?? ''}${value}`,
             })),
           };
         }
-        return { Contents: keys.map((key) => ({ Key: key.slice(bucket.length + 1) })) };
+        return { ...cursor(keys.length), Contents: keys.slice(offset, end).map((key) => ({ Key: key.slice(bucket.length + 1) })) };
       }
       throw new Error(`fake S3 does not implement ${name}`);
     },
