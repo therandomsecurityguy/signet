@@ -438,7 +438,7 @@ export class RegistryServiceConnector implements RegistryConnector {
   }
 
   async getAgent(input: RegistryGetAgentInput, _ctx: ExecutionContext): Promise<RegistryGetAgentOutput> {
-    const got = await this.service.getAgentByUrn({ agent_urn: input.agent_urn });
+    const got = await this.service.getAgentByUrn({ agent_urn: input.agent_urn, ...this.readGate.activeReadPolicy });
     if (!got) {
       throw new DomainError({
         code: ErrorCode.RegistryEntityNotFound,
@@ -492,7 +492,7 @@ export class RegistryServiceConnector implements RegistryConnector {
     input: RegistryGetActiveAgentVersionInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetActiveAgentVersionOutput> {
-    const got = await this.service.getActiveAgentVersion({ agent_key: input.agent_key });
+    const got = await this.service.getActiveAgentVersion({ agent_key: input.agent_key, ...this.readGate.activeReadPolicy });
     if (!got) throw agentActiveVersionNotFoundError();
     await this.readGate.assertPublicationReadable({
       publication_urn: got.agent_version.urn,
@@ -536,7 +536,7 @@ export class RegistryServiceConnector implements RegistryConnector {
     input: RegistryGetSkillInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetSkillOutput> {
-    const got = await this.service.getSkillByUrn({ skill_urn: input.skill_urn });
+    const got = await this.service.getSkillByUrn({ skill_urn: input.skill_urn, ...this.readGate.activeReadPolicy });
     if (!got) {
       throw new DomainError({
         code: ErrorCode.RegistryEntityNotFound,
@@ -606,7 +606,7 @@ export class RegistryServiceConnector implements RegistryConnector {
     input: RegistryGetActiveSkillVersionInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetActiveSkillVersionOutput> {
-    const got = await this.service.getActiveSkillVersion({ skill_key: input.skill_key });
+    const got = await this.service.getActiveSkillVersion({ skill_key: input.skill_key, ...this.readGate.activeReadPolicy });
     if (!got) throw skillActiveVersionNotFoundError();
     await this.readGate.assertPublicationReadable({
       publication_urn: got.skill_version.urn,
@@ -1712,7 +1712,7 @@ export class RegistryServiceConnector implements RegistryConnector {
         safeMessage: 'Registry artifact not found.',
       });
     }
-    await this.readGate.assertArtifactReadable({ artifact_urn: artifactUrn(got.sha256) });
+    await this.readGate.assertArtifactReadable({ artifact_urn: artifactUrn(got.sha256), digest_verified: got.digest_verified });
     // Aggregate artifact-fetch signal (build plan 3.1). Best-effort.
     try {
       await this.service.recordUsageSignal({ artifact_sha256: got.sha256, signal: 'artifact_fetch' });
@@ -1792,7 +1792,7 @@ export class RegistryServiceConnector implements RegistryConnector {
   // discoverable. Only runs when a gate is enabled; bounded by tool limits.
   private async skillReadable(skillUrnValue: string): Promise<boolean> {
     try {
-      const got = await this.service.getSkillByUrn({ skill_urn: skillUrnValue });
+      const got = await this.service.getSkillByUrn({ skill_urn: skillUrnValue, ...this.readGate.activeReadPolicy });
       if (!got) return false;
       await this.readGate.assertPublicationReadable({
         publication_urn: got.active_version?.skill_version.urn,
@@ -1807,7 +1807,7 @@ export class RegistryServiceConnector implements RegistryConnector {
 
   private async agentReadable(agentUrnValue: string): Promise<boolean> {
     try {
-      const got = await this.service.getAgentByUrn({ agent_urn: agentUrnValue });
+      const got = await this.service.getAgentByUrn({ agent_urn: agentUrnValue, ...this.readGate.activeReadPolicy });
       if (!got) return false;
       await this.readGate.assertPublicationReadable({
         publication_urn: got.active_version?.agent_version.urn,

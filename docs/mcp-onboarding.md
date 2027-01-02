@@ -532,17 +532,17 @@ Two environment flags harden the read path:
 
 - `REGISTRY_READ_DENY_REVOKED` — **on by default**: `registry.get_skill`,
   `registry.get_agent`, and `registry.get_artifact` refuse revoked publications
-  (`REGISTRY_READ_DENIED_REVOKED`). An artifact is refused when every
-  publication referencing it is revoked. Set it to `false` only to restore the
-  legacy fail-open behaviour.
+  (`REGISTRY_READ_DENIED_REVOKED`). A draft referencing the same bytes as a
+  revoked implementation cannot restore access. An eligible published or
+  certified version must reference the implementation.
 - `REGISTRY_READ_REQUIRE_VERIFIED` — **opt-in** (`true`): the same tools refuse
   publications whose verification does not pass
   (`REGISTRY_READ_DENIED_UNVERIFIED`). An artifact is refused when no live
   referencing publication verifies. Whether verification strictness is required
   is a deployment policy, so it stays opt-in.
 
-Setting both gives a full default-deny posture. Enumeration paths are filtered
-too: `registry.search` and `registry.list_skills` / `registry.list_agents`
+Both flags apply to governed publications. The harness still checks the exact
+version it will load. `registry.search` and `registry.list_skills` / `registry.list_agents`
 omit entries whose active publication is denied by the enabled gates, so a
 denied publication is not discoverable through search or listing.
 `registry.verify_publication` is never gated: verification is how a reader
@@ -620,20 +620,25 @@ over HTTP; any MCP client that supports remote HTTP servers can connect.
 
 ## 4. First-prompt pattern (self-orientation)
 
-Once connected, a fresh agent can self-orient using the discovery tools:
+Follow the [verify-then-load contract](adoption.md#verify-then-load-contract-for-agents)
+for the agent and every selected skill.
 
-1. **Discover** — `registry.search` with a query (e.g. "llama", "infra", "review")
-2. **Inspect** — `registry.get_skill` / `registry.get_agent` for details
-3. **Load** — `registry.get_artifact` for the implementation bytes
-4. **Trust** — `registry.verify_publication` for the digest/signature/transparency
-   verdict, and `registry.get_provenance` for the certification/evidence chain
+1. Discover candidates with `registry.search`. Inspect metadata and pin each
+   exact publication version, envelope digest and artifact digest.
+2. Call `registry.verify_publication` for each pin. Require a verified signature,
+   matching digests and the proofs your policy requires. Check current lifecycle
+   status and `registry.get_provenance`. Stop on revocation, expiry or missing
+   required evidence.
+3. Have the harness fetch `registry.get_artifact` outside the model context.
+   Require complete bytes, a positive digest check and a local hash matching
+   the signed pin. Load only those bytes. If tool results enter context
+   automatically, use a verifying loader instead.
 
-Example prompt for a connected agent:
+Example prompt for discovery and review
 
-> "Use `registry.search` to find skills related to 'infra bootstrap', then
-> `registry.get_skill` to inspect the top match, `registry.get_artifact` to
-> load its implementation, and `registry.get_provenance` to check its
-> certification status before using it."
+> Find skills for infrastructure setup. Report the exact versions, verified
+> publishers, certification evidence and any missing checks. Leave the
+> implementation unloaded until the harness verifies it.
 
 ## 5. Auth modes
 

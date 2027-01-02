@@ -194,14 +194,13 @@ See `governance-model.md` and `quick-value-roadmap.md` for the full model.
 
 ## Verify-then-load contract (for agents)
 
-Consumers must not trust a publication just because the registry served it.
-Verify before you load, in this order:
+Apply these steps separately to the agent and each skill it will use.
 
 1. **Resolve, don't guess** — `registry.search` to find candidates, then pin an
    explicit version (never treat "latest" as a trust decision).
 2. **Verify the publication** — `registry.verify_publication` (MCP) or
-   `GET …/versions/:v/verification`. Require `verification_status: verified`;
-   when a frozen envelope artifact is present, require
+   `GET …/versions/:v/verification`. Require `verification_status: verified`
+   with at least one valid signature. When a frozen envelope is present, require
    `publication_envelope_artifact_sha256_matches: true`. Live drift
    (`live_envelope_matches_frozen_artifact: false`) is expected after evidence
    is attached and does not invalidate the published bytes.
@@ -217,12 +216,13 @@ Verify before you load, in this order:
    `require_sbom`, `require_pqc_signature`, and `required_ontology_version` —
    the PQC gate demands a verified
    ML-DSA-65 post-quantum signature; see `docs/policy-templates/pqc-required.ttl`).
-5. **Load bytes that hash** — `registry.get_artifact` (MCP) or
-   `GET /v1/artifacts/{sha256}`; both surface digest verdicts, and the SDK's
-   `fetchArtifact` re-hashes locally (`digest_verified: false` means do not
-   use them). The CLI equivalent is
-   `registry-operator verify artifact (--sha256|--artifact-urn)`.
-6. **Only then use it** — and re-run verification when a version changes.
+5. **Check the bytes in isolation.** Fetch the pinned artifact through
+   `registry.get_artifact` or `GET /v1/artifacts/{sha256}` outside model context.
+   Reject truncation or failed digest checks. Compare the local hash with the
+   signed digest using the SDK’s `fetchArtifact` or the operator CLI.
+6. **Load the verified bytes.** Check current revocation, expiry and applicable
+   policy before use. Repeat the checks whenever a pin or required evidence
+   changes. Never resolve the active alias again between verification and use.
 
 Environment-level enforcement is available when consumers cannot be trusted to
 check: the MCP read gates (`REGISTRY_READ_DENY_REVOKED` on by default,

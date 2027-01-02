@@ -215,6 +215,7 @@ import type {
   CreateAgentInput,
   CreateResult,
   CreateSkillInput,
+  ActiveReadPolicy,
   RegistryAgentDetails,
   RegistryAgentVersionDetails,
   RegistryArtifactDetails,
@@ -5488,18 +5489,19 @@ export class DefaultRegistryService implements RegistryService {
     return await this.getAgentByUrn({ agent_urn: agentUrn(input.agent_key) });
   }
 
-  async getAgentByUrn(input: { agent_urn: string }): Promise<RegistryAgentDetails | null> {
+  async getAgentByUrn(input: { agent_urn: string } & ActiveReadPolicy): Promise<RegistryAgentDetails | null> {
     const node = await this.deps.graph.getNode(input.agent_urn);
     if (!node) return null;
 
     const skillsEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:usesSkill');
     const artifactEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:definedBy');
     const harnessEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:runsOn');
-    const activeVersionUrn = stringOrUndefined(node.properties['active_version_urn']);
-    const activeVersion = activeVersionUrn ? await this.getAgentVersionByUrn(activeVersionUrn) : null;
+    const { active_version_urn, ...inactiveProperties } = node.properties;
+    const activeVersionUrn = stringOrUndefined(active_version_urn);
+    const activeVersion = activeVersionUrn ? await this.getAgentVersionByUrn(activeVersionUrn, 'active', input.on_revoked) : null;
 
     return {
-      agent: { urn: node.urn, properties: node.properties },
+      agent: { urn: node.urn, properties: activeVersion ? node.properties : inactiveProperties },
       ...(activeVersion ? { active_version: activeVersion } : {}),
       skills: dedupeSkillRefs([
         ...skillsEdges.map((e) => ({
@@ -5537,11 +5539,11 @@ export class DefaultRegistryService implements RegistryService {
     return { versions };
   }
 
-  async getActiveAgentVersion(input: { agent_key: string }): Promise<RegistryAgentVersionDetails | null> {
+  async getActiveAgentVersion(input: { agent_key: string } & ActiveReadPolicy): Promise<RegistryAgentVersionDetails | null> {
     const agent = await this.deps.graph.getNode(agentUrn(input.agent_key));
     const activeUrn = stringOrUndefined(agent?.properties['active_version_urn']);
     if (!activeUrn) return null;
-    return await this.getAgentVersionByUrn(activeUrn);
+    return await this.getAgentVersionByUrn(activeUrn, 'active', input.on_revoked);
   }
 
   async getAgentVersion(input: { agent_key: string; version: number }): Promise<RegistryAgentVersionDetails | null> {
@@ -5762,7 +5764,7 @@ export class DefaultRegistryService implements RegistryService {
       );
     }
 
-    await this.deps.graph.upsertNode({
+    const versionClaim = await this.deps.graph.insertNodeIfAbsent({
       urn: versionUrn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -5778,6 +5780,9 @@ export class DefaultRegistryService implements RegistryService {
         ...publication.properties,
       },
     });
+    if (!versionClaim.created) {
+      throw new RegistryCoreError('AGENT_CREATE_CONFLICT', 'Agent version already exists.');
+    }
     await this.deps.graph.upsertEdge({
       from_urn: agentNodeUrn,
       to_urn: versionUrn,
@@ -5818,14 +5823,16 @@ export class DefaultRegistryService implements RegistryService {
       entity_type: 'AGENT_VERSION',
       note: 'initial agent publication',
     });
-    await this.deps.graph.upsertNode({
-      urn: agentNodeUrn,
-      entity_type: 'AGENT',
-      properties: {
-        ...(await this.deps.graph.getNode(agentNodeUrn))?.properties,
-        active_version_urn: versionUrn,
-      },
-    });
+    try {
+      await this.setActivePublication(agentNodeUrn, versionUrn);
+    } catch (error) {
+      const claim = await this.deps.graph.getNode(versionUrn);
+      const agent = await this.deps.graph.getNode(agentNodeUrn);
+      if (claim?.properties['active'] === true && agent?.properties['active_version_urn'] !== versionUrn) {
+        await this.replaceSnapshot(claim.properties, { ...claim, properties: { ...claim.properties, active: false } });
+      }
+      throw error;
+    }
 
     const created = await this.getAgentByKey({ agent_key: input.agent_key });
     if (!created) throw new RegistryCoreError('AGENT_CREATE_FAILED', 'Failed to create agent.');
@@ -5880,7 +5887,7 @@ export class DefaultRegistryService implements RegistryService {
     if (!node) {
       throw new RegistryCoreError(`${input.entity_type}_NOT_FOUND`, `${input.entity_type} not found.`);
     }
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(node.properties, {
       urn,
       entity_type: input.entity_type,
       properties: { ...node.properties, tags },
@@ -6061,10 +6068,10 @@ export class DefaultRegistryService implements RegistryService {
     const ranked = [];
     for (const node of nodes) {
       const activeUrn = stringOrUndefined(node.properties['active_version_urn']);
-      const active = activeUrn ? await this.getSkillVersionByUrn(activeUrn) : null;
+      const active = activeUrn ? await this.getSkillVersionByUrn(activeUrn, 'active') : null;
       const versionProperties = active?.skill_version.properties ?? {};
       const freshness = computeFreshness(freshnessInputFromProperties(versionProperties), now);
-      const usage = activeUrn ? await this.getUsageSignal({ publication_urn: activeUrn }) : null;
+      const usage = active && activeUrn ? await this.getUsageSignal({ publication_urn: activeUrn }) : null;
       ranked.push({
         summary: {
           ...summarizeSkillNode(node),
@@ -6111,10 +6118,10 @@ export class DefaultRegistryService implements RegistryService {
     const ranked = [];
     for (const node of nodes) {
       const activeUrn = stringOrUndefined(node.properties['active_version_urn']);
-      const active = activeUrn ? await this.getAgentVersionByUrn(activeUrn) : null;
+      const active = activeUrn ? await this.getAgentVersionByUrn(activeUrn, 'active') : null;
       const versionProperties = active?.agent_version.properties ?? {};
       const freshness = computeFreshness(freshnessInputFromProperties(versionProperties), now);
-      const usage = activeUrn ? await this.getUsageSignal({ publication_urn: activeUrn }) : null;
+      const usage = active && activeUrn ? await this.getUsageSignal({ publication_urn: activeUrn }) : null;
       ranked.push({
         summary: {
           ...summarizeAgentNode(node),
@@ -6232,12 +6239,13 @@ export class DefaultRegistryService implements RegistryService {
     return await this.getSkillByUrn({ skill_urn: skillUrn(input.skill_key) });
   }
 
-  async getSkillByUrn(input: { skill_urn: string }): Promise<RegistrySkillDetails | null> {
+  async getSkillByUrn(input: { skill_urn: string } & ActiveReadPolicy): Promise<RegistrySkillDetails | null> {
     const node = await this.deps.graph.getNode(input.skill_urn);
     if (!node) return null;
     const directArtifactEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:implementedBy');
-    const activeVersionUrn = stringOrUndefined(node.properties['active_version_urn']);
-    const activeVersion = activeVersionUrn ? await this.getSkillVersionByUrn(activeVersionUrn) : null;
+    const { active_version_urn, ...inactiveProperties } = node.properties;
+    const activeVersionUrn = stringOrUndefined(active_version_urn);
+    const activeVersion = activeVersionUrn ? await this.getSkillVersionByUrn(activeVersionUrn, 'active', input.on_revoked) : null;
     const artifacts = dedupeArtifacts([
       ...directArtifactEdges.map((e) => ({
         artifact_urn: e.to_urn,
@@ -6247,7 +6255,7 @@ export class DefaultRegistryService implements RegistryService {
     ]);
 
     return {
-      skill: { urn: node.urn, properties: node.properties },
+      skill: { urn: node.urn, properties: activeVersion ? node.properties : inactiveProperties },
       ...(activeVersion ? { active_version: activeVersion } : {}),
       artifacts,
     };
@@ -6330,11 +6338,11 @@ export class DefaultRegistryService implements RegistryService {
     return await this.getSkillVersionByUrn(skillVersionUrn(input.skill_key, input.version));
   }
 
-  async getActiveSkillVersion(input: { skill_key: string }): Promise<RegistrySkillVersionDetails | null> {
+  async getActiveSkillVersion(input: { skill_key: string } & ActiveReadPolicy): Promise<RegistrySkillVersionDetails | null> {
     const skill = await this.deps.graph.getNode(skillUrn(input.skill_key));
     const activeUrn = stringOrUndefined(skill?.properties['active_version_urn']);
     if (!activeUrn) return null;
-    return await this.getSkillVersionByUrn(activeUrn);
+    return await this.getSkillVersionByUrn(activeUrn, 'active', input.on_revoked);
   }
 
   async getSkillPublicationEnvelope(input: { skill_key: string; version: number }) {
@@ -6466,7 +6474,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const fresh = await this.deps.graph.getNode(input.publication_urn);
     if (fresh) {
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(fresh.properties, {
         urn: fresh.urn,
         entity_type: fresh.entity_type,
         properties: {
@@ -7279,6 +7287,48 @@ export class DefaultRegistryService implements RegistryService {
     });
   }
 
+  private async claimDraftVersion(input: {
+    versions: number[];
+    urn: (version: number) => string;
+    entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+    properties: GraphNode['properties'];
+    agent?: { author: string; skills: string[] };
+  }) {
+    const latest = input.versions.at(-1) ?? 0;
+    const identity = canonicalJsonString({ properties: input.properties, agent: input.agent });
+    const claim = { draft_claim_sha256: sha256Hex(Buffer.from(identity)) };
+    const candidates: number[] = [];
+    if (latest > input.versions.length) {
+      const visible = new Set(input.versions);
+      for (let v = 1; v < latest && candidates.length < 32; v++) {
+        if (!visible.has(v)) candidates.push(v);
+      }
+    }
+    for (let attempt = 1; attempt <= 32; attempt++) candidates.push(latest + attempt);
+    for (const nextVersion of candidates) {
+      const versionUrn = input.urn(nextVersion);
+      const target = { urn: versionUrn, entity_type: input.entity_type };
+      const node = nextVersion <= latest
+        ? await this.deps.graph.getNode(versionUrn)
+        : (await this.deps.graph.insertNodeIfAbsent({ ...target, properties: claim })).node;
+      if (!node) continue;
+      if (node.entity_type !== input.entity_type) break;
+      if (node.properties['draft_claim_sha256'] === claim.draft_claim_sha256) {
+        const complete = async () => {
+          const now = nowIso();
+          const properties = { ...input.properties, version: nextVersion, created_at: now, updated_at: now };
+          const { updated } = await this.deps.graph.replaceNodeIfUnchanged(
+            { ...target, properties }, { entity_type: input.entity_type, properties: claim },
+          );
+          if (!updated) throw new RegistryCoreError(`${input.entity_type}_CREATE_CONFLICT`, 'Draft already finalized.');
+        };
+        return { nextVersion, versionUrn, complete };
+      }
+      if (matchesDraft(node.properties, input.properties)) break;
+    }
+    throw new RegistryCoreError(`${input.entity_type}_CREATE_CONFLICT`, 'Concurrent draft creation. Retry the request.');
+  }
+
   async createSkillDraft(input: CreateSkillDraftInput): Promise<RegistryOperationResult<RegistrySkillVersionDetails>> {
     // Connector requirements are normative at the write boundary: unlike the
     // advisory compiler (which drops with warnings), a draft with malformed
@@ -7291,13 +7341,14 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.artifact.original_path ? { original_path: input.artifact.original_path } : {}),
     });
 
-    const matchingDraft = await this.findMatchingDraft(input.skill_key, {
-      sha256: artifact.sha256,
-      ...(input.commit_sha ? { commit_sha: input.commit_sha } : {}),
-      ...(input.git_tag ? { git_tag: input.git_tag } : {}),
-      ...(input.source_path ?? input.artifact.original_path
-        ? { source_path: input.source_path ?? input.artifact.original_path }
-        : {}),
+    const source_path = input.source_path ?? input.artifact.original_path;
+    const { versions, matchingDraft } = await this.findMatchingDraft(input.skill_key, {
+      artifact_sha256: artifact.sha256,
+      policy_version: input.governance?.policy_version,
+      ontology_version: input.governance?.ontology_version,
+      commit_sha: input.commit_sha,
+      git_tag: input.git_tag,
+      source_path,
     });
     if (matchingDraft) {
       const task = await this.createTask({
@@ -7315,25 +7366,16 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: matchingDraft };
     }
 
-    const versions = await this.listSkillVersions({ skill_key: input.skill_key });
-    const nextVersion = versions.versions.length > 0
-      ? Math.max(...versions.versions.map((v) => getVersionNumber(v.skill_version.properties))) + 1
-      : 1;
-    const versionUrn = skillVersionUrn(input.skill_key, nextVersion);
-    const source_path = input.source_path ?? input.artifact.original_path;
-
-    await this.deps.graph.upsertNode({
-      urn: versionUrn,
+    const { nextVersion, versionUrn, complete } = await this.claimDraftVersion({
+      versions,
+      urn: (version) => skillVersionUrn(input.skill_key, version),
       entity_type: 'SKILL_VERSION',
       properties: {
         skill_key: input.skill_key,
-        version: nextVersion,
         lifecycle_status: 'draft',
         certified: false,
         active: false,
         author: input.author,
-        created_at: nowIso(),
-        updated_at: nowIso(),
         artifact_sha256: artifact.sha256,
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
@@ -7347,12 +7389,7 @@ export class DefaultRegistryService implements RegistryService {
         ...governanceInputHints(input.governance, input.artifact_signature),
       },
     });
-    await this.deps.graph.upsertEdge({
-      from_urn: logical.urn,
-      to_urn: versionUrn,
-      predicate: 'sg:hasVersion',
-      properties: {},
-    });
+
     if (nextVersion > 1) {
       // PROV-O derivation: this snapshot derives from the prior snapshot.
       await this.deps.graph.upsertEdge({
@@ -7392,6 +7429,13 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
+    await this.deps.graph.upsertEdge({
+      from_urn: logical.urn,
+      to_urn: versionUrn,
+      predicate: 'sg:hasVersion',
+      properties: {},
+    });
+    await complete();
     const details = await this.getSkillVersionByUrn(versionUrn);
     if (!details) {
       throw new RegistryCoreError('SKILL_VERSION_CREATE_FAILED', 'Failed to create skill draft.');
@@ -7989,7 +8033,7 @@ export class DefaultRegistryService implements RegistryService {
           `Skill version cannot validate from status ${currentStatus}.`,
         );
       }
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(version.skill_version.properties, {
         urn: version.skill_version.urn,
         entity_type: 'SKILL_VERSION',
         properties: {
@@ -8049,7 +8093,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const now = nowIso();
     const { revalidation_failures: _previousRevalidationFailures, ...base } = version.skill_version.properties;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -8108,34 +8152,7 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: version };
     }
 
-    // Supersession guard: only a currently trusted (published or certified)
-    // snapshot may be superseded. Revoked snapshots must never be marked
-    // superseded, and a certified snapshot is only superseded here by a
-    // newer trusted (published/certified) replacement.
-    if (active) {
-      const activeStatus = lifecycleStatus(active.skill_version.properties);
-      if (activeStatus === 'published' || activeStatus === 'certified') {
-        await this.deps.graph.upsertNode({
-          urn: active.skill_version.urn,
-          entity_type: 'SKILL_VERSION',
-          properties: {
-            ...active.skill_version.properties,
-            publication_status: 'superseded',
-            superseded_by_version_urn: version.skill_version.urn,
-            superseded_at: nowIso(),
-            active: false,
-          },
-        });
-        await this.deps.graph.upsertEdge({
-          from_urn: version.skill_version.urn,
-          to_urn: active.skill_version.urn,
-          predicate: 'sg:supersedesVersion',
-          properties: {},
-        });
-      }
-    }
-
-    await this.setActiveVersion(input.skill_key, version.skill_version.urn);
+    await this.setActivePublication(skillUrn(input.skill_key), version.skill_version.urn, active?.skill_version);
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
     const task = await this.createTask({
       operation: 'promote',
@@ -8165,6 +8182,7 @@ export class DefaultRegistryService implements RegistryService {
     const version = await this.getRequiredSkillVersion(input.skill_key, input.version);
     const currentStatus = lifecycleStatus(version.skill_version.properties);
     if (currentStatus === 'revoked') {
+      await this.clearActivePublication(skillUrn(input.skill_key), version.skill_version.urn);
       const task = await this.createTask({
         operation: 'revoke',
         author: input.author,
@@ -8180,7 +8198,7 @@ export class DefaultRegistryService implements RegistryService {
       throw new RegistryCoreError('SKILL_VERSION_REVOKE_CONFLICT', 'Only published, certified, or deprecated versions can be revoked.');
     }
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -8196,10 +8214,7 @@ export class DefaultRegistryService implements RegistryService {
       },
     });
 
-    const active = await this.getActiveSkillVersion({ skill_key: input.skill_key });
-    if (active?.skill_version.urn === version.skill_version.urn) {
-      await this.clearActiveVersion(input.skill_key);
-    }
+    await this.clearActivePublication(skillUrn(input.skill_key), version.skill_version.urn);
 
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
     const task = await this.createTask({
@@ -8323,7 +8338,7 @@ export class DefaultRegistryService implements RegistryService {
       },
     });
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -8370,7 +8385,7 @@ export class DefaultRegistryService implements RegistryService {
             ),
           ),
         });
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(certifiedNode.properties, {
           urn: certifiedNode.urn,
           entity_type: certifiedNode.entity_type,
           properties: {
@@ -8469,7 +8484,7 @@ export class DefaultRegistryService implements RegistryService {
     if (failures.length > 0) {
       const failedAt = nowIso();
       const { revalidation_failures: _previousRevalidationFailures, ...base } = version.skill_version.properties;
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(version.skill_version.properties, {
         urn: version.skill_version.urn,
         entity_type: 'SKILL_VERSION',
         properties: {
@@ -8561,7 +8576,7 @@ export class DefaultRegistryService implements RegistryService {
       certification_systems: _previousCertificationSystems,
       ...base
     } = version.skill_version.properties;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -8609,7 +8624,7 @@ export class DefaultRegistryService implements RegistryService {
             ),
           ),
         });
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(recertifiedNode.properties, {
           urn: recertifiedNode.urn,
           entity_type: recertifiedNode.entity_type,
           properties: {
@@ -8678,7 +8693,7 @@ export class DefaultRegistryService implements RegistryService {
       );
     }
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -8690,10 +8705,7 @@ export class DefaultRegistryService implements RegistryService {
         updated_at: nowIso(),
       },
     });
-    const active = await this.getActiveSkillVersion({ skill_key: input.skill_key });
-    if (active?.skill_version.urn === version.skill_version.urn) {
-      await this.clearActiveVersion(input.skill_key);
-    }
+    await this.clearActivePublication(skillUrn(input.skill_key), version.skill_version.urn);
 
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
     const task = await this.createTask({
@@ -8749,70 +8761,15 @@ export class DefaultRegistryService implements RegistryService {
     return allocation.node;
   }
 
-  private async setActiveAgentVersion(agentKey: string, versionUrn: string): Promise<void> {
-    const logicalAgent = await this.ensureLogicalAgent({ agent_key: agentKey });
-    await this.deps.graph.upsertNode({
-      urn: logicalAgent.urn,
-      entity_type: 'AGENT',
-      properties: {
-        ...logicalAgent.properties,
-        active_version_urn: versionUrn,
-      },
-    });
-
-    const versions = await this.listAgentVersions({ agent_key: agentKey });
-    for (const version of versions.versions) {
-      await this.deps.graph.upsertNode({
-        urn: version.agent_version.urn,
-        entity_type: 'AGENT_VERSION',
-        properties: {
-          ...version.agent_version.properties,
-          active: version.agent_version.urn === versionUrn,
-        },
-      });
-    }
-  }
-
-  private async clearActiveAgentVersion(agentKey: string): Promise<void> {
-    const logicalAgent = await this.ensureLogicalAgent({ agent_key: agentKey });
-    const props = { ...logicalAgent.properties };
-    delete props['active_version_urn'];
-    await this.deps.graph.upsertNode({
-      urn: logicalAgent.urn,
-      entity_type: 'AGENT',
-      properties: props,
-    });
-
-    const versions = await this.listAgentVersions({ agent_key: agentKey });
-    for (const version of versions.versions) {
-      await this.deps.graph.upsertNode({
-        urn: version.agent_version.urn,
-        entity_type: 'AGENT_VERSION',
-        properties: {
-          ...version.agent_version.properties,
-          active: false,
-        },
-      });
-    }
-  }
-
   private async findMatchingAgentDraft(
     agentKey: string,
-    input: { sha256: string; commit_sha?: string; git_tag?: string; source_path?: string },
-  ): Promise<RegistryAgentVersionDetails | null> {
-    const versions = await this.listAgentVersions({ agent_key: agentKey });
-    return (
-      versions.versions.find((version) => {
-        const props = version.agent_version.properties;
-        return (
-          lifecycleStatus(props) === 'draft' &&
-          stringOrUndefined(props['artifact_sha256']) === input.sha256 &&
-          stringOrUndefined(props['commit_sha']) === input.commit_sha &&
-          stringOrUndefined(props['git_tag']) === input.git_tag &&
-          stringOrUndefined(props['source_path']) === input.source_path
-        );
-      }) ?? null
-    );
+    identity: GraphNode['properties'],
+  ) {
+    const { versions } = await this.listAgentVersions({ agent_key: agentKey });
+    return {
+      versions: versions.map(({ agent_version }) => getVersionNumber(agent_version.properties)),
+      matchingDraft: versions.find((version) => matchesDraft(version.agent_version.properties, identity)),
+    };
   }
 
   async createAgentDraft(input: CreateAgentDraftInput): Promise<RegistryOperationResult<RegistryAgentVersionDetails>> {
@@ -8826,13 +8783,14 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.artifact.original_path ? { original_path: input.artifact.original_path } : {}),
     });
 
-    const matchingDraft = await this.findMatchingAgentDraft(input.agent_key, {
-      sha256: artifact.sha256,
-      ...(input.commit_sha ? { commit_sha: input.commit_sha } : {}),
-      ...(input.git_tag ? { git_tag: input.git_tag } : {}),
-      ...(input.source_path ?? input.artifact.original_path
-        ? { source_path: input.source_path ?? input.artifact.original_path }
-        : {}),
+    const source_path = input.source_path ?? input.artifact.original_path;
+    const { versions, matchingDraft } = await this.findMatchingAgentDraft(input.agent_key, {
+      artifact_sha256: artifact.sha256,
+      policy_version: input.governance?.policy_version,
+      ontology_version: input.governance?.ontology_version,
+      commit_sha: input.commit_sha,
+      git_tag: input.git_tag,
+      source_path,
     });
     if (matchingDraft) {
       const task = await this.createTask({
@@ -8850,23 +8808,15 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: matchingDraft };
     }
 
-    const versions = await this.listAgentVersions({ agent_key: input.agent_key });
-    const nextVersion = versions.versions.length > 0
-      ? Math.max(...versions.versions.map((v) => getVersionNumber(v.agent_version.properties))) + 1
-      : 1;
-    const versionUrn = agentVersionUrn(input.agent_key, nextVersion);
-    const source_path = input.source_path ?? input.artifact.original_path;
-
-    await this.deps.graph.upsertNode({
-      urn: versionUrn,
+    const { nextVersion, versionUrn, complete } = await this.claimDraftVersion({
+      versions,
+      urn: (version) => agentVersionUrn(input.agent_key, version),
       entity_type: 'AGENT_VERSION',
+      agent: { author: input.author, skills: normalizedSkillRefs?.map((ref) => ref.skill_urn) ?? [] },
       properties: {
         agent_key: input.agent_key,
-        version: nextVersion,
         lifecycle_status: 'draft',
         active: false,
-        created_at: nowIso(),
-        updated_at: nowIso(),
         artifact_sha256: artifact.sha256,
         ...(input.harness_name ? { harness_name: input.harness_name } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
@@ -8879,12 +8829,7 @@ export class DefaultRegistryService implements RegistryService {
         ...governanceInputHints(input.governance, input.artifact_signature),
       },
     });
-    await this.deps.graph.upsertEdge({
-      from_urn: logical.urn,
-      to_urn: versionUrn,
-      predicate: 'sg:hasVersion',
-      properties: {},
-    });
+
     if (nextVersion > 1) {
       // PROV-O derivation: this snapshot derives from the prior snapshot.
       await this.deps.graph.upsertEdge({
@@ -8935,6 +8880,13 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
+    await this.deps.graph.upsertEdge({
+      from_urn: logical.urn,
+      to_urn: versionUrn,
+      predicate: 'sg:hasVersion',
+      properties: {},
+    });
+    await complete();
     const details = await this.getAgentVersionByUrn(versionUrn);
     if (!details) {
       throw new RegistryCoreError('AGENT_VERSION_CREATE_FAILED', 'Failed to create agent draft.');
@@ -8983,7 +8935,7 @@ export class DefaultRegistryService implements RegistryService {
           `Agent version cannot validate from status ${currentStatus}.`,
         );
       }
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(version.agent_version.properties, {
         urn: version.agent_version.urn,
         entity_type: 'AGENT_VERSION',
         properties: {
@@ -9040,7 +8992,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const now = nowIso();
     const { revalidation_failures: _previousRevalidationFailures, ...base } = version.agent_version.properties;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -11279,32 +11231,7 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: version };
     }
 
-    // Supersession guard: only a currently trusted (published or certified)
-    // snapshot may be superseded; revoked snapshots must never be superseded.
-    if (active) {
-      const activeStatus = lifecycleStatus(active.agent_version.properties);
-      if (activeStatus === 'published' || activeStatus === 'certified') {
-        await this.deps.graph.upsertNode({
-          urn: active.agent_version.urn,
-          entity_type: 'AGENT_VERSION',
-          properties: {
-            ...active.agent_version.properties,
-            publication_status: 'superseded',
-            superseded_by_version_urn: version.agent_version.urn,
-            superseded_at: nowIso(),
-            active: false,
-          },
-        });
-        await this.deps.graph.upsertEdge({
-          from_urn: version.agent_version.urn,
-          to_urn: active.agent_version.urn,
-          predicate: 'sg:supersedesVersion',
-          properties: {},
-        });
-      }
-    }
-
-    await this.setActiveAgentVersion(input.agent_key, version.agent_version.urn);
+    await this.setActivePublication(agentUrn(input.agent_key), version.agent_version.urn, active?.agent_version);
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
     const task = await this.createTask({
       operation: 'promote',
@@ -11333,6 +11260,7 @@ export class DefaultRegistryService implements RegistryService {
     const version = await this.getRequiredAgentVersion(input.agent_key, input.version);
     const currentStatus = lifecycleStatus(version.agent_version.properties);
     if (currentStatus === 'revoked') {
+      await this.clearActivePublication(agentUrn(input.agent_key), version.agent_version.urn);
       const task = await this.createTask({
         operation: 'revoke',
         author: input.author,
@@ -11348,7 +11276,7 @@ export class DefaultRegistryService implements RegistryService {
       throw new RegistryCoreError('AGENT_VERSION_REVOKE_CONFLICT', 'Only published, certified, or deprecated versions can be revoked.');
     }
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -11364,10 +11292,7 @@ export class DefaultRegistryService implements RegistryService {
       },
     });
 
-    const active = await this.getActiveAgentVersion({ agent_key: input.agent_key });
-    if (active?.agent_version.urn === version.agent_version.urn) {
-      await this.clearActiveAgentVersion(input.agent_key);
-    }
+    await this.clearActivePublication(agentUrn(input.agent_key), version.agent_version.urn);
 
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
     const task = await this.createTask({
@@ -11491,7 +11416,7 @@ export class DefaultRegistryService implements RegistryService {
       },
     });
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -11538,7 +11463,7 @@ export class DefaultRegistryService implements RegistryService {
             ),
           ),
         });
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(certifiedNode.properties, {
           urn: certifiedNode.urn,
           entity_type: certifiedNode.entity_type,
           properties: {
@@ -11630,7 +11555,7 @@ export class DefaultRegistryService implements RegistryService {
     if (failures.length > 0) {
       const failedAt = nowIso();
       const { revalidation_failures: _previousRevalidationFailures, ...base } = version.agent_version.properties;
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(version.agent_version.properties, {
         urn: version.agent_version.urn,
         entity_type: 'AGENT_VERSION',
         properties: {
@@ -11722,7 +11647,7 @@ export class DefaultRegistryService implements RegistryService {
       certification_systems: _previousCertificationSystems,
       ...base
     } = version.agent_version.properties;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -11767,7 +11692,7 @@ export class DefaultRegistryService implements RegistryService {
             ),
           ),
         });
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(recertifiedNode.properties, {
           urn: recertifiedNode.urn,
           entity_type: recertifiedNode.entity_type,
           properties: {
@@ -11836,7 +11761,7 @@ export class DefaultRegistryService implements RegistryService {
       );
     }
 
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -11848,10 +11773,7 @@ export class DefaultRegistryService implements RegistryService {
         updated_at: nowIso(),
       },
     });
-    const active = await this.getActiveAgentVersion({ agent_key: input.agent_key });
-    if (active?.agent_version.urn === version.agent_version.urn) {
-      await this.clearActiveAgentVersion(input.agent_key);
-    }
+    await this.clearActivePublication(agentUrn(input.agent_key), version.agent_version.urn);
 
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
     const task = await this.createTask({
@@ -11969,22 +11891,19 @@ export class DefaultRegistryService implements RegistryService {
           ...version.agent_version.properties,
           ...(publication?.properties ?? {}),
           lifecycle_status: input.nextStatus,
+          ...(input.clearActiveIfTarget ? { active: false } : {}),
           // See the skill path: records the verification moment for
           // freshness without mutating live versions on re-validation.
           ...(input.operation === 'validate' ? { validated_at: nowIso() } : {}),
           updated_at: nowIso(),
         };
-    await this.deps.graph.upsertNode({
-      urn: version.agent_version.urn,
-      entity_type: 'AGENT_VERSION',
-      properties: updatedProps,
-    });
-
+    const next: GraphNode = { urn: version.agent_version.urn, entity_type: 'AGENT_VERSION', properties: updatedProps };
     if (input.activateIfMissing) {
-      const active = await this.getActiveAgentVersion({ agent_key: input.agent_key });
-      if (!active) {
-        await this.setActiveAgentVersion(input.agent_key, version.agent_version.urn);
-      }
+      await this.setActivePublication(agentUrn(input.agent_key), {
+        expected: version.agent_version.properties, next, prepared: !!preparedRecord,
+      });
+    } else {
+      await this.replaceSnapshot(version.agent_version.properties, next);
     }
 
     if (input.operation === 'publish' && publication) {
@@ -12030,7 +11949,7 @@ export class DefaultRegistryService implements RegistryService {
       });
       const nodeWithRdf = await this.deps.graph.getNode(version.agent_version.urn);
       if (nodeWithRdf) {
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(nodeWithRdf.properties, {
           urn: nodeWithRdf.urn,
           entity_type: nodeWithRdf.entity_type,
           properties: {
@@ -12073,10 +11992,7 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     if (input.clearActiveIfTarget) {
-      const active = await this.getActiveAgentVersion({ agent_key: input.agent_key });
-      if (active?.agent_version.urn === version.agent_version.urn) {
-        await this.clearActiveAgentVersion(input.agent_key);
-      }
+      await this.clearActivePublication(agentUrn(input.agent_key), version.agent_version.urn);
     }
 
     const result = await this.getRequiredAgentVersion(input.agent_key, input.version);
@@ -12463,7 +12379,7 @@ export class DefaultRegistryService implements RegistryService {
     decision: 'approve' | 'reject';
     review_role?: string;
     note?: string;
-  }): Promise<Record<string, unknown>> {
+  }) {
     const currentStatus = lifecycleStatus(input.properties);
     if (currentStatus !== 'validated' && currentStatus !== 'published') {
       throw new RegistryCoreError(
@@ -12485,13 +12401,13 @@ export class DefaultRegistryService implements RegistryService {
         domain: input.entity_type,
       },
     });
-    await this.attachGovernanceArtifacts(input.version_urn, [reviewArtifact]);
     return {
       review_status: reviewStatus,
       reviewed_by: input.author,
       reviewed_at: nowIso(),
       review_role: input.review_role ?? 'reviewer',
       ...(input.note ? { review_note: input.note } : {}),
+      reviewArtifact,
     };
   }
 
@@ -12499,7 +12415,7 @@ export class DefaultRegistryService implements RegistryService {
     input: SkillVersionOperationInput & import('../ports/registry-service.js').RegistryReviewInput,
   ): Promise<RegistryOperationResult<RegistrySkillVersionDetails>> {
     const version = await this.getRequiredSkillVersion(input.skill_key, input.version);
-    const reviewProps = await this.reviewVersion({
+    const { reviewArtifact, ...reviewProps } = await this.reviewVersion({
       entity_type: 'SKILL_VERSION',
       logical_key: input.skill_key,
       version_urn: version.skill_version.urn,
@@ -12509,7 +12425,7 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.review_role ? { review_role: input.review_role } : {}),
       ...(input.note ? { note: input.note } : {}),
     });
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.skill_version.properties, {
       urn: version.skill_version.urn,
       entity_type: 'SKILL_VERSION',
       properties: {
@@ -12518,6 +12434,7 @@ export class DefaultRegistryService implements RegistryService {
         updated_at: nowIso(),
       },
     });
+    await this.attachGovernanceArtifacts(version.skill_version.urn, [reviewArtifact]);
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
     const task = await this.createTask({
       operation: 'review',
@@ -12536,7 +12453,7 @@ export class DefaultRegistryService implements RegistryService {
     input: AgentVersionOperationInput & import('../ports/registry-service.js').RegistryReviewInput,
   ): Promise<RegistryOperationResult<RegistryAgentVersionDetails>> {
     const version = await this.getRequiredAgentVersion(input.agent_key, input.version);
-    const reviewProps = await this.reviewVersion({
+    const { reviewArtifact, ...reviewProps } = await this.reviewVersion({
       entity_type: 'AGENT_VERSION',
       logical_key: input.agent_key,
       version_urn: version.agent_version.urn,
@@ -12546,7 +12463,7 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.review_role ? { review_role: input.review_role } : {}),
       ...(input.note ? { note: input.note } : {}),
     });
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(version.agent_version.properties, {
       urn: version.agent_version.urn,
       entity_type: 'AGENT_VERSION',
       properties: {
@@ -12555,6 +12472,7 @@ export class DefaultRegistryService implements RegistryService {
         updated_at: nowIso(),
       },
     });
+    await this.attachGovernanceArtifacts(version.agent_version.urn, [reviewArtifact]);
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
     const task = await this.createTask({
       operation: 'review',
@@ -12761,6 +12679,9 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     const referencingEdges = await this.deps.graph.listEdgesTo(artifactNode.urn);
+    const implementations = new Set(referencingEdges
+      .filter((edge) => edge.predicate === 'sg:implementedBy' || edge.predicate === 'sg:definedBy')
+      .map((edge) => edge.from_urn));
     const references: RegistryArtifactReference[] = [];
     const seen = new Set<string>();
     for (const edge of referencingEdges) {
@@ -12774,10 +12695,14 @@ export class DefaultRegistryService implements RegistryService {
         continue;
       }
       seen.add(from);
+      const status = node.properties['lifecycle_status'] ?? node.properties['publication_status'];
+      const revoked = isRevokedPublication(node.properties);
       references.push({
         publication_urn: node.urn,
         entity_type: node.entity_type,
-        revoked: node.properties['revoked'] === true || lifecycleStatus(node.properties) === 'revoked',
+        revoked,
+        eligible: !revoked && (status === 'published' || status === 'certified'),
+        implementation: implementations.has(from),
       });
     }
     references.sort((left, right) => left.publication_urn.localeCompare(right.publication_urn));
@@ -13233,7 +13158,7 @@ export class DefaultRegistryService implements RegistryService {
   private async attachAdvisoryToPublication(publicationUrn: string, advisoryUrnValue: string): Promise<void> {
     const node = await this.deps.graph.getNode(publicationUrn);
     if (!node) return;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(node.properties, {
       urn: node.urn,
       entity_type: node.entity_type,
       properties: {
@@ -13465,9 +13390,14 @@ export class DefaultRegistryService implements RegistryService {
     return allocation.node;
   }
 
-  private async getSkillVersionByUrn(skillVersionUrnValue: string): Promise<RegistrySkillVersionDetails | null> {
+  private async getSkillVersionByUrn(
+    skillVersionUrnValue: string,
+    mode: 'any' | 'active' = 'any',
+    onRevoked?: () => never,
+  ): Promise<RegistrySkillVersionDetails | null> {
     const node = await this.deps.graph.getNode(skillVersionUrnValue);
-    if (!node || node.entity_type !== 'SKILL_VERSION') return null;
+    if (!node || node.entity_type !== 'SKILL_VERSION' || node.properties['draft_claim_sha256']) return null;
+    if (mode === 'active' && !canActivate(node.properties, onRevoked)) return null;
     const artifactEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:implementedBy');
     const upstreamVersionEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:dependsOnVersion');
     const freshness = computeFreshness(freshnessInputFromProperties(node.properties));
@@ -13485,9 +13415,14 @@ export class DefaultRegistryService implements RegistryService {
     };
   }
 
-  private async getAgentVersionByUrn(agentVersionUrnValue: string): Promise<RegistryAgentVersionDetails | null> {
+  private async getAgentVersionByUrn(
+    agentVersionUrnValue: string,
+    mode: 'any' | 'active' = 'any',
+    onRevoked?: () => never,
+  ): Promise<RegistryAgentVersionDetails | null> {
     const node = await this.deps.graph.getNode(agentVersionUrnValue);
-    if (!node || node.entity_type !== 'AGENT_VERSION') return null;
+    if (!node || node.entity_type !== 'AGENT_VERSION' || node.properties['draft_claim_sha256']) return null;
+    if (mode === 'active' && !canActivate(node.properties, onRevoked)) return null;
     const skillsEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:usesSkill');
     const artifactEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:definedBy');
     const harnessEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:runsOn');
@@ -13626,6 +13561,7 @@ export class DefaultRegistryService implements RegistryService {
           ...version.skill_version.properties,
           ...(publication?.properties ?? {}),
           lifecycle_status: input.nextStatus,
+          ...(input.clearActiveIfTarget ? { active: false } : {}),
           // A completed validation is a verification moment; it is recorded
           // on the node so freshness has a basis for validated-but-not-yet-
           // published versions. Draft->validated/rejected->validated only —
@@ -13633,17 +13569,13 @@ export class DefaultRegistryService implements RegistryService {
           ...(input.operation === 'validate' ? { validated_at: nowIso() } : {}),
           updated_at: nowIso(),
         };
-    await this.deps.graph.upsertNode({
-      urn: version.skill_version.urn,
-      entity_type: 'SKILL_VERSION',
-      properties: updatedProps,
-    });
-
+    const next: GraphNode = { urn: version.skill_version.urn, entity_type: 'SKILL_VERSION', properties: updatedProps };
     if (input.activateIfMissing) {
-      const active = await this.getActiveSkillVersion({ skill_key: input.skill_key });
-      if (!active) {
-        await this.setActiveVersion(input.skill_key, version.skill_version.urn);
-      }
+      await this.setActivePublication(skillUrn(input.skill_key), {
+        expected: version.skill_version.properties, next, prepared: !!preparedRecord,
+      });
+    } else {
+      await this.replaceSnapshot(version.skill_version.properties, next);
     }
 
     if (input.operation === 'publish' && publication) {
@@ -13689,7 +13621,7 @@ export class DefaultRegistryService implements RegistryService {
       });
       const nodeWithRdf = await this.deps.graph.getNode(version.skill_version.urn);
       if (nodeWithRdf) {
-        await this.deps.graph.upsertNode({
+        await this.replaceSnapshot(nodeWithRdf.properties, {
           urn: nodeWithRdf.urn,
           entity_type: nodeWithRdf.entity_type,
           properties: {
@@ -13732,14 +13664,11 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     if (input.clearActiveIfTarget) {
-      const active = await this.getActiveSkillVersion({ skill_key: input.skill_key });
-      if (active?.skill_version.urn === version.skill_version.urn) {
-        await this.clearActiveVersion(input.skill_key);
-      }
+      await this.clearActivePublication(skillUrn(input.skill_key), version.skill_version.urn);
     }
 
     if (input.operation === 'promote' && previousActive && previousActive.skill_version.urn !== version.skill_version.urn) {
-      await this.deps.graph.upsertNode({
+      await this.replaceSnapshot(previousActive.skill_version.properties, {
         urn: previousActive.skill_version.urn,
         entity_type: 'SKILL_VERSION',
         properties: {
@@ -13773,70 +13702,100 @@ export class DefaultRegistryService implements RegistryService {
     return { task, result };
   }
 
-  private async setActiveVersion(skillKey: string, versionUrn: string): Promise<void> {
-    const logicalSkill = await this.ensureLogicalSkill({ skill_key: skillKey });
-    await this.deps.graph.upsertNode({
-      urn: logicalSkill.urn,
-      entity_type: 'SKILL',
-      properties: {
-        ...logicalSkill.properties,
-        active_version_urn: versionUrn,
-      },
+  private async replaceSnapshot(expected: GraphNode['properties'], next: GraphNode): Promise<void> {
+    const { updated } = await this.deps.graph.replaceNodeIfUnchanged(next, {
+      entity_type: next.entity_type,
+      properties: expected,
     });
-
-    const versions = await this.listSkillVersions({ skill_key: skillKey });
-    for (const version of versions.versions) {
-      await this.deps.graph.upsertNode({
-        urn: version.skill_version.urn,
-        entity_type: 'SKILL_VERSION',
-        properties: {
-          ...version.skill_version.properties,
-          active: version.skill_version.urn === versionUrn,
-        },
-      });
+    if (!updated) {
+      throw new RegistryCoreError(`${next.entity_type}_WRITE_CONFLICT`, 'Publication changed during the operation.');
     }
   }
 
-  private async clearActiveVersion(skillKey: string): Promise<void> {
-    const logicalSkill = await this.ensureLogicalSkill({ skill_key: skillKey });
-    const props = { ...logicalSkill.properties };
-    delete props['active_version_urn'];
-    await this.deps.graph.upsertNode({
-      urn: logicalSkill.urn,
-      entity_type: 'SKILL',
-      properties: props,
-    });
-
-    const versions = await this.listSkillVersions({ skill_key: skillKey });
-    for (const version of versions.versions) {
-      await this.deps.graph.upsertNode({
-        urn: version.skill_version.urn,
-        entity_type: 'SKILL_VERSION',
+  private async setActivePublication(
+    logicalUrn: string,
+    target: string | { expected: GraphNode['properties']; next: GraphNode; prepared: boolean },
+    previous?: Pick<GraphNode, 'urn' | 'properties'>,
+  ): Promise<void> {
+    const logical = await this.deps.graph.getNode(logicalUrn);
+    const publication = typeof target === 'string' ? undefined : target;
+    const version = typeof target === 'string' ? await this.deps.graph.getNode(target) : target.next;
+    if (!logical) throw new RegistryCoreError('PUBLICATION_NOT_FOUND', 'Logical publication not found.');
+    if (
+      !version ||
+      version.entity_type !== `${logical.entity_type}_VERSION` ||
+      !canActivate(version.properties) ||
+      (previous && logical.properties['active_version_urn'] !== previous.urn)
+    ) {
+      throw new RegistryCoreError(`${logical.entity_type}_VERSION_WRITE_CONFLICT`, 'Publication cannot be activated.');
+    }
+    if (!previous) {
+      const pointer = stringOrUndefined(logical.properties['active_version_urn']);
+      const current = pointer ? await this.deps.graph.getNode(pointer) : null;
+      const activate = !current || !canActivate(current.properties);
+      if (publication?.prepared && activate !== (version.properties['active'] === true)) {
+        throw new RegistryCoreError(`${version.entity_type}_PUBLISH_PREPARED_STALE`, 'Active selection changed.');
+      }
+      if (!activate && publication) return this.replaceSnapshot(publication.expected, version);
+      const status = current?.properties['lifecycle_status'];
+      if (!activate || status === 'draft' || status === 'validated') {
+        throw new RegistryCoreError(`${version.entity_type}_WRITE_CONFLICT`, 'Active selection changed.');
+      }
+    }
+    const versionUrn = version.urn;
+    const selected = { ...logical.properties, active_version_urn: versionUrn };
+    const activated = { ...version.properties, active: true };
+    await this.replaceSnapshot(logical.properties, { ...logical, properties: selected });
+    let activatedTarget = false;
+    try {
+      await this.replaceSnapshot(publication?.expected ?? version.properties, { ...version, properties: activated });
+      if (!previous) return;
+      activatedTarget = true;
+      await this.replaceSnapshot(previous.properties, {
+        urn: previous.urn,
+        entity_type: version.entity_type,
         properties: {
-          ...version.skill_version.properties,
+          ...previous.properties,
+          publication_status: 'superseded',
+          superseded_by_version_urn: versionUrn,
+          superseded_at: nowIso(),
           active: false,
         },
       });
+    } catch (error) {
+      const prior = previous && await this.deps.graph.getNode(previous.urn);
+      if (prior && canActivate(prior.properties)) {
+        await this.replaceSnapshot(selected, logical);
+      } else {
+        await this.clearActivePublication(logicalUrn, versionUrn);
+      }
+      if (activatedTarget) await this.replaceSnapshot(activated, version);
+      throw error;
     }
+    await this.deps.graph.upsertEdge({
+      from_urn: versionUrn,
+      to_urn: previous.urn,
+      predicate: 'sg:supersedesVersion',
+      properties: {},
+    });
+  }
+
+  private async clearActivePublication(logicalUrn: string, versionUrn: string): Promise<void> {
+    const logical = await this.deps.graph.getNode(logicalUrn);
+    if (logical?.properties['active_version_urn'] !== versionUrn) return;
+    const { active_version_urn: _active, ...properties } = logical.properties;
+    await this.replaceSnapshot(logical.properties, { ...logical, properties });
   }
 
   private async findMatchingDraft(
     skillKey: string,
-    input: { sha256: string; commit_sha?: string; git_tag?: string; source_path?: string },
-  ): Promise<RegistrySkillVersionDetails | null> {
-    const versions = await this.listSkillVersions({ skill_key: skillKey });
-    return (
-      versions.versions.find((version) => {
-        const props = version.skill_version.properties;
-        return (
-          lifecycleStatus(props) === 'draft' &&
-          stringOrUndefined(props['artifact_sha256']) === input.sha256 &&
-          stringOrUndefined(props['commit_sha']) === input.commit_sha &&
-          stringOrUndefined(props['git_tag']) === input.git_tag &&
-          stringOrUndefined(props['source_path']) === input.source_path
-        );
-      }) ?? null
-    );
+    identity: GraphNode['properties'],
+  ) {
+    const { versions } = await this.listSkillVersions({ skill_key: skillKey });
+    return {
+      versions: versions.map(({ skill_version }) => getVersionNumber(skill_version.properties)),
+      matchingDraft: versions.find((version) => matchesDraft(version.skill_version.properties, identity)),
+    };
   }
 
   private async createTask(input: {
@@ -15631,7 +15590,7 @@ export class DefaultRegistryService implements RegistryService {
     const appendIntentWithArtifact = await this.attachCheckpointArtifactToAppendIntent(appendIntent, input.logical_key);
     const publicationNode = await this.deps.graph.getNode(input.publication_urn);
     if (!publicationNode) return;
-    await this.deps.graph.upsertNode({
+    await this.replaceSnapshot(publicationNode.properties, {
       urn: publicationNode.urn,
       entity_type: publicationNode.entity_type,
       properties: {
@@ -15779,7 +15738,7 @@ export class DefaultRegistryService implements RegistryService {
     publication_urn: string;
   }): Promise<import('../ports/registry-service.js').RegistryPublicationGateHints | null> {
     const node = await this.deps.graph.getNode(input.publication_urn);
-    if (!node || (node.entity_type !== 'SKILL_VERSION' && node.entity_type !== 'AGENT_VERSION')) {
+    if (!node || node.properties['draft_claim_sha256'] || (node.entity_type !== 'SKILL_VERSION' && node.entity_type !== 'AGENT_VERSION')) {
       return null;
     }
     const properties = node.properties;
@@ -18643,6 +18602,14 @@ function getVersionNumber(properties: Record<string, unknown>): number {
   return typeof raw === 'number' ? raw : 0;
 }
 
+function matchesDraft(stored: GraphNode['properties'], proposed: GraphNode['properties']): boolean {
+  return lifecycleStatus(stored) === 'draft' &&
+    ['policy_version', 'ontology_version'].every((key) => proposed[key] === undefined || proposed[key] === stored[key]) &&
+    ['artifact_sha256', 'commit_sha', 'git_tag', 'source_path'].every(
+      (key) => stringOrUndefined(stored[key]) === stringOrUndefined(proposed[key]),
+    );
+}
+
 function lifecycleStatus(properties: Record<string, unknown>): import('../ports/registry-service.js').RegistryLifecycleStatus {
   const raw = properties['lifecycle_status'];
   if (
@@ -18658,6 +18625,21 @@ function lifecycleStatus(properties: Record<string, unknown>): import('../ports/
     return raw;
   }
   return 'draft';
+}
+
+function isRevokedPublication(properties: GraphNode['properties']): boolean {
+  return properties['revoked'] === true || properties['lifecycle_status'] === 'revoked' ||
+    properties['publication_status'] === 'revoked' || properties['lifecycle_state'] === 'revoked';
+}
+
+function canActivate(properties: GraphNode['properties'], onRevoked?: () => never): boolean {
+  if (isRevokedPublication(properties)) {
+    onRevoked?.();
+    return false;
+  }
+  const status = [properties['lifecycle_status'], properties['publication_status'], properties['lifecycle_state']]
+    .find((value) => value !== undefined);
+  return status === 'published' || status === 'certified';
 }
 
 function decodeArtifactInput(content: string, encoding: 'utf8' | 'base64'): Uint8Array {

@@ -9,7 +9,7 @@ import type {
   GetArtifactResult,
   PutArtifactInput,
 } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
-import { agentUrn, skillUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
+import { agentUrn, agentVersionUrn, skillUrn, skillVersionUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 
 class MemoryArtifactStore implements ArtifactStore {
   private readonly objects = new Map<string, { record: ArtifactRecord; bytes: Uint8Array }>();
@@ -150,6 +150,85 @@ describe('root-only namespace metadata and canonical publication stability', () 
       const root = await core.graph.getNode(kind === 'skill' ? skillUrn(key) : agentUrn(key));
       expect(['team-red', 'team-blue']).toContain(root?.properties['namespace_id']);
     }
+  });
+
+  it.each(['skill', 'agent'] as const)('claims distinct version numbers for concurrent %s drafts', async (kind) => {
+    const { service, graph } = buildCore();
+    const key = `${kind}:draft-claim`;
+    const draft = async (content: string) => {
+      const input = { author: 'writer', artifact: { content, encoding: 'utf8' as const } };
+      return kind === 'skill'
+        ? (await service.createSkillDraft({ ...input, skill_key: key })).result.skill_version
+        : (await service.createAgentDraft({ ...input, agent_key: key })).result.agent_version;
+    };
+    const inputs = ['first', 'second', 'third'];
+    const versions = await Promise.all(inputs.map(draft));
+    expect(versions.map((v) => v.properties['version']).sort()).toEqual([1, 2, 3]);
+    for (const [index, version] of versions.entries()) {
+      const stored = await graph.getNode(version.urn);
+      expect(stored?.properties['artifact_sha256']).toBe(createHash('sha256').update(inputs[index]!).digest('hex'));
+    }
+    expect((await draft('first')).urn).toBe(versions[0]?.urn);
+  });
+
+  it.each(['skill', 'agent'] as const)('respects explicit %s draft bindings when reusing bytes', async (kind) => {
+    const { service } = buildCore();
+    const draft = async (governance: { policy_version?: string; ontology_version?: string } = {}) => {
+      const input = { author: 'writer', governance, artifact: { content: '# same', encoding: 'utf8' as const } };
+      return kind === 'skill'
+        ? (await service.createSkillDraft({ ...input, skill_key: 'skill:bindings' })).result.skill_version
+        : (await service.createAgentDraft({ ...input, agent_key: 'agent:bindings' })).result.agent_version;
+    };
+    const first = await draft({ policy_version: 'policy/v1', ontology_version: 'ontology/v1' });
+    expect((await draft()).urn).toBe(first.urn);
+    for (const binding of [{ policy_version: 'policy/v2' }, { ontology_version: 'ontology/v2' }]) {
+      const next = await draft(binding);
+      expect(next.urn).not.toBe(first.urn);
+      expect(next.properties).toMatchObject(binding);
+      expect((await draft(binding)).urn).toBe(next.urn);
+    }
+  });
+
+  it.each(['skill', 'agent'] as const)('resumes an interrupted %s draft without exposing partial state', async (kind) => {
+    const { service, graph } = buildCore();
+    const create = (content = '# retry') => {
+      const input = { author: 'writer', artifact: { content, encoding: 'utf8' as const } };
+      return kind === 'skill'
+        ? service.createSkillDraft({ ...input, skill_key: 'skill:retry' })
+        : service.createAgentDraft({ ...input, agent_key: 'agent:retry' });
+    };
+    const read = () => kind === 'skill'
+      ? service.getSkillVersion({ skill_key: 'skill:retry', version: 1 })
+      : service.getAgentVersion({ agent_key: 'agent:retry', version: 1 });
+    const upsert = graph.upsertEdge.bind(graph);
+    const writes = vi.spyOn(graph, 'upsertEdge').mockImplementation(async (edge) => {
+      if (edge.predicate === 'sg:hasVersion') throw new Error('link interrupted');
+      await upsert(edge);
+    });
+    await expect(create()).rejects.toThrow('link interrupted');
+    writes.mockRestore();
+    expect(await read()).toBeNull();
+    const urn = kind === 'skill' ? skillVersionUrn('skill:retry', 1) : agentVersionUrn('agent:retry', 1);
+    expect(await service.getPublicationGateHints({ publication_urn: urn })).toBeNull();
+    await create('# another writer');
+    expect((await create()).task.task.properties['status']).toBe('completed');
+    expect((await read())?.artifacts).toHaveLength(1);
+    expect((await create()).task.task.properties['status']).toBe('noop');
+  });
+
+  it('does not allocate another version for an identical concurrent draft', async () => {
+    const { service, graph } = buildCore();
+    const create = () => service.createSkillDraft({
+      skill_key: 'skill:simultaneous', author: 'writer', artifact: { content: '# same', encoding: 'utf8' },
+    });
+    const results = await Promise.allSettled([create(), create()]);
+    for (const result of results) {
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'SKILL_VERSION_CREATE_CONFLICT' });
+    }
+    expect(results.filter((result) => result.status === 'fulfilled' &&
+      result.value.task.task.properties['status'] === 'completed')).toHaveLength(1);
+    expect((await create()).task.task.properties['status']).toBe('noop');
+    expect(await graph.listNodesByType('SKILL_VERSION')).toHaveLength(1);
   });
 
   it('keeps the winning root namespace when first drafts race across namespaces', async () => {

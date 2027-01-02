@@ -27,6 +27,10 @@ export class RegistryReadGate {
     return this.config.deny_revoked || this.config.require_verified;
   }
 
+  get activeReadPolicy() {
+    return this.config.deny_revoked ? { on_revoked: denyRevokedPublication } : {};
+  }
+
   async assertPublicationReadable(input: {
     publication_urn?: string | undefined;
     properties?: Record<string, unknown> | undefined;
@@ -34,11 +38,7 @@ export class RegistryReadGate {
     if (!this.enabled || !input.publication_urn) return;
 
     if (this.config.deny_revoked && isRevokedPublication(input.properties)) {
-      throw new DomainError({
-        code: ErrorCode.RegistryReadDeniedRevoked,
-        httpStatus: 403,
-        safeMessage: 'Registry read denied: the active publication is revoked.',
-      });
+      denyRevokedPublication();
     }
 
     if (this.config.require_verified) {
@@ -55,7 +55,14 @@ export class RegistryReadGate {
     }
   }
 
-  async assertArtifactReadable(input: { artifact_urn: string }): Promise<void> {
+  async assertArtifactReadable(input: { artifact_urn: string; digest_verified: boolean }): Promise<void> {
+    if (!input.digest_verified) {
+      throw new DomainError({
+        code: ErrorCode.RegistryArtifactDigestMismatch,
+        httpStatus: 409,
+        safeMessage: 'Artifact failed its digest verification.',
+      });
+    }
     if (!this.enabled) return;
 
     const references = await this.registry.getArtifactReferences({ artifact_urn: input.artifact_urn });
@@ -63,16 +70,18 @@ export class RegistryReadGate {
     // not a governed publication artifact; the gates do not apply.
     if (!references || references.references.length === 0) return;
 
-    if (this.config.deny_revoked && references.references.every((reference) => reference.revoked)) {
+    const implementations = references.references.filter((reference) => reference.implementation);
+    const governed = implementations.length ? implementations : references.references;
+    const liveReferences = governed.filter((reference) => reference.eligible);
+    if (this.config.deny_revoked && !liveReferences.length && governed.some((reference) => reference.revoked)) {
       throw new DomainError({
         code: ErrorCode.RegistryReadDeniedRevoked,
         httpStatus: 403,
-        safeMessage: 'Registry read denied: every publication referencing this artifact is revoked.',
+        safeMessage: 'Registry read denied: no eligible publication remains after revocation.',
       });
     }
 
-    if (this.config.require_verified) {
-      const liveReferences = references.references.filter((reference) => !reference.revoked);
+    if (this.config.require_verified || (implementations.length && !liveReferences.length)) {
       let verified = false;
       for (const reference of liveReferences) {
         const verification = await this.registry.getPublicationVerification({
@@ -95,9 +104,16 @@ export class RegistryReadGate {
   }
 }
 
+function denyRevokedPublication(): never {
+  throw new DomainError({
+    code: ErrorCode.RegistryReadDeniedRevoked,
+    httpStatus: 403,
+    safeMessage: 'Registry read denied: the active publication is revoked.',
+  });
+}
+
 function isRevokedPublication(properties: Record<string, unknown> | undefined): boolean {
   if (!properties) return false;
   if (properties['revoked'] === true) return true;
-  const status = properties['lifecycle_status'] ?? properties['publication_status'] ?? properties['lifecycle_state'];
-  return status === 'revoked';
+  return [properties['lifecycle_status'], properties['publication_status'], properties['lifecycle_state']].includes('revoked');
 }

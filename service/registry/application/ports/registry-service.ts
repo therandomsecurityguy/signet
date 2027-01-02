@@ -923,6 +923,8 @@ export type RegistryAgentSummary = {
   freshness?: RegistryFreshness;
 };
 
+export type ActiveReadPolicy = { on_revoked?: () => never };
+
 export type RegistryAgentDetails = {
   agent: {
     urn: string;
@@ -1048,6 +1050,8 @@ export type RegistryArtifactReference = {
   publication_urn: string;
   entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
   revoked: boolean;
+  eligible: boolean;
+  implementation: boolean;
 };
 
 // DSSE (Dead Simple Signing Envelope) attestation ingestion. The payload is a
@@ -2949,11 +2953,11 @@ export interface RegistryService {
     namespace_id?: string;
   }): Promise<{ agents: RegistryAgentSummary[] }>;
   getAgentByKey(input: { agent_key: string }): Promise<RegistryAgentDetails | null>;
-  getAgentByUrn(input: { agent_urn: string }): Promise<RegistryAgentDetails | null>;
+  getAgentByUrn(input: { agent_urn: string } & ActiveReadPolicy): Promise<RegistryAgentDetails | null>;
   createAgent(input: CreateAgentInput): Promise<CreateResult<RegistryAgentDetails>>;
   listAgentVersions(input: { agent_key: string }): Promise<{ versions: RegistryAgentVersionDetails[] }>;
   getAgentVersion(input: { agent_key: string; version: number }): Promise<RegistryAgentVersionDetails | null>;
-  getActiveAgentVersion(input: { agent_key: string }): Promise<RegistryAgentVersionDetails | null>;
+  getActiveAgentVersion(input: { agent_key: string } & ActiveReadPolicy): Promise<RegistryAgentVersionDetails | null>;
   getAgentPublicationEnvelope(input: { agent_key: string; version: number }): Promise<RegistryPublicationEnvelope | null>;
   getAgentPublicationVerification(input: { agent_key: string; version: number }): Promise<RegistryPublicationVerification | null>;
   createAgentDetachedSignature(
@@ -3028,11 +3032,11 @@ export interface RegistryService {
     namespace_id?: string;
   }): Promise<RegistrySearchResult>;
   getSkillByKey(input: { skill_key: string }): Promise<RegistrySkillDetails | null>;
-  getSkillByUrn(input: { skill_urn: string }): Promise<RegistrySkillDetails | null>;
+  getSkillByUrn(input: { skill_urn: string } & ActiveReadPolicy): Promise<RegistrySkillDetails | null>;
   createSkill(input: CreateSkillInput): Promise<CreateResult<RegistrySkillDetails>>;
   listSkillVersions(input: { skill_key: string }): Promise<{ versions: RegistrySkillVersionDetails[] }>;
   getSkillVersion(input: { skill_key: string; version: number }): Promise<RegistrySkillVersionDetails | null>;
-  getActiveSkillVersion(input: { skill_key: string }): Promise<RegistrySkillVersionDetails | null>;
+  getActiveSkillVersion(input: { skill_key: string } & ActiveReadPolicy): Promise<RegistrySkillVersionDetails | null>;
   getSkillPublicationEnvelope(input: { skill_key: string; version: number }): Promise<RegistryPublicationEnvelope | null>;
   getPublicationProvenance(input: { publication_urn: string }): Promise<RegistryPublicationProvenance | null>;
   getPublicationVerification(input: { publication_urn: string }): Promise<RegistryPublicationVerification | null>;
