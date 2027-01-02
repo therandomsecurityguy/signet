@@ -10548,7 +10548,8 @@
                               "signet-owl-profile-v8",
                               "signet-owl-profile-v9",
                               "signet-owl-profile-v10",
-                              "signet-owl-profile-v11"
+                              "signet-owl-profile-v11",
+                              "signet-owl-profile-v12"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10579,6 +10580,18 @@
                                 "minimum": 0
                               },
                               "property_restrictions": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "individuals": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "individual_assertions": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "class_keys": {
                                 "type": "integer",
                                 "minimum": 0
                               }
@@ -10724,7 +10737,8 @@
                       "signet-owl-profile-v8",
                       "signet-owl-profile-v9",
                       "signet-owl-profile-v10",
-                      "signet-owl-profile-v11"
+                      "signet-owl-profile-v11",
+                      "signet-owl-profile-v12"
                     ]
                   },
                   "description": {
@@ -10797,7 +10811,8 @@
                             "signet-owl-profile-v8",
                             "signet-owl-profile-v9",
                             "signet-owl-profile-v10",
-                            "signet-owl-profile-v11"
+                            "signet-owl-profile-v11",
+                            "signet-owl-profile-v12"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10828,6 +10843,18 @@
                               "minimum": 0
                             },
                             "property_restrictions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "individuals": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "individual_assertions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "class_keys": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -10948,7 +10975,8 @@
                             "signet-owl-profile-v8",
                             "signet-owl-profile-v9",
                             "signet-owl-profile-v10",
-                            "signet-owl-profile-v11"
+                            "signet-owl-profile-v11",
+                            "signet-owl-profile-v12"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10979,6 +11007,18 @@
                               "minimum": 0
                             },
                             "property_restrictions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "individuals": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "individual_assertions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "class_keys": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -11232,7 +11272,8 @@
                         "signet-owl-profile-v8",
                         "signet-owl-profile-v9",
                         "signet-owl-profile-v10",
-                        "signet-owl-profile-v11"
+                        "signet-owl-profile-v11",
+                        "signet-owl-profile-v12"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -11263,6 +11304,18 @@
                           "minimum": 0
                         },
                         "property_restrictions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "individuals": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "individual_assertions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "class_keys": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -13520,6 +13573,49 @@
                                       "kind",
                                       "value"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "objectHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "individual": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "individual"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "oneOf"
+                                        ]
+                                      },
+                                      "individuals": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "individuals"
+                                    ]
                                   }
                                 ]
                               }
@@ -13878,6 +13974,49 @@
                                       "property",
                                       "kind",
                                       "value"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "objectHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "individual": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "individual"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "oneOf"
+                                        ]
+                                      },
+                                      "individuals": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "individuals"
                                     ]
                                   }
                                 ]
@@ -14238,6 +14377,49 @@
                                       "kind",
                                       "value"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "objectHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "individual": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "individual"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "oneOf"
+                                        ]
+                                      },
+                                      "individuals": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "individuals"
+                                    ]
                                   }
                                 ]
                               }
@@ -14596,6 +14778,49 @@
                                       "property",
                                       "kind",
                                       "value"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "objectHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "individual": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "individual"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "oneOf"
+                                        ]
+                                      },
+                                      "individuals": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "individuals"
                                     ]
                                   }
                                 ]
@@ -14960,6 +15185,282 @@
                               "target"
                             ]
                           }
+                        },
+                        "added_individuals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "types": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "types"
+                            ]
+                          }
+                        },
+                        "removed_individuals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "types": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "types"
+                            ]
+                          }
+                        },
+                        "changed_individuals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "individual_id": {
+                                "type": "string"
+                              },
+                              "base": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "types": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "types"
+                                ]
+                              },
+                              "target": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "types": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "types"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "individual_id",
+                              "base",
+                              "target"
+                            ]
+                          }
+                        },
+                        "added_individual_same_as": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "removed_individual_same_as": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "added_individual_different_from": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "removed_individual_different_from": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "added_object_property_assertions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "property": {
+                                "type": "string"
+                              },
+                              "object": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "property",
+                              "object"
+                            ]
+                          }
+                        },
+                        "removed_object_property_assertions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "property": {
+                                "type": "string"
+                              },
+                              "object": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "property",
+                              "object"
+                            ]
+                          }
+                        },
+                        "added_data_property_assertions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "property": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              },
+                              "datatype": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "property",
+                              "value",
+                              "datatype"
+                            ]
+                          }
+                        },
+                        "removed_data_property_assertions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "subject": {
+                                "type": "string"
+                              },
+                              "property": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              },
+                              "datatype": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "subject",
+                              "property",
+                              "value",
+                              "datatype"
+                            ]
+                          }
+                        },
+                        "added_class_keys": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "properties"
+                            ]
+                          }
+                        },
+                        "removed_class_keys": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "properties"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -15036,6 +15537,58 @@
                           "minimum": 0
                         },
                         "changed_properties": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_individuals": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_individuals": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "changed_individuals": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_individual_same_as": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_individual_same_as": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_individual_different_from": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_individual_different_from": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_object_property_assertions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_object_property_assertions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_data_property_assertions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_data_property_assertions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_class_keys": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_class_keys": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -62358,6 +62911,49 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62716,6 +63312,49 @@
                                                 "property",
                                                 "kind",
                                                 "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
                                               ]
                                             }
                                           ]
@@ -63076,6 +63715,49 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
+                                              ]
                                             }
                                           ]
                                         }
@@ -63434,6 +64116,49 @@
                                                 "property",
                                                 "kind",
                                                 "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
                                               ]
                                             }
                                           ]
@@ -63798,6 +64523,282 @@
                                         "target"
                                       ]
                                     }
+                                  },
+                                  "added_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "types": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "types"
+                                      ]
+                                    }
+                                  },
+                                  "removed_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "types": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "types"
+                                      ]
+                                    }
+                                  },
+                                  "changed_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "individual_id": {
+                                          "type": "string"
+                                        },
+                                        "base": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "types": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "types"
+                                          ]
+                                        },
+                                        "target": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "types": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "types"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "individual_id",
+                                        "base",
+                                        "target"
+                                      ]
+                                    }
+                                  },
+                                  "added_individual_same_as": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "removed_individual_same_as": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "added_individual_different_from": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "removed_individual_different_from": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "added_object_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "object": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "object"
+                                      ]
+                                    }
+                                  },
+                                  "removed_object_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "object": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "object"
+                                      ]
+                                    }
+                                  },
+                                  "added_data_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        },
+                                        "datatype": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "value",
+                                        "datatype"
+                                      ]
+                                    }
+                                  },
+                                  "removed_data_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        },
+                                        "datatype": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "value",
+                                        "datatype"
+                                      ]
+                                    }
+                                  },
+                                  "added_class_keys": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "properties"
+                                      ]
+                                    }
+                                  },
+                                  "removed_class_keys": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "properties"
+                                      ]
+                                    }
                                   }
                                 },
                                 "required": [
@@ -63874,6 +64875,58 @@
                                     "minimum": 0
                                   },
                                   "changed_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "changed_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individual_same_as": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individual_same_as": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individual_different_from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individual_different_from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_object_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_object_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_data_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_data_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_class_keys": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_class_keys": {
                                     "type": "integer",
                                     "minimum": 0
                                   }
@@ -65039,6 +66092,49 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
+                                              ]
                                             }
                                           ]
                                         }
@@ -65397,6 +66493,49 @@
                                                 "property",
                                                 "kind",
                                                 "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
                                               ]
                                             }
                                           ]
@@ -65757,6 +66896,49 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
+                                              ]
                                             }
                                           ]
                                         }
@@ -66115,6 +67297,49 @@
                                                 "property",
                                                 "kind",
                                                 "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "objectHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "individual": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "individual"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "oneOf"
+                                                  ]
+                                                },
+                                                "individuals": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "individuals"
                                               ]
                                             }
                                           ]
@@ -66479,6 +67704,282 @@
                                         "target"
                                       ]
                                     }
+                                  },
+                                  "added_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "types": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "types"
+                                      ]
+                                    }
+                                  },
+                                  "removed_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "types": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "types"
+                                      ]
+                                    }
+                                  },
+                                  "changed_individuals": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "individual_id": {
+                                          "type": "string"
+                                        },
+                                        "base": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "types": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "types"
+                                          ]
+                                        },
+                                        "target": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "types": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "types"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "individual_id",
+                                        "base",
+                                        "target"
+                                      ]
+                                    }
+                                  },
+                                  "added_individual_same_as": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "removed_individual_same_as": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "added_individual_different_from": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "removed_individual_different_from": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    }
+                                  },
+                                  "added_object_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "object": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "object"
+                                      ]
+                                    }
+                                  },
+                                  "removed_object_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "object": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "object"
+                                      ]
+                                    }
+                                  },
+                                  "added_data_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        },
+                                        "datatype": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "value",
+                                        "datatype"
+                                      ]
+                                    }
+                                  },
+                                  "removed_data_property_assertions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "subject": {
+                                          "type": "string"
+                                        },
+                                        "property": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        },
+                                        "datatype": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "subject",
+                                        "property",
+                                        "value",
+                                        "datatype"
+                                      ]
+                                    }
+                                  },
+                                  "added_class_keys": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "properties"
+                                      ]
+                                    }
+                                  },
+                                  "removed_class_keys": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "properties"
+                                      ]
+                                    }
                                   }
                                 },
                                 "required": [
@@ -66555,6 +68056,58 @@
                                     "minimum": 0
                                   },
                                   "changed_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "changed_individuals": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individual_same_as": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individual_same_as": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_individual_different_from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_individual_different_from": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_object_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_object_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_data_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_data_property_assertions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_class_keys": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_class_keys": {
                                     "type": "integer",
                                     "minimum": 0
                                   }

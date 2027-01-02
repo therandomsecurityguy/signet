@@ -349,6 +349,35 @@ ex:a rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:dp ; owl:hasValue 1
   assert.equal(profileV11.normalized_axiom_counts.properties, 1);
   assert.equal(profileV11.normalized_axiom_counts.property_restrictions, 1);
   assert.match(profileV11.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV12Version = `pack-ontology-${suffix}-owl-v12/v1`;
+  await service.createOntologyPackage({
+    ontology_version: profileV12Version,
+    author,
+    description: 'Governance backend pack profile v12 individual ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v12',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:pack-v12:> .
+ex:ontology a owl:Ontology .
+ex:a a owl:Class . ex:b a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:domain ex:a ; rdfs:range ex:b .
+ex:dp a owl:DatatypeProperty ; rdfs:range xsd:integer .
+ex:i a owl:NamedIndividual, ex:a ; ex:p ex:j ; ex:dp 4 ; owl:sameAs ex:k .
+ex:j a owl:NamedIndividual, ex:b . ex:k a owl:NamedIndividual .
+ex:K a owl:Class ; owl:hasKey ( ex:p ) .
+ex:V a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:j ] .
+`,
+  });
+  const profileV12 = await service.getOntologyPackage({ ontology_version: profileV12Version });
+  assert.ok(profileV12);
+  assert.equal(profileV12.reasoning_profile, 'signet-owl-profile-v12');
+  assert.equal(profileV12.normalized_axiom_counts.individuals, 3);
+  assert.equal(profileV12.normalized_axiom_counts.individual_assertions, 2);
+  assert.equal(profileV12.normalized_axiom_counts.class_keys, 1);
+  assert.match(profileV12.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -714,6 +743,19 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV11.canonical_rdf_sha256,
       profileV11.canonical_rdf_sha256,
+    );
+    const persistedProfileV12 = await reopened.getOntologyPackage({
+      ontology_version: profileV12Version,
+    });
+    assert.ok(persistedProfileV12);
+    assert.equal(persistedProfileV12.reasoning_profile, 'signet-owl-profile-v12');
+    assert.deepEqual(
+      persistedProfileV12.normalized_axiom_counts,
+      profileV12.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV12.canonical_rdf_sha256,
+      profileV12.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

@@ -24,6 +24,13 @@ import type { ValidationViolation } from './shacl-like-validator.js';
 import {
   normalizeOntologyDocument,
   ONTOLOGY_MAX_ALIASES,
+  ONTOLOGY_MAX_CLASS_KEYS,
+  ONTOLOGY_MAX_CONCEPTS,
+  ONTOLOGY_MAX_DISJOINT_PAIRS,
+  ONTOLOGY_MAX_EXPRESSIONS,
+  ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS,
+  ONTOLOGY_MAX_INDIVIDUALS,
+  ONTOLOGY_MAX_KEY_PROPERTIES,
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
   ONTOLOGY_MAX_OBJECT_CARDINALITY,
@@ -41,6 +48,7 @@ import {
   ONTOLOGY_REASONING_PROFILES,
   ontologyProfileSupportsClassExpressions,
   ontologyProfileSupportsDataProperties,
+  ontologyProfileSupportsIndividuals,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsImports,
   ontologyProfileSupportsHasSelf,
@@ -55,6 +63,7 @@ import {
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
 import {
+  isWellFormedUnicode,
   normalizeOntologyDataLiteral,
   OntologyDataError,
   requireOntologyDataDatatype,
@@ -127,6 +136,15 @@ export type OntologyClassExpression =
       kind: OntologyCardinalityKind;
       value: number;
       datatype?: string;
+    }
+  | {
+      type: 'objectHasValue';
+      property: string;
+      individual: string;
+    }
+  | {
+      type: 'oneOf';
+      individuals: string[];
     };
 
 export const ONTOLOGY_PROPERTY_CHARACTERISTICS = [
@@ -170,6 +188,34 @@ export type OntologySubclassExpression = {
   expression: OntologyClassExpression;
 };
 
+export type OntologyIndividual = {
+  id: string;
+  types?: string[];
+};
+
+export type OntologyObjectAssertion = {
+  subject: string;
+  property: string;
+  object: string;
+};
+
+export type OntologyDataAssertion = {
+  subject: string;
+  property: string;
+  value: string;
+  datatype: string;
+};
+
+export type OntologyClassKey = {
+  class_id: string;
+  properties: string[];
+};
+
+export type OntologyDisjointUnion = {
+  class_id: string;
+  members: string[];
+};
+
 export type OntologyDocument = {
   kind: OntologyKind;
   concepts: OntologyConcept[];
@@ -184,6 +230,17 @@ export type OntologyDocument = {
   imports?: OntologyImportRef[];
   /** Profile v4+: bounded object-property declarations/axioms. */
   properties?: OntologyPropertyDefinition[];
+  /** Profile v12+: bounded named individuals and individual axioms. */
+  individuals?: OntologyIndividual[];
+  individual_same_as?: Array<[string, string]>;
+  individual_different_from?: Array<[string, string]>;
+  object_property_assertions?: OntologyObjectAssertion[];
+  data_property_assertions?: OntologyDataAssertion[];
+  class_keys?: OntologyClassKey[];
+  /** Profile v12+: named-class disjoint-union axioms (lowered during parsing). */
+  disjoint_unions?: OntologyDisjointUnion[];
+  /** Profile v12 internal: authored individual id -> source IRI (not semantic). */
+  individual_iri_by_id?: Record<string, string>;
 };
 
 export class OntologyDocumentError extends Error {
@@ -260,6 +317,35 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     record['equivalences'] !== undefined || record['subclass_expressions'] !== undefined;
   const hasPropertyFields = record['properties'] !== undefined;
   const supportsClassExpressions = ontologyProfileSupportsClassExpressions(profile);
+  const supportsIndividuals = ontologyProfileSupportsIndividuals(profile);
+  if (!supportsIndividuals) {
+    for (const field of [
+      'individuals',
+      'individual_same_as',
+      'individual_different_from',
+      'object_property_assertions',
+      'data_property_assertions',
+    ] as const) {
+      if (record[field] !== undefined) {
+        throw new OntologyDocumentError(
+          `Ontology document ${field} requires reasoning_profile "signet-owl-profile-v12" or later.`,
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    if (record['class_keys'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document class_keys requires reasoning_profile "signet-owl-profile-v12" or later.',
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+      );
+    }
+    if (record['disjoint_unions'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document disjoint_unions requires reasoning_profile "signet-owl-profile-v12" or later.',
+        'OWL_DISJOINT_UNION_UNSUPPORTED',
+      );
+    }
+  }
   if (!supportsClassExpressions) {
     if (hasV2Fields) {
       throw new OntologyDocumentError(
@@ -291,11 +377,54 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   const propertyKinds = new Map<string, OntologyPropertyKind>(
     properties.map((property) => [property.id, property.kind === 'data' ? 'data' : 'object']),
   );
+  const individuals = supportsIndividuals
+    ? parseIndividuals(record['individuals'], ids)
+    : [];
+  const individualIds = new Set(individuals.map((individual) => individual.id));
+  const individualSameAs = supportsIndividuals
+    ? parseIndividualPairs(record['individual_same_as'], individualIds, 'individual_same_as')
+    : [];
+  const individualDifferentFrom = supportsIndividuals
+    ? parseIndividualPairs(
+        record['individual_different_from'],
+        individualIds,
+        'individual_different_from',
+      )
+    : [];
+  const objectAssertions = supportsIndividuals
+    ? parseObjectAssertions(
+        record['object_property_assertions'],
+        individualIds,
+        propertyIds,
+        propertyKinds,
+      )
+    : [];
+  const dataAssertions = supportsIndividuals
+    ? parseDataAssertions(
+        record['data_property_assertions'],
+        individualIds,
+        propertyIds,
+        propertyKinds,
+      )
+    : [];
+  const classKeys = supportsIndividuals
+    ? parseClassKeys(record['class_keys'], ids, propertyIds)
+    : [];
+  const disjointUnions = supportsIndividuals
+    ? parseDisjointUnions(record['disjoint_unions'], ids)
+    : [];
+  if (objectAssertions.length + dataAssertions.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    throw new OntologyDocumentError(
+      `Ontology document exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
   const allowRestrictions = ontologyProfileSupportsObjectProperties(profile);
   const allowNested = ontologyProfileSupportsNestedExpressions(profile);
   const allowCardinality = ontologyProfileSupportsObjectCardinality(profile);
   const allowHasSelf = ontologyProfileSupportsHasSelf(profile);
   const allowDataProperties = ontologyProfileSupportsDataProperties(profile);
+  const allowIndividuals = ontologyProfileSupportsIndividuals(profile);
   const expressionBudget = { nodes: 0 };
   const equivalences = parseEquivalenceList(
     record['equivalences'],
@@ -309,6 +438,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     expressionBudget,
     propertyKinds,
     allowDataProperties,
+    individualIds,
+    allowIndividuals,
   );
   const subclassExpressions = parseSubclassExpressionList(
     record['subclass_expressions'],
@@ -322,7 +453,45 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     expressionBudget,
     propertyKinds,
     allowDataProperties,
+    individualIds,
+    allowIndividuals,
   );
+  const loweredEquivalences: OntologyEquivalence[] = [...equivalences];
+  const loweredDisjoint: Array<[string, string]> = [...parsedDisjoint];
+  for (const union of disjointUnions) {
+    if (loweredEquivalences.length + 1 > ONTOLOGY_MAX_EXPRESSIONS) {
+      throw new OntologyDocumentError(
+        `Ontology document exceeds the class-expression limit of ${ONTOLOGY_MAX_EXPRESSIONS}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    const pairCount = (union.members.length * (union.members.length - 1)) / 2;
+    if (loweredDisjoint.length + pairCount > ONTOLOGY_MAX_DISJOINT_PAIRS) {
+      throw new OntologyDocumentError(
+        `Ontology document exceeds the disjoint-pair limit of ${ONTOLOGY_MAX_DISJOINT_PAIRS}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    loweredEquivalences.push({
+      class_id: union.class_id,
+      expression: { type: 'union', members: union.members },
+    });
+    for (let leftIndex = 0; leftIndex < union.members.length; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < union.members.length; rightIndex += 1) {
+        loweredDisjoint.push([union.members[leftIndex]!, union.members[rightIndex]!]);
+      }
+    }
+  }
+  const individualFields = supportsIndividuals
+    ? {
+        individuals,
+        individual_same_as: individualSameAs,
+        individual_different_from: individualDifferentFrom,
+        object_property_assertions: objectAssertions,
+        data_property_assertions: dataAssertions,
+        class_keys: classKeys,
+      }
+    : {};
   if (!ontologyProfileSupportsImports(profile)) {
     if (record['imports'] !== undefined) {
       throw new OntologyDocumentError(
@@ -332,9 +501,9 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     return {
       kind,
       concepts: parsedConcepts,
-      disjoint: parsedDisjoint,
+      disjoint: loweredDisjoint,
       reasoning_profile: profile,
-      equivalences,
+      equivalences: loweredEquivalences,
       subclass_expressions: subclassExpressions,
     };
   }
@@ -342,12 +511,13 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   return {
     kind,
     concepts: parsedConcepts,
-    disjoint: parsedDisjoint,
+    disjoint: loweredDisjoint,
     reasoning_profile: profile,
-    equivalences,
+    equivalences: loweredEquivalences,
     subclass_expressions: subclassExpressions,
     imports,
     ...(ontologyProfileSupportsObjectProperties(profile) ? { properties } : {}),
+    ...individualFields,
   };
 }
 
@@ -407,11 +577,21 @@ function parseProperties(
     }
     const record = entry as Record<string, unknown>;
     const id = record['id'];
-    if (typeof id !== 'string' || id.length === 0 || /[\x00-\x1f\x7f]/.test(id)) {
+    if (
+      typeof id !== 'string' ||
+      id.length === 0 ||
+      /[\x00-\x1f\x7f]/.test(id) ||
+      !isWellFormedUnicode(id)
+    ) {
       throw new OntologyDocumentError(`Property at index ${index} requires a non-empty string id.`);
     }
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
       throw new OntologyDocumentError(`Property ${id} label must be a string.`);
+    }
+    if (typeof record['label'] === 'string' && !isWellFormedUnicode(record['label'])) {
+      throw new OntologyDocumentError(
+        `Property ${id} label must be well-formed Unicode.`,
+      );
     }
     const rawKind = record['kind'];
     let propertyKind: OntologyPropertyKind = 'object';
@@ -700,6 +880,389 @@ function parseProperties(
   return parsed;
 }
 
+function parseIndividuals(
+  raw: unknown,
+  conceptIds: Set<string>,
+): OntologyIndividual[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document individuals must be an array.');
+  }
+  if (raw.length > ONTOLOGY_MAX_INDIVIDUALS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_INDIVIDUALS} individuals.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  const seen = new Set<string>();
+  const individuals = raw.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Individual at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== 'id' && key !== 'types') {
+        throw new OntologyDocumentError(
+          `Individual at index ${index} has unexpected field ${key}.`,
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    const id = record['id'];
+    if (
+      typeof id !== 'string' ||
+      id.trim().length === 0 ||
+      /[\x00-\x1f\x7f]/.test(id) ||
+      !isWellFormedUnicode(id)
+    ) {
+      throw new OntologyDocumentError(
+        `Individual at index ${index} requires a non-empty string id.`,
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+      );
+    }
+    if (seen.has(id)) {
+      throw new OntologyDocumentError(
+        `Duplicate individual id: ${id}`,
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+      );
+    }
+    seen.add(id);
+    const rawTypes = record['types'];
+    if (rawTypes !== undefined && !Array.isArray(rawTypes)) {
+      throw new OntologyDocumentError(`Individual ${id} types must be an array of class ids.`);
+    }
+    const validatedTypes: string[] = [];
+    for (const type of rawTypes ?? []) {
+      if (typeof type !== 'string' || !conceptIds.has(type)) {
+        throw new OntologyDocumentError(
+          `Individual ${id} type references unknown concept: ${String(type)}`,
+          'OWL_UNKNOWN_CONCEPT',
+        );
+      }
+      validatedTypes.push(type);
+    }
+    const types = [...new Set(validatedTypes)].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    return {
+      id,
+      ...(types.length > 0 ? { types } : {}),
+    };
+  });
+  return individuals.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+}
+
+function parseIndividualPairs(
+  raw: unknown,
+  individualIds: Set<string>,
+  field: string,
+): Array<[string, string]> {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError(`Ontology document ${field} must be an array of individual pairs.`);
+  }
+  const byKey = new Map<string, [string, string]>();
+  raw.forEach((pair, index) => {
+    if (!Array.isArray(pair) || pair.length !== 2) {
+      throw new OntologyDocumentError(`${field} entry at index ${index} must be a pair of individual ids.`);
+    }
+    for (const id of pair) {
+      if (typeof id !== 'string' || !individualIds.has(id)) {
+        throw new OntologyDocumentError(
+          `${field} entry references unknown individual: ${String(id)}`,
+          'OWL_UNKNOWN_INDIVIDUAL',
+        );
+      }
+    }
+    const left = pair[0] as string;
+    const right = pair[1] as string;
+    const canonical: [string, string] = left <= right ? [left, right] : [right, left];
+    byKey.set(`${canonical[0]}\u0000${canonical[1]}`, canonical);
+  });
+  if (byKey.size > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    throw new OntologyDocumentError(
+      `Ontology document ${field} exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} entries.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
+}
+
+function parseObjectAssertions(
+  raw: unknown,
+  individualIds: Set<string>,
+  propertyIds: Set<string>,
+  propertyKinds: ReadonlyMap<string, OntologyPropertyKind>,
+): OntologyObjectAssertion[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document object_property_assertions must be an array.');
+  }
+  if (raw.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    throw new OntologyDocumentError(
+      `Ontology document object_property_assertions exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} entries.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return raw.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Object assertion at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== 'subject' && key !== 'property' && key !== 'object') {
+        throw new OntologyDocumentError(
+          `Object assertion at index ${index} has unexpected field ${key}.`,
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    const subject = record['subject'];
+    const property = record['property'];
+    const object = record['object'];
+    if (typeof subject !== 'string' || !individualIds.has(subject)) {
+      throw new OntologyDocumentError(
+        `Object assertion at index ${index} references unknown subject individual: ${String(subject)}`,
+        'OWL_UNKNOWN_INDIVIDUAL',
+      );
+    }
+    if (typeof object !== 'string' || !individualIds.has(object)) {
+      throw new OntologyDocumentError(
+        `Object assertion at index ${index} references unknown object individual: ${String(object)}`,
+        'OWL_UNKNOWN_INDIVIDUAL',
+      );
+    }
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(
+        `Object assertion at index ${index} references unknown property: ${String(property)}`,
+      );
+    }
+    if (propertyKinds.get(property) !== 'object') {
+      throw new OntologyDocumentError(
+        `OWL_PROPERTY_KIND_MISMATCH: Object assertion at index ${index} requires an object property: ${property}.`,
+        'OWL_PROPERTY_KIND_MISMATCH',
+      );
+    }
+    return { subject, property, object };
+  });
+}
+
+function parseDataAssertions(
+  raw: unknown,
+  individualIds: Set<string>,
+  propertyIds: Set<string>,
+  propertyKinds: ReadonlyMap<string, OntologyPropertyKind>,
+): OntologyDataAssertion[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document data_property_assertions must be an array.');
+  }
+  if (raw.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    throw new OntologyDocumentError(
+      `Ontology document data_property_assertions exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} entries.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return raw.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Data assertion at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== 'subject' && key !== 'property' && key !== 'value' && key !== 'datatype') {
+        if (key === 'language') {
+          throw new OntologyDocumentError(
+            `Data assertion at index ${index} language-tagged literals are not supported.`,
+            'OWL_DATA_VALUE_INVALID',
+          );
+        }
+        throw new OntologyDocumentError(
+          `Data assertion at index ${index} has unexpected field ${key}.`,
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    const subject = record['subject'];
+    const property = record['property'];
+    if (typeof subject !== 'string' || !individualIds.has(subject)) {
+      throw new OntologyDocumentError(
+        `Data assertion at index ${index} references unknown subject individual: ${String(subject)}`,
+        'OWL_UNKNOWN_INDIVIDUAL',
+      );
+    }
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(
+        `Data assertion at index ${index} references unknown property: ${String(property)}`,
+      );
+    }
+    if (propertyKinds.get(property) !== 'data') {
+      throw new OntologyDocumentError(
+        `OWL_PROPERTY_KIND_MISMATCH: Data assertion at index ${index} requires a data property: ${property}.`,
+        'OWL_PROPERTY_KIND_MISMATCH',
+      );
+    }
+    if (typeof record['datatype'] !== 'string') {
+      throw new OntologyDocumentError(
+        `Data assertion at index ${index} requires a datatype IRI string.`,
+        'OWL_DATA_VALUE_INVALID',
+      );
+    }
+    let literal: { value: string; datatype: string };
+    try {
+      literal = normalizeOntologyDataLiteral(record['value'], record['datatype'], `Data assertion at index ${index}`);
+    } catch (err) {
+      if (err instanceof OntologyDataError) {
+        throw new OntologyDocumentError(err.message, err.code);
+      }
+      throw err;
+    }
+    return {
+      subject,
+      property,
+      value: literal.value,
+      datatype: literal.datatype,
+    };
+  });
+}
+
+function parseClassKeys(
+  raw: unknown,
+  conceptIds: Set<string>,
+  propertyIds: Set<string>,
+): OntologyClassKey[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document class_keys must be an array.');
+  }
+  const byKey = new Map<string, OntologyClassKey>();
+  raw.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Class key at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== 'class_id' && key !== 'properties') {
+        throw new OntologyDocumentError(
+          `Class key at index ${index} has unexpected field ${key}.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    const classId = record['class_id'];
+    if (typeof classId !== 'string' || !conceptIds.has(classId)) {
+      throw new OntologyDocumentError(
+        `Class key at index ${index} references unknown class: ${String(classId)}`,
+      );
+    }
+    const properties = record['properties'];
+    if (!Array.isArray(properties) || properties.length === 0) {
+      throw new OntologyDocumentError(
+        `Class key for ${classId} requires a non-empty properties array.`,
+        'OWL_KEY_INVALID',
+      );
+    }
+    if (properties.length > ONTOLOGY_MAX_KEY_PROPERTIES) {
+      throw new OntologyDocumentError(
+        `Class key for ${classId} exceeds the limit of ${ONTOLOGY_MAX_KEY_PROPERTIES} properties.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    const normalized: string[] = [];
+    for (const property of properties) {
+      if (typeof property !== 'string' || !propertyIds.has(property)) {
+        throw new OntologyDocumentError(
+          `Class key for ${classId} references unknown property: ${String(property)}`,
+        );
+      }
+      normalized.push(property);
+    }
+    const sortedProperties = [...new Set(normalized)].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    byKey.set(`${classId}\u0000${sortedProperties.join('\u0000')}`, {
+      class_id: classId,
+      properties: sortedProperties,
+    });
+  });
+  if (byKey.size > ONTOLOGY_MAX_CLASS_KEYS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} class key axioms.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
+}
+
+function parseDisjointUnions(
+  raw: unknown,
+  conceptIds: Set<string>,
+): OntologyDisjointUnion[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document disjoint_unions must be an array.');
+  }
+  const byKey = new Map<string, OntologyDisjointUnion>();
+  raw.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Disjoint union at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key !== 'class_id' && key !== 'members') {
+        throw new OntologyDocumentError(
+          `Disjoint union at index ${index} has unexpected field ${key}.`,
+          'OWL_DISJOINT_UNION_UNSUPPORTED',
+        );
+      }
+    }
+    const classId = record['class_id'];
+    if (typeof classId !== 'string' || !conceptIds.has(classId)) {
+      throw new OntologyDocumentError(
+        `Disjoint union at index ${index} references unknown class: ${String(classId)}`,
+      );
+    }
+    const members = record['members'];
+    if (!Array.isArray(members) || members.length < 2) {
+      throw new OntologyDocumentError(
+        `Disjoint union for ${classId} requires at least two member classes.`,
+        'OWL_DISJOINT_UNION_INVALID',
+      );
+    }
+    if (members.length > ONTOLOGY_MAX_CONCEPTS) {
+      throw new OntologyDocumentError(
+        `Disjoint union for ${classId} exceeds the member limit of ${ONTOLOGY_MAX_CONCEPTS}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    const ids: string[] = [];
+    for (const member of members) {
+      if (typeof member !== 'string' || !conceptIds.has(member)) {
+        throw new OntologyDocumentError(
+          `Disjoint union for ${classId} references unknown class: ${String(member)}`,
+        );
+      }
+      ids.push(member);
+    }
+    const unique = [...new Set(ids)].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    if (unique.length < 2 || unique.length !== ids.length || unique.includes(classId)) {
+      throw new OntologyDocumentError(
+        `Disjoint union for ${classId} requires at least two distinct member classes and cannot include itself.`,
+        'OWL_DISJOINT_UNION_INVALID',
+      );
+    }
+    byKey.set(`${classId}\u0000${unique.join('\u0000')}`, { class_id: classId, members: unique });
+  });
+  if (byKey.size > ONTOLOGY_MAX_CLASS_KEYS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} disjoint union axioms.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
+}
+
 function parseEquivalenceList(
   raw: unknown,
   ids: Set<string>,
@@ -712,6 +1275,8 @@ function parseEquivalenceList(
   budget: { nodes: number } = { nodes: 0 },
   propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
   allowDataProperties = false,
+  individualIds: ReadonlySet<string> = new Set(),
+  allowIndividuals = false,
 ): OntologyEquivalence[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -741,6 +1306,8 @@ function parseEquivalenceList(
         budget,
         propertyKinds,
         allowDataProperties,
+        individualIds,
+        allowIndividuals,
       ),
     };
   });
@@ -758,6 +1325,8 @@ function parseSubclassExpressionList(
   budget: { nodes: number } = { nodes: 0 },
   propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
   allowDataProperties = false,
+  individualIds: ReadonlySet<string> = new Set(),
+  allowIndividuals = false,
 ): OntologySubclassExpression[] {
   return parseEquivalenceList(
     raw,
@@ -771,6 +1340,8 @@ function parseSubclassExpressionList(
     budget,
     propertyKinds,
     allowDataProperties,
+    individualIds,
+    allowIndividuals,
   );
 }
 
@@ -787,6 +1358,8 @@ function parseClassExpression(
   budget: { nodes: number } = { nodes: 0 },
   propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
   allowDataProperties = false,
+  individualIds: ReadonlySet<string> = new Set(),
+  allowIndividuals = false,
 ): OntologyClassExpression {
   budget.nodes += 1;
   if (budget.nodes > ONTOLOGY_MAX_NESTED_EXPRESSION_NODES) {
@@ -846,6 +1419,8 @@ function parseClassExpression(
         budget,
         propertyKinds,
         allowDataProperties,
+        individualIds,
+        allowIndividuals,
       ),
     };
   }
@@ -902,6 +1477,8 @@ function parseClassExpression(
         budget,
         propertyKinds,
         allowDataProperties,
+        individualIds,
+        allowIndividuals,
       ),
     );
     return type === 'union'
@@ -1005,6 +1582,8 @@ function parseClassExpression(
         budget,
         propertyKinds,
         allowDataProperties,
+        individualIds,
+        allowIndividuals,
       ),
     };
   }
@@ -1142,8 +1721,72 @@ function parseClassExpression(
       ...(datatype !== undefined ? { datatype } : {}),
     };
   }
+  if (type === 'objectHasValue' || type === 'oneOf') {
+    if (!allowIndividuals) {
+      throw new OntologyDocumentError(
+        `${context} ${type === 'oneOf' ? 'oneOf' : 'objectHasValue'} expression requires reasoning_profile "signet-owl-profile-v12" or later.`,
+        type === 'oneOf' ? 'OWL_ONE_OF_UNSUPPORTED' : 'OWL_RESTRICTION_UNSUPPORTED',
+      );
+    }
+    if (type === 'objectHasValue') {
+      for (const key of Object.keys(record)) {
+        if (!['type', 'property', 'individual'].includes(key)) {
+          throw new OntologyDocumentError(
+            `${context} objectHasValue expression has unexpected field ${key}.`,
+            'OWL_RESTRICTION_INVALID',
+          );
+        }
+      }
+      const property = requireExpressionProperty(record['property'], 'objectHasValue', 'object');
+      const individual = record['individual'];
+      if (typeof individual !== 'string' || !individualIds.has(individual)) {
+        throw new OntologyDocumentError(
+          `${context} objectHasValue references unknown individual: ${String(individual)}`,
+          'OWL_UNKNOWN_INDIVIDUAL',
+        );
+      }
+      return { type: 'objectHasValue', property, individual };
+    }
+    for (const key of Object.keys(record)) {
+      if (!['type', 'individuals'].includes(key)) {
+        throw new OntologyDocumentError(
+          `${context} oneOf expression has unexpected field ${key}.`,
+          'OWL_ONE_OF_UNSUPPORTED',
+        );
+      }
+    }
+    const rawIndividuals = record['individuals'];
+    if (!Array.isArray(rawIndividuals) || rawIndividuals.length === 0) {
+      throw new OntologyDocumentError(
+        `${context} oneOf requires a non-empty individuals array.`,
+        'OWL_ONE_OF_UNSUPPORTED',
+      );
+    }
+    if (rawIndividuals.length > ONTOLOGY_MAX_INDIVIDUALS) {
+      throw new OntologyDocumentError(
+        `${context} oneOf exceeds the individual limit of ${ONTOLOGY_MAX_INDIVIDUALS}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    const individuals: string[] = [];
+    for (const individual of rawIndividuals) {
+      if (typeof individual !== 'string' || !individualIds.has(individual)) {
+        throw new OntologyDocumentError(
+          `${context} oneOf references unknown individual: ${String(individual)}`,
+          'OWL_UNKNOWN_INDIVIDUAL',
+        );
+      }
+      individuals.push(individual);
+    }
+    return {
+      type: 'oneOf',
+      individuals: [...new Set(individuals)].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      ),
+    };
+  }
   throw new OntologyDocumentError(
-    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', restriction' : ''}${allowHasSelf ? ', hasSelf' : ''}${allowCardinality ? ', or cardinality' : ''}${allowDataProperties ? ', or a data restriction expression' : ''}.`,
+    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', restriction' : ''}${allowHasSelf ? ', hasSelf' : ''}${allowCardinality ? ', or cardinality' : ''}${allowDataProperties ? ', or a data restriction expression' : ''}${allowIndividuals ? ', or an individual class expression' : ''}.`,
   );
 }
 
@@ -1157,7 +1800,12 @@ function parseConcept(
   }
   const record = raw as Record<string, unknown>;
   const id = record['id'];
-  if (typeof id !== 'string' || id.length === 0) {
+  if (
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    /[\x00-\x1f\x7f]/.test(id) ||
+    !isWellFormedUnicode(id)
+  ) {
     throw new OntologyDocumentError(`Concept at index ${index} requires a non-empty string id.`);
   }
   const parents = record['parents'];
@@ -1179,7 +1827,8 @@ function parseConcept(
         (alias) =>
           typeof alias !== 'string' ||
           alias.trim().length === 0 ||
-          alias.length > 1000,
+          alias.length > 1000 ||
+          !isWellFormedUnicode(alias),
       )
     ) {
       throw new OntologyDocumentError(
@@ -1187,6 +1836,11 @@ function parseConcept(
       );
     }
     aliases = rawAliases as string[];
+  }
+  if (typeof record['label'] === 'string' && !isWellFormedUnicode(record['label'])) {
+    throw new OntologyDocumentError(
+      `Concept ${id} label must be well-formed Unicode.`,
+    );
   }
   return {
     id,

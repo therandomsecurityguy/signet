@@ -2195,7 +2195,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v8'
   | 'signet-owl-profile-v9'
   | 'signet-owl-profile-v10'
-  | 'signet-owl-profile-v11';
+  | 'signet-owl-profile-v11'
+  | 'signet-owl-profile-v12';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2207,6 +2208,12 @@ export type OntologyNormalizedAxiomCounts = {
   properties?: number;
   /** Profile v4 only. */
   property_restrictions?: number;
+  /** Profile v12 only. */
+  individuals?: number;
+  /** Profile v12 only (object + data property assertions). */
+  individual_assertions?: number;
+  /** Profile v12 only. */
+  class_keys?: number;
 };
 
 export type CreateOntologyPackageInput = {
@@ -2350,7 +2357,39 @@ export type OntologyDriftClassExpression =
       kind: 'min' | 'max' | 'exact';
       value: number;
       datatype?: string;
+    }
+  | {
+      type: 'objectHasValue';
+      property: string;
+      individual: string;
+    }
+  | {
+      type: 'oneOf';
+      individuals: string[];
     };
+
+export type OntologyDriftIndividualDefinition = {
+  id: string;
+  types: string[];
+};
+
+export type OntologyDriftObjectAssertion = {
+  subject: string;
+  property: string;
+  object: string;
+};
+
+export type OntologyDriftDataAssertion = {
+  subject: string;
+  property: string;
+  value: string;
+  datatype: string;
+};
+
+export type OntologyDriftClassKey = {
+  class_id: string;
+  properties: string[];
+};
 
 export type OntologyDriftPropertyDefinition = {
   id: string;
@@ -2421,6 +2460,24 @@ export type OntologyDriftChanges = {
     base: OntologyDriftPropertyDefinition;
     target: OntologyDriftPropertyDefinition;
   }>;
+  /** Present for profile v12 comparisons only. */
+  added_individuals?: OntologyDriftIndividualDefinition[];
+  removed_individuals?: OntologyDriftIndividualDefinition[];
+  changed_individuals?: Array<{
+    individual_id: string;
+    base: OntologyDriftIndividualDefinition;
+    target: OntologyDriftIndividualDefinition;
+  }>;
+  added_individual_same_as?: Array<[string, string]>;
+  removed_individual_same_as?: Array<[string, string]>;
+  added_individual_different_from?: Array<[string, string]>;
+  removed_individual_different_from?: Array<[string, string]>;
+  added_object_property_assertions?: OntologyDriftObjectAssertion[];
+  removed_object_property_assertions?: OntologyDriftObjectAssertion[];
+  added_data_property_assertions?: OntologyDriftDataAssertion[];
+  removed_data_property_assertions?: OntologyDriftDataAssertion[];
+  added_class_keys?: OntologyDriftClassKey[];
+  removed_class_keys?: OntologyDriftClassKey[];
 };
 
 export type OntologyDriftChangeCounts = {
@@ -2439,6 +2496,19 @@ export type OntologyDriftChangeCounts = {
   added_properties?: number;
   removed_properties?: number;
   changed_properties?: number;
+  added_individuals?: number;
+  removed_individuals?: number;
+  changed_individuals?: number;
+  added_individual_same_as?: number;
+  removed_individual_same_as?: number;
+  added_individual_different_from?: number;
+  removed_individual_different_from?: number;
+  added_object_property_assertions?: number;
+  removed_object_property_assertions?: number;
+  added_data_property_assertions?: number;
+  removed_data_property_assertions?: number;
+  added_class_keys?: number;
+  removed_class_keys?: number;
 };
 
 export type RegistryOntologyDriftReport = {

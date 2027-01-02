@@ -96,8 +96,10 @@ The governance scenario covers:
    `signet-owl-profile-v9` property-disjointness/property-chain package, and
    `signet-owl-profile-v10` cardinality/`hasSelf` package,
    `signet-owl-profile-v11` data-property/data-restriction package (exposed
-   profiles/counts/imports and canonical digests, re-read after reopen), and
-   fail-closed rejection of an unsatisfiable profile v2 ontology
+   profiles/counts/imports and canonical digests, re-read after reopen),
+   `signet-owl-profile-v12` named-individual/assertion/hasValue/hasKey package
+   (exposed profile/individual counts and canonical digest, re-read after
+   reopen), and fail-closed rejection of an unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates
 4. skill draft creation with capability claims and bound governance metadata,

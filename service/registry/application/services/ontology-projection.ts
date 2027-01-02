@@ -32,6 +32,7 @@ import {
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
 import { formatOntologyImportRef } from './ontology-imports.js';
+import { ontologyProfileSupportsIndividuals } from './ontology-profiles.js';
 import { computeCanonicalRdf } from './rdf-projection.js';
 import { dedupeAndSortTriples, triplesToNQuads, RDF_TYPE_IRI, type RdfTriple } from './rdf-triples.js';
 import type { OntologyClassExpression, OntologyDocument } from './ontology-validator.js';
@@ -61,6 +62,10 @@ export function ontologyConceptIri(id: string): string {
 
 export function ontologyPropertyIri(id: string): string {
   return `urn:sg:property-definition:${encodeURIComponent(id)}`;
+}
+
+export function ontologyIndividualIri(id: string): string {
+  return `urn:sg:individual:${encodeURIComponent(id)}`;
 }
 
 function classExpressionSkolemIri(expression: OntologyClassExpression): string {
@@ -209,6 +214,41 @@ function pushExpressionTriples(
     pushExpressionTriples(term, triples, projected);
     return classExpressionSkolemIri(term);
   };
+  if (expression.type === 'objectHasValue') {
+    triples.push({
+      subject: expressionIri,
+      predicate: RDF_TYPE_IRI,
+      object: { kind: 'iri', value: `${OWL_NS}Restriction` },
+    });
+    triples.push({
+      subject: expressionIri,
+      predicate: `${OWL_NS}onProperty`,
+      object: { kind: 'iri', value: ontologyPropertyIri(expression.property) },
+    });
+    triples.push({
+      subject: expressionIri,
+      predicate: `${OWL_NS}hasValue`,
+      object: { kind: 'iri', value: ontologyIndividualIri(expression.individual) },
+    });
+    return;
+  }
+  if (expression.type === 'oneOf') {
+    triples.push({
+      subject: expressionIri,
+      predicate: RDF_TYPE_IRI,
+      object: { kind: 'iri', value: `${OWL_NS}Class` },
+    });
+    const headIri = pushIriListTriples(
+      expression.individuals.map((individual) => ontologyIndividualIri(individual)),
+      triples,
+    );
+    triples.push({
+      subject: expressionIri,
+      predicate: `${OWL_NS}oneOf`,
+      object: { kind: 'iri', value: headIri },
+    });
+    return;
+  }
   if (expression.type === 'restriction') {
     triples.push({
       subject: expressionIri,
@@ -250,6 +290,9 @@ function pushExpressionTriples(
         value: 'id' in expression ? ontologyConceptIri(expression.id) : termIri(expression.operand),
       },
     });
+    return;
+  }
+  if (expression.type !== 'union' && expression.type !== 'intersection') {
     return;
   }
   const predicate = expression.type === 'union' ? `${OWL_NS}unionOf` : `${OWL_NS}intersectionOf`;
@@ -498,6 +541,71 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
       predicate: `${OWL_NS}disjointWith`,
       object: { kind: 'iri', value: ontologyConceptIri(right) },
     });
+  }
+
+  if (ontologyProfileSupportsIndividuals(normalized.reasoning_profile)) {
+    for (const individual of normalized.individuals ?? []) {
+      const iri = ontologyIndividualIri(individual.id);
+      triples.push({
+        subject: iri,
+        predicate: RDF_TYPE_IRI,
+        object: { kind: 'iri', value: `${OWL_NS}NamedIndividual` },
+      });
+      for (const type of [...individual.types].sort()) {
+        triples.push({
+          subject: iri,
+          predicate: RDF_TYPE_IRI,
+          object: { kind: 'iri', value: ontologyConceptIri(type) },
+        });
+      }
+    }
+    const pairTriples = (
+      pairs: Array<[string, string]>,
+      predicate: string,
+    ): void => {
+      const keys = new Set<string>();
+      for (const [left, right] of pairs) {
+        const pair: [string, string] = left < right ? [left, right] : [right, left];
+        keys.add(JSON.stringify(pair));
+      }
+      for (const key of [...keys].sort()) {
+        const [left, right] = JSON.parse(key) as [string, string];
+        triples.push({
+          subject: ontologyIndividualIri(left),
+          predicate,
+          object: { kind: 'iri', value: ontologyIndividualIri(right) },
+        });
+      }
+    };
+    pairTriples(normalized.individual_same_as ?? [], `${OWL_NS}sameAs`);
+    pairTriples(normalized.individual_different_from ?? [], `${OWL_NS}differentFrom`);
+    for (const assertion of normalized.object_property_assertions ?? []) {
+      triples.push({
+        subject: ontologyIndividualIri(assertion.subject),
+        predicate: ontologyPropertyIri(assertion.property),
+        object: { kind: 'iri', value: ontologyIndividualIri(assertion.object) },
+      });
+    }
+    for (const assertion of normalized.data_property_assertions ?? []) {
+      triples.push({
+        subject: ontologyIndividualIri(assertion.subject),
+        predicate: ontologyPropertyIri(assertion.property),
+        object: {
+          kind: 'literal',
+          value: assertion.value,
+          datatype: assertion.datatype,
+        },
+      });
+    }
+    for (const key of normalized.class_keys ?? []) {
+      const memberIris = key.properties.map((property) => ontologyPropertyIri(property));
+      const headIri = pushIriListTriples(memberIris, triples);
+      triples.push({
+        subject: ontologyConceptIri(key.class_id),
+        predicate: `${OWL_NS}hasKey`,
+        object: { kind: 'iri', value: headIri },
+      });
+    }
   }
 
   return dedupeAndSortTriples(triples);

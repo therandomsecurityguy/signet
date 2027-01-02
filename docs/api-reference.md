@@ -975,7 +975,7 @@ Ontology packages come in two authoring formats:
 - **Legacy JSON documents** (omit `ontology_format`): `{ kind:
   "registry_shape" | "skill_area", concepts: [{ id, label?, parents? }],
   disjoint: [[a, b]] }` — the kind lives inside the document. Profiles
-  v2–v11 legacy documents may set `reasoning_profile` with
+  v2–v12 legacy documents may set `reasoning_profile` with
   `equivalences: [{ class_id, expression }]` and
   `subclass_expressions: [{ class_id, expression }]`; v3+ add
   `imports: [{ ontology_version, sha256 }]`; v4+ add
@@ -998,7 +998,16 @@ Ontology packages come in two authoring formats:
   `FunctionalProperty`, plus expression forms
   `{ type: "dataRestriction", property, quantifier: "some" | "all", datatype }`,
   `{ type: "dataHasValue", property, value, datatype }`, and
-  `{ type: "dataCardinality", property, kind: "min" | "max" | "exact", value, datatype? }`.
+  `{ type: "dataCardinality", property, kind: "min" | "max" | "exact", value, datatype? }`;
+  v12 adds named individuals (`individuals: [{ id, types? }]`),
+  `individual_same_as`/`individual_different_from` pairs,
+  `object_property_assertions: [{ subject, property, object }]`,
+  `data_property_assertions: [{ subject, property, value, datatype }]`,
+  `class_keys: [{ class_id, properties }]`, `disjoint_unions: [{ class_id, members }]`,
+  and expression forms `{ type: "objectHasValue", property, individual }` and
+  `{ type: "oneOf", individuals }`. Individual/assertion/key fields are
+  refused on pre-v12 profiles with stable codes; `disjoint_unions` is lowered
+  during parsing to a union equivalence plus pairwise disjointness.
 - **Authored OWL Turtle** (`ontology_format: "owl-turtle"`, `ontology` is
   a Turtle string, `ontology_kind` required, optional `reasoning_profile`):
   - `signet-owl-profile-v1` is the default and historical subset —
@@ -1093,17 +1102,49 @@ Ontology packages come in two authoring formats:
     writer round-trip, drift, and imports preserving property kinds;
     `OWL_DATA_RANGE_UNSUPPORTED`/`OWL_DATA_VALUE_INVALID`/
     `OWL_PROPERTY_KIND_MISMATCH` fail-closed boundaries.
+  - `signet-owl-profile-v12` adds bounded named `owl:NamedIndividual` declarations
+    (optional `urn:sg:property:individual-id` override), individual class types,
+    object/data property assertions, `owl:sameAs`/`owl:differentFrom`, anonymous
+    `owl:AllDifferent` (`owl:members`/`owl:distinctMembers`), object `owl:hasValue`
+    restrictions with named individual targets, `owl:oneOf` expressions,
+    `owl:hasKey` class keys (1–16 properties), and `owl:disjointUnionOf`
+    (lowered to union equivalence + pairwise disjointness), plus imported
+    individual IRI resolution. Bounded individual reasoning closes
+    sameAs groups, assertions, property characteristics/chains, `objectHasValue`/
+    `oneOf` consequences (including reverse `some`/data/`hasSelf`/minimum
+    cardinality equivalences with forced-distinct counting for cardinality ≥2,
+    `min 0` top-class semantics, sound exact/max reverse inference only with a
+    known upper bound (including subproperty-propagated maxima and
+    universal/effective-range-combined qualified maxima), and
+    compatibility-aware no-unique-name
+    `oneOf` satisfiability re-evaluated with final inferred types and final
+    forced-merge groups/propagated `differentFrom`), domain/range/
+    universals (including qualified `hasValue` maxima and full declared,
+    domain/range, and individual-inferred target types at class level with
+    post-reasoning fixpoint propagation to dependent classes and individuals),
+    cross-subproperty data universal constraints, batched
+    functional/cardinality/key merges, existential/data restrictions, and class
+    keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; unpaired-surrogate
+    ids, labels, aliases, authored IRIs, and literal values are rejected;
+    control characters are rejected in concept/property/individual ids, and
+    imported class/property/individual maps reject both IRI→id and id→IRI
+    collisions.
+    Individual limits are 512 individuals, 8,192 deduplicated
+    assertions/edges/pairs, 256 deduplicated class keys, 16 key properties, and
+    1,024 rounds. Canonical projection/writer/drift include individuals,
+    assertions, pairs, class keys, and `objectHasValue`/`oneOf` expressions.
   All profiles refuse everything outside their subset (`docs/owl-profiles.md`
   refusal matrix); imports may only target packages whose profile rank is ≤
   the root (`ONTOLOGY_IMPORT_PROFILE_MISMATCH` otherwise). Registration fails
   closed with `ONTOLOGY_PACKAGE_INVALID` when any declared class is
   unsatisfiable under the bounded normalized closure (or merged imported
-  semantics). Property key axioms, annotation properties, datatypes outside
-  the bounded four-type data fragment, data-property object-only axioms,
-  object `owl:hasValue`, `owl:oneOf`/`owl:disjointUnionOf`, individuals, SKOS
-  terms outside the bounded mapping, nested expressions beyond v7 bounds,
-  incomplete role interactions outside the bounded v8/v9/v10/v11 rules, and
-  network imports remain refused with stable codes.
+  semantics), and v12 individual reasoning contradictions fail closed with
+  `OWL_INDIVIDUAL_INCONSISTENT`. Annotation properties, datatypes outside the
+  bounded four-type data fragment, data-property object-only axioms,
+  individual labels/annotations, unbounded SKOS terms outside the bounded
+  mapping, nested expressions beyond v7 bounds, incomplete role/individual
+  interactions outside the bounded v8/v9/v10/v11/v12 rules, and network
+  imports remain refused with stable codes.
   `reasoning_profile` is rejected on legacy JSON registration
   (`VALIDATION_ERROR`, 400); use the document-level field there.
   Concept ids default to class-IRI local names; ambiguous ids are refused.
@@ -1112,32 +1153,38 @@ Details include `ontology_format`, `reasoning_profile`,
 `normalized_axiom_counts` (`concepts`, `subclass_relationships`,
 `disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4+
 `properties`/`property_restrictions` counting object and data
-properties/restrictions), `imports` (sorted local
+properties/restrictions, and v12+ `individuals`/`individual_assertions`/
+`class_keys`), `imports` (sorted local
 `version@sha256:<hex>` refs for v3+; empty for v1/v2),
 `canonical_rdf_sha256` (RDFC-1.0 digest over the format-independent semantic
 projection — equivalent JSON and OWL documents and profiles for the same
-semantics digest identically; v2–v11 expressions/lists use deterministic
+semantics digest identically; v2–v12 expressions/lists use deterministic
 `urn:sg:class-expression:`/`urn:sg:rdf-list:` skolem IRIs, v4+ properties
 use `urn:sg:property-definition:` IRIs, v5 aliases project as `skos:altLabel`,
 v6 equivalent properties as `owl:equivalentProperty`, v7 nested
 expressions project recursively, v8 projects characteristic classes and
 `owl:inverseOf` pairs, v9 projects `owl:propertyDisjointWith` pairs and
 `owl:propertyChainAxiom` RDF lists, v10 projects `owl:hasSelf` and
-cardinality/`owl:onClass` restrictions, and v11 projects `owl:DatatypeProperty`
+cardinality/`owl:onClass` restrictions, v11 projects `owl:DatatypeProperty`
 nodes/datatype ranges, typed `owl:hasValue` literals, and `owl:onDataRange`
-cardinalities) and `canonical_rdf_artifact_urn`
-(fetch via `GET /v1/artifacts/{sha256}`). Profile v2–v11 validation-report
+cardinalities, and v12 projects `urn:sg:individual:` nodes/class types,
+`owl:sameAs`/`owl:differentFrom`, assertion triples, and `owl:hasKey` RDF lists)
+and `canonical_rdf_artifact_urn`
+(fetch via `GET /v1/artifacts/{sha256}`). Profile v2–v12 validation-report
 ontology layers add `ontology_reasoning_profile`,
 `ontology_normalized_axiom_counts`, and `ontology_normalized_model_sha256`.
-Profile v2–v11 drift comparisons add `reasoning_profile_changed`, optional
+Profile v2–v12 drift comparisons add `reasoning_profile_changed`, optional
 `added_equivalences`/`removed_equivalences`/
 `added_subclass_expressions`/`removed_subclass_expressions`, v5+
-`alias_changes`, and v4+ `added_properties`/`removed_properties`/
+`alias_changes`, v4+ `added_properties`/`removed_properties`/
 `changed_properties` (including property `kind`, equivalent property lists,
 and v8 `inverse_of`/`characteristics`/`disjoint_properties`/`property_chains`
-fields) change categories/counts; v10 recursive expression changes include
-`hasSelf`/`cardinality`, and v11 adds data expressions/property kinds; nested v7
-expressions in drift responses are recursive; legacy v1 drift responses keep their exact historical shape. Full profile semantics, limits,
+fields) change categories/counts, v10 recursive expression changes include
+`hasSelf`/`cardinality`, v11 adds data expressions/property kinds, and v12
+adds individual/assertion/pair/class-key change categories and
+`objectHasValue`/`oneOf` expression shapes; nested v7 expressions in drift
+responses are recursive; legacy v1 drift responses keep their exact
+historical shape. Full profile semantics, limits,
 refusal codes, and writer/promotion behavior are documented in
 `docs/owl-profiles.md`.
 
