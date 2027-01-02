@@ -6,8 +6,8 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
 export type PutArtifactInput = {
@@ -169,9 +169,16 @@ export class FsCasArtifactStore implements ArtifactStore {
   async put(input: PutArtifactInput): Promise<ArtifactRecord> {
     const sha256 = sha256Hex(input.bytes);
     const objectPath = this.objectPath(sha256);
+    const tempPath = `${objectPath}.${process.pid}.${randomUUID()}.tmp`;
 
     await mkdir(path.dirname(objectPath), { recursive: true });
-    await writeFile(objectPath, input.bytes);
+    try {
+      await writeFile(tempPath, input.bytes);
+      await rename(tempPath, objectPath);
+    } catch (err) {
+      await unlink(tempPath).catch(() => undefined);
+      throw err;
+    }
 
     const st = await stat(objectPath);
 
