@@ -409,6 +409,16 @@ ex:v a sh:SPARQLSelectValidator ;
   sh:nodeByExpression sh:this .
 `;
     expect(turtleShapesRequireShaclRuntime(nodeByExpressionOnly)).toBe(true);
+    const customFunction = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:L a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
+<urn:sg:shape:u> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:L "x" ] .
+`;
+    expect(turtleShapesRequireShaclRuntime(customFunction)).toBe(true);
   });
 
   it('accepts rules, SPARQL functions, and custom constraint components', () => {
@@ -468,6 +478,7 @@ ex:isLong a sh:SPARQLFunction ;
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix ex: <urn:example:> .
+@prefix exfn: <urn:example:fn#> .
 ex:isTwo a sh:SPARQLFunction ;
   sh:parameter [ sh:path <urn:example:fn#arg> ] ;
   sh:returnType xsd:boolean ;
@@ -502,12 +513,24 @@ ex:isTwo a sh:SPARQLFunction ;
   sh:expression [ shnex:conformsToShape ( sh:this sh:this ) ] ;
   sh:expression [ shnex:conformsToShape ( sh:this ( <urn:example:ApprovedShape> ) ) ] ;
   sh:expression [ shnex:conformsToShape ( sh:this <urn:example:FilterClassShape> ) ] ;
+  sh:expression [ exfn:input [ shnex:pathValues <urn:sg:property:score> ] ] ;
+  sh:expression [ exfn:firstArg ( "a" "b" ) ] ;
+  sh:expression [ exfn:firstArg "solo" ] ;
+  sh:expression [ exfn:firstArg () ] ;
+  sh:expression [ shnex:arg exfn:input ] ;
+  sh:expression [ shnex:arg 0 ] ;
   sh:nodeByExpression [ shnex:pathValues <urn:sg:property:required_shape> ] ;
   sh:property [ sh:path <urn:sg:property:description> ; sh:nodeByExpression [ shnex:instancesOf <urn:example:Thing> ] ] ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
 <urn:example:ApprovedShape> a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] .
 <urn:example:FilterClassShape> a sh:NodeShape ; sh:class <urn:example:ClassTargetShape> .
 <urn:example:ClassTargetShape> a sh:NodeShape ; sh:targetClass <urn:example:Thing> .
+exfn:countArg a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path exfn:input ; sh:keyParameter true ] ;
+  sh:bodyExpression [ shnex:count [ shnex:arg exfn:input ] ] .
+exfn:firstArg a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 2 });
   });
@@ -716,7 +739,7 @@ ex:isTwo a sh:SPARQLFunction ;
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   shnex:count <urn:sg:property:a> .
 `,
-        /must appear inside a supported sh:expression, sh:nodeByExpression, or sh:TripleRule/,
+        /must appear inside a supported sh:expression, sh:nodeByExpression, sh:bodyExpression, or sh:TripleRule/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -799,10 +822,234 @@ ${Array.from({ length: 65 }, () => '  sh:nodeByExpression [ shnex:pathValues <ur
 `,
         /exactly shnex:sum and no other expression predicates/,
       ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
+<urn:example:BadFn> sh:bodyExpression sh:this .
+`,
+        /sh:bodyExpression is only supported on custom named\/list parameter expression function IRIs/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:p ] ;
+  sh:bodyExpression sh:this .
+`,
+        /must declare at least one key parameter/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:A a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+ex:B a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+`,
+        /key parameter urn:example:fn#key is declared by more than one function/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path sh:message ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+`,
+        /must not use a reserved namespace/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter "yes" ] ;
+  sh:bodyExpression sh:this .
+`,
+        /sh:keyParameter must be an xsd:boolean literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction, sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+`,
+        /cannot be both named-parameter and list-parameter/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:SPARQLFunction, sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:select "SELECT ?result WHERE { BIND(true AS ?result) }" ;
+  sh:bodyExpression sh:this .
+`,
+        /cannot also be a sh:SPARQLFunction/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path <urn:example:/bad> ] ;
+  sh:bodyExpression sh:this .
+`,
+        /parameter path must be shnex:argN/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:key "a" ; ex:extra "b" ] .
+`,
+        /uses undeclared parameter predicate/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:key "a" ; ex:key "b" ] .
+`,
+        /must provide exactly one value per parameter/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:A a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:keyA ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+ex:B a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:keyB ; sh:keyParameter true ] ;
+  sh:bodyExpression sh:this .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:keyA "a" ; ex:keyB "b" ] .
+`,
+        /cannot combine key parameters from multiple functions/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:arg "not-a-key" ] .
+`,
+        /shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+ex:L a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:L [ rdf:first "a" ; rdf:rest rdf:nil ; ex:extra "x" ] ] .
+`,
+        /node may declare only rdf:first and rdf:rest/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:F a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:key ; sh:keyParameter true ] ;
+  sh:bodyExpression [ sh:path <urn:example:foreign> ] .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:key "a" ] .
+`,
+        /path IRIs must use urn:sg:property:/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:L a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:L "a" ; sh:message "not allowed on list call" ] .
+`,
+        /custom list parameter expression must be a blank node with exactly one function call triple/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ex: <urn:example:fn#> .
+ex:L a sh:ListParameterExpressionFunction ;
+  sh:parameter [ sh:path shnex:arg0 ] ;
+  sh:bodyExpression [ shnex:arg 0 ] .
+_:l1 rdf:first "a" ; rdf:rest _:l2 .
+_:l2 rdf:first "b" ; rdf:rest rdf:nil ; ex:extra "x" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:L _:l1 ] .
+`,
+        /RDF list cells must declare only rdf:first and rdf:rest/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:arg -1 ] .
+`,
+        /shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<http://www.w3.org/ns/shacl#path> a sh:ListParameterExpressionFunction ;
+  sh:bodyExpression "custom" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path <urn:sg:property:a> ] .
+`,
+        /Custom node expression function .* must not use a reserved namespace/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:recursive a sh:NamedParameterExpressionFunction ;
+  sh:parameter [ sh:path ex:recurse ; sh:keyParameter true ] ;
+  sh:bodyExpression [ ex:recurse "x" ] .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:recurse "x" ] .
+`,
+        /Custom node expression function call cycle detected/,
+      ],
     ];
     for (const [turtle, pattern] of cases) {
       expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 40)).toThrow(pattern);
     }
+
+    const customChain = Array.from({ length: 17 }, (_, index) => {
+      const body = index === 16 ? 'sh:this' : `[ ex:chain${index + 1} "x" ]`;
+      return `ex:chain${index} a sh:ListParameterExpressionFunction ; sh:bodyExpression ${body} .`;
+    }).join('\n');
+    expect(() =>
+      parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+${customChain}
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:chain0 "x" ] .
+`),
+    ).toThrow(/Custom node expression function call depth exceeds the 16-level limit/);
 
     const shnexChain = (depth: number, leaf: string): string => {
       let expression = leaf;
@@ -917,7 +1164,7 @@ _:n0 shnex:exists [ shnex:pathValues <urn:sg:property:approved> ] .
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ ex:missing ( sh:this ) ] .
 `,
@@ -953,7 +1200,7 @@ _:n0 shnex:exists [ shnex:pathValues <urn:sg:property:approved> ] .
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ sh:path [ ex:weird <urn:sg:property:a> ] ] .
 `,
@@ -1008,7 +1255,7 @@ _:n0 shnex:exists [ shnex:pathValues <urn:sg:property:approved> ] .
       .toThrow(/depth-8 union\/intersection evaluation limit/);
     const optionalFunction = (argument: string) => `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 ex:isAbsent a sh:SPARQLFunction ;
   sh:parameter [ sh:path <urn:example:fn#arg> ; sh:optional true ] ;
   sh:returnType xsd:boolean ;
@@ -1033,7 +1280,7 @@ ex:isAbsent a sh:SPARQLFunction ;
     );
     expect(() =>
       parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 ex:F a sh:SPARQLFunction ; sh:select "SELECT ?result WHERE { BIND(false AS ?result) }" .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ ex:F () ] .
@@ -1072,7 +1319,7 @@ _:n0 sh:path <urn:sg:property:approved> .
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:property [ sh:path <urn:sg:property:description> ; <urn:example:af#param> "x" ] .
 ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <urn:example:af#param> ] ; sh:propertyValidator ex:v .
@@ -1081,7 +1328,7 @@ ex:v a ex:OtherValidator ; sh:select "SELECT $this WHERE { FILTER(false) }" .`,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:property [ sh:path <urn:sg:property:description> ; <urn:example:af#startsWith> "x" ] .
 ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <urn:example:af#startsWith> ] ; sh:propertyValidator ex:v .
@@ -1091,7 +1338,7 @@ ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:bad> ] ; sh:selec
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
 ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
   sh:select "SELECT ?result WHERE { SERVICE <http://evil/> { ?s ?p ?o } }" .`,
@@ -1099,7 +1346,7 @@ ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
 ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
   sh:select "SELECT ?result WHERE { BIND(REGEX(STR(?arg), \\"x\\") AS ?result) }" .`,
@@ -1107,7 +1354,7 @@ ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
 ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
   sh:select "SELECT ?result WHERE { BIND(REPLACE(STR(?arg), \\"x\\", \\"y\\") AS ?result) }" .`,
@@ -1115,7 +1362,7 @@ ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
 ex:F a sh:SPARQLFunction ;
   sh:select "SELECT ?result WHERE { BIND(true AS ?result) }" ;
@@ -1130,7 +1377,7 @@ ex:F a sh:SPARQLFunction ;
 
   it('rejects generic SELECT validators (must be ASK) and query-less validators', () => {
     const genericSelect = `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:property [ sh:path <urn:sg:property:description> ; <urn:example:af#p> "x" ] .
 ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <urn:example:af#p> ] ; sh:validator ex:v .
@@ -1139,7 +1386,7 @@ ex:v a sh:SPARQLSelectValidator ; sh:select "SELECT $this WHERE { FILTER(false) 
     expect(() => parseTurtlePolicyShapes(genericSelect)).toThrow(/sh:SPARQLAskValidator/);
 
     const queryless = `@prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix ex: <urn:example:> .
+@prefix ex: <urn:example:fn#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:property [ sh:path <urn:sg:property:description> ; <urn:example:af#p> "x" ] .
 ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <urn:example:af#p> ] ; sh:propertyValidator ex:v .

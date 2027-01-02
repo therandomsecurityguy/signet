@@ -112,8 +112,9 @@ For the readiness battery and safe-to-use read surfaces, see
   bounded SHACL 1.2 `shnex:` `exists`/`if`/`distinct`/`remove`/`count`/
   `pathValues`/`var`/`concat`/`filterShape`/`instancesOf`/`min`/`max`/`sum`/
   `EmptyExpression`/`limit`/`offset`/`orderBy`/`flatMap`/`findFirst`/`matchAll`/
-  `nodesMatching`/`conformsToShape` operators plus constant list expressions,
-  and `sh:nodeByExpression` constraints) through the optional fail-closed pyshacl runtime
+  `nodesMatching`/`conformsToShape`/`arg` operators, custom named/list
+  parameter node-expression functions, constant list expressions, and
+  `sh:nodeByExpression` constraints) through the optional fail-closed pyshacl runtime
   sidecar (`service/shacl-runtime`); see
   [`docs/shacl-node-expression-compatibility.md`](docs/shacl-node-expression-compatibility.md).
 - Policy-driven publish/certify gates, non-throwing gate hints, zero-side-effect

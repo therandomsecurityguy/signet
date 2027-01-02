@@ -10,11 +10,13 @@ sequence, inverse, alternative, zero-or-more, one-or-more, zero-or-one —
 `sh:union`/`sh:intersection`, `sh:filterShape`/`sh:nodes`, declared SPARQL
 functions, and bounded SHACL 1.2 `shnex:` operators `exists`, lazy
 `if`/`then`/`else`,
-`var`, `concat` with constant list expressions, `filterShape`/`nodes`,
+`var`, `arg`, `concat` with constant list expressions, `filterShape`/`nodes`,
 `instancesOf`, `min`/`max`/`sum`, `EmptyExpression`, `limit`/`offset`,
 `orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`,
-`distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`) — the
-features no in-process JS engine in the registry implements.
+`distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`, plus
+custom `sh:NamedParameterExpressionFunction` / `sh:ListParameterExpressionFunction`
+bodies with `shnex:arg`) — the features no in-process JS engine in the
+registry implements.
 
 The registry's `service/registry` selects this runtime **per shapes
 document** (any `sh:rule` / `sh:function` / custom component / `sh:expression`) and sends
@@ -90,13 +92,15 @@ Errors are structured:
   `pathValues`/`focusNode`, `var`, `concat` with constant list expressions,
   `filterShape`/`nodes`, `instancesOf`, `min`/`max`/`sum`,
   `EmptyExpression`, `limit`/`offset`, `orderBy`/`desc`, `flatMap`,
-  `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`) with depth 16,
-  exact-term matching, 1024-node result/traversal/aggregate/sequence bounds,
-  a 16384-step per-evaluation budget, and a 65536-step cumulative
-  per-validation budget across top-level expressions. `nodesMatching` triple
-  scans, filter-shape graph traversal (validated once per distinct shape per
-  validation), nested child evaluations, and shape candidate checks all
-  consume that budget.
+  `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`) and custom
+  named/list parameter functions + `shnex:arg` with depth 16, exact-term
+  matching, 1024-node result/traversal/aggregate/sequence bounds, a
+  16384-step per-evaluation budget, and a 65536-step cumulative per-validation
+  budget across top-level expressions. `nodesMatching` triple scans,
+  filter-shape graph traversal (validated once per distinct shape per
+  validation), custom function call/argument/body evaluations (with
+  recursion depth 16 and reserved-namespace/key-collision checks), nested
+  child evaluations, and shape candidate checks all consume that budget.
   Malformed, mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
   (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
   rules, patterns, `sh:deactivated`, and untyped shapes inside filter shapes

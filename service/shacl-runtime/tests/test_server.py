@@ -1240,6 +1240,206 @@ def test_node_by_expression_runtime_fail_closed(service):
     assert body["error"]["code"] == "VALIDATION_FAILURE"
 
 
+def test_custom_node_expression_functions_runtime(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:countArg a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:input ; sh:keyParameter true ] ;
+    sh:bodyExpression [ shnex:count [ shnex:arg ex:input ] ] .
+ex:firstArg a sh:ListParameterExpressionFunction ;
+    sh:parameter [ sh:path shnex:arg0 ] ;
+    sh:bodyExpression [ shnex:arg 0 ] .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ;
+        sh:object [ ex:input [ shnex:pathValues <urn:sg:property:score> ] ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_first> ;
+        sh:object [ ex:firstArg ( "first" "second" ) ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_single> ;
+        sh:object [ ex:firstArg "solo" ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_empty_count> ;
+        sh:object [ shnex:count [ ex:firstArg () ] ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_unbound_count> ;
+        sh:object [ shnex:count [ ex:firstArg ( [ shnex:var "unbound" ] "x" ) ] ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_outside_count> ;
+        sh:object [ shnex:count [ shnex:arg ex:input ] ] ] ;
+    sh:property [ sh:path <urn:sg:property:derived_count> ; sh:hasValue 2 ] ;
+    sh:property [ sh:path <urn:sg:property:derived_first> ; sh:hasValue "first" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_single> ; sh:hasValue "solo" ] ;
+    sh:property [ sh:path <urn:sg:property:derived_empty_count> ; sh:hasValue 0 ] ;
+    sh:property [ sh:path <urn:sg:property:derived_unbound_count> ; sh:hasValue 0 ] ;
+    sh:property [ sh:path <urn:sg:property:derived_outside_count> ; sh:hasValue 0 ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is True, body
+    assert body["results"] == []
+
+
+def test_custom_node_expression_functions_fail_closed(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "2"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:score> "3"^^<http://www.w3.org/2001/XMLSchema#integer> .
+"""
+    common = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ex: <urn:example:fn#> .
+ex:countArg a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:input ; sh:keyParameter true ] ;
+    sh:bodyExpression [ shnex:count [ shnex:arg ex:input ] ] .
+ex:firstArg a sh:ListParameterExpressionFunction ;
+    sh:parameter [ sh:path shnex:arg0 ] ;
+    sh:bodyExpression [ shnex:arg 0 ] .
+ex:passThrough a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression [ shnex:pathValues <urn:sg:property:score> ] .
+ex:keyA a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:keyA ; sh:keyParameter true ] ;
+    sh:bodyExpression sh:this .
+ex:keyB a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:keyB ; sh:keyParameter true ] ;
+    sh:bodyExpression sh:this .
+"""
+    expressions = [
+        "[ ex:input [ shnex:pathValues <urn:sg:property:score> ] ; ex:extra \"x\" ]",
+        "[ ex:input \"a\" ; ex:input \"b\" ]",
+        "[ ex:keyA \"a\" ; ex:keyB \"b\" ]",
+        "[ ex:firstArg ( [ shnex:pathValues <urn:sg:property:score> ] ) ]",
+        "[ ex:firstArg ( [ shnex:var \"unbound\" ] [ shnex:pathValues <urn:sg:property:score> ] ) ]",
+        "[ ex:passThrough () ]",
+        "[ shnex:arg \"not-a-key\" ]",
+        "[ shnex:arg -1 ]",
+        "[ shnex:arg \"999999999999999999999999999999\"^^<http://www.w3.org/2001/XMLSchema#integer> ]",
+    ]
+    for expression in expressions:
+        shapes = common + f"""
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists {expression} ] .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    huge_integer = "9" * 5000
+    shapes = common + f"""
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:arg "{huge_integer}"^^<http://www.w3.org/2001/XMLSchema#integer> ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    tail_extra = common + """
+_:list1 rdf:first "a" ; rdf:rest _:list2 .
+_:list2 rdf:first "b" ; rdf:rest rdf:nil ; ex:extra "x" .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ ex:firstArg _:list1 ] ] .
+"""
+    status, body = validate(service[0], data, tail_extra)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    reserved_function = common + """
+<http://www.w3.org/ns/shacl#path> a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression "custom" .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ ex:firstArg "x" ] ] .
+"""
+    status, body = validate(service[0], data, reserved_function)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    malformed_declarations = [
+        """
+ex:noKey a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:input ] ;
+    sh:bodyExpression [ shnex:count [ shnex:arg ex:input ] ] .
+""",
+        """
+ex:badList a sh:ListParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:bad ] ;
+    sh:bodyExpression [ shnex:arg 0 ] .
+""",
+        """
+ex:conflictA a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:shared ; sh:keyParameter true ] ;
+    sh:bodyExpression sh:this .
+ex:conflictB a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:shared ; sh:keyParameter true ] ;
+    sh:bodyExpression sh:this .
+""",
+        """
+ex:reserved a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path sh:message ; sh:keyParameter true ] ;
+    sh:bodyExpression sh:this .
+""",
+    ]
+    for declaration in malformed_declarations:
+        shapes = common + declaration + """
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ shnex:exists [ ex:firstArg "x" ] ] .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (declaration, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+
+
+def test_custom_node_expression_functions_recursion_and_call_depth(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    recursive = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+ex:recursive a sh:NamedParameterExpressionFunction ;
+    sh:parameter [ sh:path ex:recurse ; sh:keyParameter true ] ;
+    sh:bodyExpression [ ex:recurse "x" ] .
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ ex:recurse "x" ] .
+"""
+    status, body = validate(service[0], data, recursive)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    chain_defs = []
+    for index in range(17):
+        body_expr = "sh:this" if index == 16 else f'[ ex:chain{index + 1} "x" ]'
+        chain_defs.append(
+            f"""ex:chain{index} a sh:ListParameterExpressionFunction ;
+    sh:bodyExpression {body_expr} ."""
+        )
+    chain = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix ex: <urn:example:fn#> .
+""" + "\n".join(chain_defs) + """
+<urn:shape:demo> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ ex:chain0 "x" ] .
+"""
+    status, body = validate(service[0], data, chain)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
 def test_shnex_conforms_to_shape_runtime_fail_closed(service):
     data = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .

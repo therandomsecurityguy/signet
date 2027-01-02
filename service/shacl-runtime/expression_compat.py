@@ -83,6 +83,7 @@ SHNEX_FIND_FIRST = SHNEX_NS + "findFirst"
 SHNEX_MATCH_ALL = SHNEX_NS + "matchAll"
 SHNEX_NODES_MATCHING = SHNEX_NS + "nodesMatching"
 SHNEX_CONFORMS_TO_SHAPE = SHNEX_NS + "conformsToShape"
+SHNEX_ARG = SHNEX_NS + "arg"
 
 SUPPORTED_SHNEX_PREDICATES = frozenset(
     {
@@ -112,6 +113,7 @@ SUPPORTED_SHNEX_PREDICATES = frozenset(
         SHNEX_MATCH_ALL,
         SHNEX_NODES_MATCHING,
         SHNEX_CONFORMS_TO_SHAPE,
+        SHNEX_ARG,
     }
 )
 
@@ -133,6 +135,23 @@ SH_DEACTIVATED = URIRef(SHACL_NS + "deactivated")
 SH_NODE_BY_EXPRESSION = URIRef(SHACL_NS + "nodeByExpression")
 SH_NODE_BY_EXPRESSION_COMPONENT = URIRef(
     SHACL_NS + "NodeByExpressionConstraintComponent"
+)
+SH_BODY_EXPRESSION = URIRef(SHACL_NS + "bodyExpression")
+SH_PARAMETER = URIRef(SHACL_NS + "parameter")
+SH_KEY_PARAMETER = URIRef(SHACL_NS + "keyParameter")
+SH_NAMED_PARAMETER_EXPRESSION_FUNCTION = URIRef(
+    SHACL_NS + "NamedParameterExpressionFunction"
+)
+SH_LIST_PARAMETER_EXPRESSION_FUNCTION = URIRef(
+    SHACL_NS + "ListParameterExpressionFunction"
+)
+SH_SPARQL_FUNCTION = URIRef(SHACL_NS + "SPARQLFunction")
+CUSTOM_FUNCTION_RESERVED_NAMESPACES = (
+    SHACL_NS,
+    SHNEX_NS,
+    "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "http://www.w3.org/2000/01/rdf-schema#",
+    "http://www.w3.org/ns/sparql#",
 )
 SH_FILTER_DIRECT_LINK_PREDICATES = {
     URIRef(SHACL_NS + name)
@@ -171,6 +190,12 @@ _SHNEX_VALIDATION_BUDGET: contextvars.ContextVar[list[int] | None] = (
 _VALIDATED_FILTER_SHAPES: contextvars.ContextVar[set[tuple[Any, ...]] | None] = (
     contextvars.ContextVar("signet_shacl_validated_filter_shapes", default=None)
 )
+_SHNEX_ARG_SCOPE: contextvars.ContextVar[dict[tuple[str, Any], Any] | None] = (
+    contextvars.ContextVar("signet_shnex_arg_scope", default=None)
+)
+_SHNEX_CUSTOM_FUNCTIONS: contextvars.ContextVar[dict[int, dict[str, Any]] | None] = (
+    contextvars.ContextVar("signet_shnex_custom_functions", default=None)
+)
 
 
 @contextmanager
@@ -178,13 +203,18 @@ def shnex_validation_budget() -> Iterator[None]:
     """Bound cumulative shnex work across all expressions in one validation."""
     budget_token = None
     cache_token = None
+    function_cache_token = None
     if _SHNEX_VALIDATION_BUDGET.get() is None:
         budget_token = _SHNEX_VALIDATION_BUDGET.set([MAX_SHNEX_VALIDATION_STEPS])
     if _VALIDATED_FILTER_SHAPES.get() is None:
         cache_token = _VALIDATED_FILTER_SHAPES.set(set())
+    if _SHNEX_CUSTOM_FUNCTIONS.get() is None:
+        function_cache_token = _SHNEX_CUSTOM_FUNCTIONS.set({})
     try:
         yield
     finally:
+        if function_cache_token is not None:
+            _SHNEX_CUSTOM_FUNCTIONS.reset(function_cache_token)
         if cache_token is not None:
             _VALIDATED_FILTER_SHAPES.reset(cache_token)
         if budget_token is not None:
@@ -319,6 +349,14 @@ def _iter_shacl_list(
         if len(items) >= max_items:
             raise ReportableRuntimeError(
                 f"A {label} exceeds the {max_items}-item limit."
+            )
+        cell_pairs = list(graph.predicate_objects(current))
+        if any(
+            str(predicate) not in (RDF_FIRST, RDF_REST)
+            for predicate, _value in cell_pairs
+        ):
+            raise ReportableRuntimeError(
+                f"A {label} RDF list cells may declare only rdf:first and rdf:rest."
             )
         firsts = list(graph.objects(current, RDF.first))
         rests = list(graph.objects(current, RDF.rest))
@@ -543,6 +581,189 @@ def _sum_shnex_nodes(nodes: list[Any]) -> Literal:
         ) from err
 
 
+def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
+    graph = sg.graph
+    cache = _SHNEX_CUSTOM_FUNCTIONS.get()
+    cache_key = id(graph)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+    named_subjects = set(graph.subjects(RDF.type, SH_NAMED_PARAMETER_EXPRESSION_FUNCTION))
+    list_subjects = set(graph.subjects(RDF.type, SH_LIST_PARAMETER_EXPRESSION_FUNCTION))
+    body_subjects = set(graph.subjects(SH_BODY_EXPRESSION, None))
+    for subject in body_subjects - named_subjects - list_subjects:
+        raise ReportableRuntimeError(
+            "sh:bodyExpression is only supported on custom named/list parameter expression function IRIs."
+        )
+    for subject in named_subjects | list_subjects:
+        if not isinstance(subject, URIRef):
+            raise ReportableRuntimeError("A custom node expression function must be an IRI.")
+        if str(subject).startswith(CUSTOM_FUNCTION_RESERVED_NAMESPACES):
+            raise ReportableRuntimeError(
+                f"Custom node expression function {subject} must not use a reserved namespace."
+            )
+        if subject in named_subjects and subject in list_subjects:
+            raise ReportableRuntimeError(
+                "A custom node expression function cannot be both named-parameter and list-parameter."
+            )
+        types = set(graph.objects(subject, RDF.type))
+        if SH_SPARQL_FUNCTION in types:
+            raise ReportableRuntimeError(
+                "A custom node expression function cannot also be a sh:SPARQLFunction."
+            )
+    named: dict[Any, dict[str, Any]] = {}
+    named_by_key: dict[Any, Any] = {}
+    for fn in named_subjects:
+        bodies = list(graph.objects(fn, SH_BODY_EXPRESSION))
+        if len(bodies) != 1:
+            raise ReportableRuntimeError(
+                f"Custom named parameter function {fn} must declare exactly one sh:bodyExpression."
+            )
+        params = list(graph.objects(fn, SH_PARAMETER))
+        if len(params) < 1 or len(params) > MAX_SHNEX_LIST_ITEMS:
+            raise ReportableRuntimeError(
+                f"Custom named parameter function {fn} must declare between 1 and {MAX_SHNEX_LIST_ITEMS} sh:parameter values."
+            )
+        parameters: set[Any] = set()
+        key_parameters: set[Any] = set()
+        for param in params:
+            if not isinstance(param, (BNode, URIRef)):
+                raise ReportableRuntimeError(
+                    f"Custom named parameter function {fn} sh:parameter must be a node."
+                )
+            paths = list(graph.objects(param, SH_PATH))
+            if len(paths) != 1 or not isinstance(paths[0], URIRef):
+                raise ReportableRuntimeError(
+                    f"Custom named parameter function {fn} parameters must declare exactly one IRI sh:path."
+                )
+            path = paths[0]
+            if str(path).startswith(CUSTOM_FUNCTION_RESERVED_NAMESPACES):
+                raise ReportableRuntimeError(
+                    f"Custom named parameter function {fn} parameter path {path} uses a reserved namespace."
+                )
+            if path in parameters:
+                raise ReportableRuntimeError(
+                    f"Custom named parameter function {fn} declares duplicate parameter path {path}."
+                )
+            key_vals = list(graph.objects(param, SH_KEY_PARAMETER))
+            if len(key_vals) > 1:
+                raise ReportableRuntimeError(
+                    f"Custom named parameter function {fn} parameter {path} must declare at most one sh:keyParameter boolean."
+                )
+            if key_vals:
+                key_val = key_vals[0]
+                if (
+                    not isinstance(key_val, Literal)
+                    or key_val.datatype != XSD.boolean
+                    or key_val.language is not None
+                    or str(key_val) not in ("true", "false", "1", "0")
+                ):
+                    raise ReportableRuntimeError(
+                        f"Custom named parameter function {fn} sh:keyParameter must be an xsd:boolean literal."
+                    )
+                if str(key_val) in ("true", "1"):
+                    key_parameters.add(path)
+            parameters.add(path)
+        if not key_parameters:
+            raise ReportableRuntimeError(
+                f"Custom named parameter function {fn} must declare at least one key parameter (sh:keyParameter true)."
+            )
+        for key_param in key_parameters:
+            if key_param in named_by_key:
+                raise ReportableRuntimeError(
+                    f"Custom named parameter key parameter {key_param} is declared by more than one function."
+                )
+            named_by_key[key_param] = fn
+        named[fn] = {
+            "body": bodies[0],
+            "parameters": parameters,
+            "key_parameters": key_parameters,
+        }
+    list_fns: dict[Any, dict[str, Any]] = {}
+    for fn in list_subjects:
+        bodies = list(graph.objects(fn, SH_BODY_EXPRESSION))
+        if len(bodies) != 1:
+            raise ReportableRuntimeError(
+                f"Custom list parameter function {fn} must declare exactly one sh:bodyExpression."
+            )
+        seen_params: set[Any] = set()
+        params = list(graph.objects(fn, SH_PARAMETER))
+        if len(params) > MAX_SHNEX_LIST_ITEMS:
+            raise ReportableRuntimeError(
+                f"Custom list parameter function {fn} declares too many sh:parameter values."
+            )
+        for param in params:
+            if not isinstance(param, (BNode, URIRef)):
+                raise ReportableRuntimeError(
+                    f"Custom list parameter function {fn} sh:parameter must be a node."
+                )
+            paths = list(graph.objects(param, SH_PATH))
+            if len(paths) != 1 or not isinstance(paths[0], URIRef):
+                raise ReportableRuntimeError(
+                    f"Custom list parameter function {fn} parameters must declare exactly one IRI sh:path."
+                )
+            path = paths[0]
+            prefix = SHNEX_NS + "arg"
+            suffix = str(path)[len(prefix):] if str(path).startswith(prefix) else ""
+            if (
+                not suffix
+                or not suffix.isascii()
+                or not suffix.isdigit()
+                or len(suffix) > 16
+                or (len(suffix) > 1 and suffix.startswith("0"))
+            ):
+                raise ReportableRuntimeError(
+                    f"Custom list parameter function {fn} parameter path must be shnex:argN with a nonnegative integer N."
+                )
+            index = int(suffix)
+            if index >= MAX_SHNEX_LIST_ITEMS:
+                raise ReportableRuntimeError(
+                    f"Custom list parameter function {fn} parameter index must be less than {MAX_SHNEX_LIST_ITEMS}."
+                )
+            if path in seen_params:
+                raise ReportableRuntimeError(
+                    f"Custom list parameter function {fn} declares duplicate parameter path {path}."
+                )
+            seen_params.add(path)
+        list_fns[fn] = {"body": bodies[0]}
+    sparql_functions = {
+        subject
+        for subject in graph.subjects(RDF.type, SH_SPARQL_FUNCTION)
+        if isinstance(subject, URIRef)
+    }
+    for key_param in named_by_key:
+        if key_param in list_fns or key_param in sparql_functions:
+            raise ReportableRuntimeError(
+                f"Custom named parameter key parameter {key_param} collides with a declared function IRI."
+            )
+    functions = {
+        "named": named,
+        "named_by_key": named_by_key,
+        "list": list_fns,
+    }
+    if cache is not None:
+        cache[cache_key] = functions
+    return functions
+
+
+def _custom_list_function_arguments(sg: Any, obj: Any) -> list[Any]:
+    if obj == RDF_NIL:
+        return []
+    if isinstance(obj, BNode):
+        head_pairs = list(sg.predicate_objects(obj))
+        if any(str(pred) in (RDF_FIRST, RDF_REST) for pred, _value in head_pairs):
+            if any(str(pred) not in (RDF_FIRST, RDF_REST) for pred, _value in head_pairs):
+                raise ReportableRuntimeError(
+                    "A custom list function argument list node may declare only rdf:first and rdf:rest."
+                )
+            return _iter_shacl_list(
+                sg.graph,
+                obj,
+                max_items=MAX_SHNEX_LIST_ITEMS,
+                label="custom list function argument list",
+            )
+    return [obj]
+
+
 def _evaluate_shnex_expression(
     expr: Any,
     focus_node: Any,
@@ -579,6 +800,51 @@ def _evaluate_shnex_expression(
     def child(node: Any) -> Any:
         return evaluate_child(
             node, focus_node, data_graph, sg, recurse_depth=recurse_depth + 1
+        )
+
+    if keys == {SHNEX_ARG}:
+        value = _single_shnex_value(pairs, SHNEX_ARG)
+        scope = _SHNEX_ARG_SCOPE.get()
+        if isinstance(value, URIRef):
+            if scope is None:
+                return []
+            key = ("iri", str(value))
+            if key not in scope:
+                return []
+            argument_expression = scope[key]
+            empty_token = _SHNEX_ARG_SCOPE.set({})
+            try:
+                return _shnex_sequence(child(argument_expression))
+            finally:
+                _SHNEX_ARG_SCOPE.reset(empty_token)
+        if (
+            isinstance(value, Literal)
+            and value.datatype == XSD.integer
+            and value.language is None
+        ):
+            lexical = str(value)
+            if not (lexical and lexical.isascii() and lexical.isdigit()):
+                raise ReportableRuntimeError(
+                    "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
+                )
+            significant = lexical.lstrip("0") or "0"
+            if len(significant) > 16:
+                raise ReportableRuntimeError(
+                    "A shnex:arg integer literal is outside the supported safe range."
+                )
+            index = int(significant)
+            if index > MAX_SHNEX_SAFE_INTEGER:
+                raise ReportableRuntimeError(
+                    "A shnex:arg integer literal is outside the supported safe range."
+                )
+            if scope is None:
+                return []
+            key = ("int", index)
+            if key not in scope:
+                return []
+            return [scope[key]]
+        raise ReportableRuntimeError(
+            "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
         )
 
     if keys == {SHNEX_VAR}:
@@ -953,7 +1219,7 @@ def _evaluate_shnex_expression(
             ) from err
 
     raise ReportableRuntimeError(
-        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, or conformsToShape."
+        "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, arg, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, or conformsToShape."
     )
 
 
@@ -1045,6 +1311,134 @@ def _nodes_from_node_expression_inner(
                 recurse_depth=recurse_depth + 1,
             )
             return _filter_nodes_by_shape(filter_node, candidates, data_graph, sg)
+        functions = _custom_node_expression_functions(sg)
+        non_message_pairs = [
+            (pred, obj) for pred, obj in expression_pairs if pred != SH_message
+        ]
+        list_matches = [
+            (pred, obj)
+            for pred, obj in non_message_pairs
+            if isinstance(pred, URIRef) and pred in functions["list"]
+        ]
+        key_matches = [
+            (pred, obj)
+            for pred, obj in non_message_pairs
+            if isinstance(pred, URIRef) and pred in functions["named_by_key"]
+        ]
+        if list_matches or key_matches:
+            if recurse_depth >= MAX_SHNEX_EXPRESSION_DEPTH:
+                raise ReportableRuntimeError(
+                    f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
+                )
+            _consume_shnex_budget()
+            if list_matches and key_matches:
+                raise ReportableRuntimeError(
+                    "A custom node expression cannot combine list-parameter and named-parameter function predicates."
+                )
+            if list_matches:
+                if len(list_matches) != 1 or len(expression_pairs) != 1:
+                    raise ReportableRuntimeError(
+                        "A custom list parameter expression must be a blank node with exactly one function call triple."
+                    )
+                predicate, arguments_object = list_matches[0]
+                function = functions["list"][predicate]
+                arguments = _custom_list_function_arguments(sg, arguments_object)
+                evaluated_arguments: list[Any] = []
+                any_empty = False
+                for argument in arguments:
+                    _consume_shnex_budget()
+                    produced = _shnex_sequence(
+                        evaluate_child(
+                            argument,
+                            focus_node,
+                            data_graph,
+                            sg,
+                            recurse_depth=recurse_depth + 1,
+                        )
+                    )
+                    if len(produced) > 1:
+                        raise ReportableRuntimeError(
+                            "A custom list parameter function argument must produce at most one output node."
+                        )
+                    if len(produced) == 0:
+                        any_empty = True
+                    else:
+                        evaluated_arguments.append(produced[0])
+                if any_empty:
+                    return []
+                scope = {
+                    ("int", index): value
+                    for index, value in enumerate(evaluated_arguments)
+                }
+                scope_token = _SHNEX_ARG_SCOPE.set(scope)
+                try:
+                    _consume_shnex_budget()
+                    body_result = evaluate_child(
+                        function["body"],
+                        focus_node,
+                        data_graph,
+                        sg,
+                        recurse_depth=recurse_depth + 1,
+                    )
+                finally:
+                    _SHNEX_ARG_SCOPE.reset(scope_token)
+                outputs = _shnex_sequence(body_result)
+                if len(outputs) > 1:
+                    raise ReportableRuntimeError(
+                        "A custom list parameter function body must produce at most one output node."
+                    )
+                return outputs
+            matched_functions = {
+                functions["named_by_key"][predicate]
+                for predicate, _obj in key_matches
+            }
+            if len(matched_functions) != 1:
+                raise ReportableRuntimeError(
+                    "A custom named parameter expression cannot combine key parameters from multiple functions."
+                )
+            function_iri = next(iter(matched_functions))
+            function = functions["named"][function_iri]
+            parameter_counts: dict[Any, int] = {}
+            scope: dict[tuple[str, Any], Any] = {}
+            for predicate, obj in non_message_pairs:
+                if (
+                    not isinstance(predicate, URIRef)
+                    or predicate not in function["parameters"]
+                ):
+                    raise ReportableRuntimeError(
+                        f"Custom named parameter expression for {function_iri} uses undeclared parameter predicate {predicate}."
+                    )
+                parameter_counts[predicate] = parameter_counts.get(predicate, 0) + 1
+                if parameter_counts[predicate] != 1:
+                    raise ReportableRuntimeError(
+                        f"Custom named parameter expression for {function_iri} must provide exactly one value per parameter ({predicate})."
+                    )
+                scope[("iri", str(predicate))] = obj
+            if not any(
+                predicate in function["key_parameters"]
+                for predicate, _obj in key_matches
+            ):
+                raise ReportableRuntimeError(
+                    f"Custom named parameter expression for {function_iri} requires a key parameter."
+                )
+            scope_token = _SHNEX_ARG_SCOPE.set(scope)
+            try:
+                _consume_shnex_budget()
+                body_result = evaluate_child(
+                    function["body"],
+                    focus_node,
+                    data_graph,
+                    sg,
+                    recurse_depth=recurse_depth + 1,
+                )
+            finally:
+                _SHNEX_ARG_SCOPE.reset(scope_token)
+            outputs = _shnex_sequence(body_result)
+            if len(outputs) > MAX_SHNEX_RESULT_NODES:
+                raise ReportableRuntimeError(
+                    f"A custom named parameter function expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
+                )
+            return outputs
     result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
     if isinstance(result, set):
         return sorted(result, key=_term_key)
