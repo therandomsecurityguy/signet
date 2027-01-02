@@ -1235,6 +1235,9 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
       }),
     );
     universalConcepts.push({ id: 'UD' });
+    for (let index = 0; index < 70; index += 1) {
+      universalConcepts.push({ id: `UU${index}`, parents: ['UD'] });
+    }
     const universalProperties: Array<{ id: string; super_properties?: string[] }> = [
       { id: 'UP0' },
     ];
@@ -1273,7 +1276,7 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
       subclass_expressions: universalExprs,
       individuals: Array.from({ length: 70 }, (_, index) => ({
         id: `ui${index}`,
-        types: ['UD'],
+        types: [`UU${index}`],
       })),
     });
     expect(universalNormalized.unsatisfiable_classes).toEqual([]);

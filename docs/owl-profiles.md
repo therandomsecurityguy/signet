@@ -567,8 +567,9 @@ constructs**:
   apply).
 - Executed bounded individual reasoning (not full OWL 2 DL; per-class/per-role
   closure constraint indexes, cached per-axiom object/data cardinality
-  expansion shared across descendants, and type-closure-shared universal
-  target/datatype and inherited-fact caches avoid quadratic
+  expansion shared across descendants, and contributing-owner-signature-shared
+  universal target/datatype and inherited-fact caches (including late
+  universal indexes shared by fact-array identity) avoid quadratic
   rescanning/re-expansion and charge the bounded reasoning-step budget per
   logical rule application):
   `sameAs` union-find equivalence groups with transitive closure,

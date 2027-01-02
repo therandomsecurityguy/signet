@@ -5795,17 +5795,45 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         pushDataExistential(fact.owner, fact.property, fact.datatype, fact.value);
       }
     }
-    const dataUniversalByOwner = new Map<
+    const directDataUniversalFactsByOwner = new Map<
       string,
       Array<{ property: string; datatype: OntologyDataDatatype }>
     >();
-    for (const fact of dataRestrictionFacts) {
-      chargeStep();
-      if (fact.quantifier !== 'all') continue;
-      const entries = dataUniversalByOwner.get(fact.owner) ?? [];
-      entries.push({ property: fact.property, datatype: fact.datatype });
-      dataUniversalByOwner.set(fact.owner, entries);
+    {
+      const byOwner = new Map<
+        string,
+        Map<string, { property: string; datatype: OntologyDataDatatype }>
+      >();
+      for (const fact of dataRestrictionFacts) {
+        chargeStep();
+        if (fact.quantifier !== 'all') continue;
+        let ownerMap = byOwner.get(fact.owner);
+        if (!ownerMap) {
+          ownerMap = new Map();
+          byOwner.set(fact.owner, ownerMap);
+        }
+        for (const propagated of
+          dataPropertySubPropertiesOf.get(fact.property) ?? [fact.property]) {
+          const key = JSON.stringify([propagated, fact.datatype]);
+          if (!ownerMap.has(key)) {
+            ownerMap.set(key, { property: propagated, datatype: fact.datatype });
+          }
+        }
+      }
+      for (const [owner, factMap] of byOwner) {
+        directDataUniversalFactsByOwner.set(
+          owner,
+          [...factMap.values()].sort(
+            (left, right) =>
+              compareText(left.property, right.property) ||
+              compareText(left.datatype, right.datatype),
+          ),
+        );
+      }
     }
+    const dataUniversalOwnerList = [...directDataUniversalFactsByOwner.keys()].sort(
+      compareText,
+    );
     const dataHasValueByOwner = new Map<
       string,
       Array<{ property: string; literal: OntologyDataLiteral }>
@@ -5873,17 +5901,24 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       if (entry.expression.type !== 'oneOf') continue;
       pushOneOf(oneOfConstraintByOwner, entry.class_id, entry.expression.individuals);
     }
-    const objectUniversalTargetsByClosureCache = new Map<
+    const objectUniversalOwnerList = [
+      ...directUniversalFactsByOwner.keys(),
+    ].sort(compareText);
+    const objectUniversalTargetsByOwnerSignatureCache = new Map<
       string,
       Map<string, Set<string>>
     >();
-    const dataUniversalDatatypesByClosureCache = new Map<
+    const dataUniversalDatatypesByOwnerSignatureCache = new Map<
       string,
       Map<string, Set<OntologyDataDatatype>>
     >();
-    const universalTargetsStringByClosureCache = new Map<
+    const universalTargetsStringByOwnerSignatureCache = new Map<
       string,
       Map<string, string[]>
+    >();
+    const dataUniversalFactsByPropertyByOwnerSignatureCache = new Map<
+      string,
+      Map<string, Array<{ property: string; datatype: OntologyDataDatatype }>>
     >();
     let outerRounds = 0;
     while (true) {
@@ -6005,23 +6040,22 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         const cached = objectUniversalTargetsByRoleByRep.get(rep);
         if (cached) return cached;
         const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
-        const closureKey = JSON.stringify([...closure].sort(compareText));
-        let byRole = objectUniversalTargetsByClosureCache.get(closureKey);
+        const contributingOwners = objectUniversalOwnerList.filter((owner) =>
+          closure.has(owner),
+        );
+        const signature = JSON.stringify(contributingOwners);
+        let byRole = objectUniversalTargetsByOwnerSignatureCache.get(signature);
         if (!byRole) {
           byRole = new Map<string, Set<string>>();
-          for (const type of closure) {
-            chargeStep();
-            for (const universal of objectUniversalByOwner.get(type) ?? []) {
+          for (const owner of contributingOwners) {
+            for (const fact of directUniversalFactsByOwner.get(owner) ?? []) {
               chargeStep();
-              for (const subRole of roleSubRolesOf.get(universal.role) ?? [universal.role]) {
-                chargeStep();
-                const targets = byRole.get(subRole) ?? new Set<string>();
-                targets.add(universal.target);
-                byRole.set(subRole, targets);
-              }
+              const targets = byRole.get(fact.property) ?? new Set<string>();
+              targets.add(fact.target);
+              byRole.set(fact.property, targets);
             }
           }
-          objectUniversalTargetsByClosureCache.set(closureKey, byRole);
+          objectUniversalTargetsByOwnerSignatureCache.set(signature, byRole);
         }
         objectUniversalTargetsByRoleByRep.set(rep, byRole);
         return byRole;
@@ -6036,24 +6070,23 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         const cached = dataUniversalDatatypesByPropertyByRep.get(rep);
         if (cached) return cached;
         const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
-        const closureKey = JSON.stringify([...closure].sort(compareText));
-        let byProperty = dataUniversalDatatypesByClosureCache.get(closureKey);
+        const contributingOwners = dataUniversalOwnerList.filter((owner) =>
+          closure.has(owner),
+        );
+        const signature = JSON.stringify(contributingOwners);
+        let byProperty = dataUniversalDatatypesByOwnerSignatureCache.get(signature);
         if (!byProperty) {
           byProperty = new Map<string, Set<OntologyDataDatatype>>();
-          for (const type of closure) {
-            chargeStep();
-            for (const universal of dataUniversalByOwner.get(type) ?? []) {
+          for (const owner of contributingOwners) {
+            for (const fact of directDataUniversalFactsByOwner.get(owner) ?? []) {
               chargeStep();
-              for (const subProperty of
-                dataPropertySubPropertiesOf.get(universal.property) ?? [universal.property]) {
-                chargeStep();
-                const datatypes = byProperty.get(subProperty) ?? new Set<OntologyDataDatatype>();
-                datatypes.add(universal.datatype);
-                byProperty.set(subProperty, datatypes);
-              }
+              const datatypes =
+                byProperty.get(fact.property) ?? new Set<OntologyDataDatatype>();
+              datatypes.add(fact.datatype);
+              byProperty.set(fact.property, datatypes);
             }
           }
-          dataUniversalDatatypesByClosureCache.set(closureKey, byProperty);
+          dataUniversalDatatypesByOwnerSignatureCache.set(signature, byProperty);
         }
         dataUniversalDatatypesByPropertyByRep.set(rep, byProperty);
         return byProperty;
@@ -6217,10 +6250,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         universalTargetsByGroup = new Map<string, Map<string, string[]>>();
         for (const rep of groupReps) {
           chargeStep();
-          const closureKey = JSON.stringify(
-            [...(typeClosureByGroup.get(rep) ?? new Set<string>())].sort(compareText),
+          const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
+          const contributingOwners = objectUniversalOwnerList.filter((owner) =>
+            closure.has(owner),
           );
-          let groupedTargets = universalTargetsStringByClosureCache.get(closureKey);
+          const signature = JSON.stringify(contributingOwners);
+          let groupedTargets = universalTargetsStringByOwnerSignatureCache.get(signature);
           if (!groupedTargets) {
             const byRole = objectUniversalTargetsForRep(rep);
             groupedTargets = new Map(
@@ -6229,7 +6264,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 [...targets].sort(compareText),
               ]),
             );
-            universalTargetsStringByClosureCache.set(closureKey, groupedTargets);
+            universalTargetsStringByOwnerSignatureCache.set(signature, groupedTargets);
           }
           universalTargetsByGroup.set(rep, groupedTargets);
         }
@@ -7036,15 +7071,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             datatype?: OntologyDataDatatype;
           }>
         >();
-        const universalsByProperty = new Map<
-          string,
-          Array<{ property: string; datatype: OntologyDataDatatype }>
-        >();
         const existentialsByProperty = new Map<
           string,
           Array<{ property: string; datatype: OntologyDataDatatype; minCount: number }>
         >();
-        for (const type of typeClosureByGroup.get(rep) ?? new Set<string>()) {
+        const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
+        for (const type of closure) {
           chargeStep();
           for (const card of dataCardinalityByOwner.get(type) ?? []) {
             chargeStep();
@@ -7052,22 +7084,48 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             entries.push(card);
             cardsByProperty.set(card.property, entries);
           }
-          for (const universal of dataUniversalByOwner.get(type) ?? []) {
-            chargeStep();
-            for (const subProperty of
-              dataPropertySubPropertiesOf.get(universal.property) ?? [universal.property]) {
-              chargeStep();
-              const entries = universalsByProperty.get(subProperty) ?? [];
-              entries.push(universal);
-              universalsByProperty.set(subProperty, entries);
-            }
-          }
           for (const existential of dataExistentialByOwner.get(type) ?? []) {
             chargeStep();
             const entries = existentialsByProperty.get(existential.property) ?? [];
             entries.push(existential);
             existentialsByProperty.set(existential.property, entries);
           }
+        }
+        const contributingOwners = dataUniversalOwnerList.filter((owner) =>
+          closure.has(owner),
+        );
+        const signature = JSON.stringify(contributingOwners);
+        let universalsByProperty =
+          dataUniversalFactsByPropertyByOwnerSignatureCache.get(signature);
+        if (!universalsByProperty) {
+          const byProperty = new Map<
+            string,
+            Array<{ property: string; datatype: OntologyDataDatatype }>
+          >();
+          const seenUniversals = new Set<string>();
+          for (const owner of contributingOwners) {
+            for (const fact of directDataUniversalFactsByOwner.get(owner) ?? []) {
+              chargeStep();
+              const key = JSON.stringify([fact.property, fact.datatype]);
+              if (seenUniversals.has(key)) continue;
+              seenUniversals.add(key);
+              const entries = byProperty.get(fact.property) ?? [];
+              entries.push(fact);
+              byProperty.set(fact.property, entries);
+            }
+          }
+          for (const entries of byProperty.values()) {
+            entries.sort(
+              (left, right) =>
+                compareText(left.property, right.property) ||
+                compareText(left.datatype, right.datatype),
+            );
+          }
+          universalsByProperty = byProperty;
+          dataUniversalFactsByPropertyByOwnerSignatureCache.set(
+            signature,
+            universalsByProperty,
+          );
         }
         const index = { cardsByProperty, universalsByProperty, existentialsByProperty };
         dataConstraintsCache.set(rep, index);
@@ -7463,14 +7521,25 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     );
     const lateUniversalByPropertyByClass = new Map<string, Map<string, string[]>>();
     if (finalClassFacts) {
+      const emptyUniversalByProperty = new Map<string, string[]>();
+      const universalByFactsArray = new WeakMap<object, Map<string, string[]>>();
       for (const id of ids) {
         chargeStep();
-        const universalByProperty = new Map<string, string[]>();
-        for (const universal of finalClassFacts.universal.get(id) ?? []) {
-          chargeStep();
-          const targets = universalByProperty.get(universal.property) ?? [];
-          if (!targets.includes(universal.target)) targets.push(universal.target);
-          universalByProperty.set(universal.property, targets);
+        const facts = finalClassFacts.universal.get(id) ?? [];
+        if (facts.length === 0) {
+          lateUniversalByPropertyByClass.set(id, emptyUniversalByProperty);
+          continue;
+        }
+        let universalByProperty = universalByFactsArray.get(facts);
+        if (!universalByProperty) {
+          universalByProperty = new Map<string, string[]>();
+          for (const universal of facts) {
+            chargeStep();
+            const targets = universalByProperty.get(universal.property) ?? [];
+            if (!targets.includes(universal.target)) targets.push(universal.target);
+            universalByProperty.set(universal.property, targets);
+          }
+          universalByFactsArray.set(facts, universalByProperty);
         }
         lateUniversalByPropertyByClass.set(id, universalByProperty);
       }
