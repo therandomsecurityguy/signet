@@ -1162,6 +1162,22 @@ ex:E a owl:Class ; owl:equivalentClass [ owl:oneOf ( ex:j ex:k ) ] .
       () => turtleDocument(`ex:a a owl:Class .\n${individualLines}`),
       'OWL_LIMIT_EXCEEDED',
     );
+    // Cumulative disjoint-union expansion cannot exceed the disjoint-pair cap.
+    const unionConcepts = Array.from({ length: 800 }, (_, index) => ({ id: `c${index}` }));
+    const firstMembers = unionConcepts.slice(1, 401).map((concept) => concept.id);
+    const secondMembers = unionConcepts.slice(402).map((concept) => concept.id);
+    expect(() =>
+      parseOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: unionConcepts,
+        disjoint: [],
+        disjoint_unions: [
+          { class_id: 'c0', members: firstMembers },
+          { class_id: 'c401', members: secondMembers },
+        ],
+      }),
+    ).toThrow(/disjoint-pair limit/);
   });
 
   it('persists a v12 package through the API with counts and canonical digest', async () => {

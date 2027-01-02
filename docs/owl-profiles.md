@@ -550,10 +550,11 @@ constructs**:
   resolve or import v12 individuals (`OWL_INDIVIDUAL_AXIOM_UNSUPPORTED` /
   `ONTOLOGY_IMPORT_PROFILE_MISMATCH`).
 - Bounds: 512 individuals, 8,192 total object + data property assertions,
-  8,192 individual edges, 8,192 `sameAs`/`differentFrom` pairs, 256 class-key
-  axioms, 16 key properties per class, 64 individual closure rounds, 8,192
-  materialized data facts per individual (and the existing reasoning step,
-  expression, nested-expression, and class/property limits apply).
+  8,192 individual edges, 8,192 `sameAs` pairs and 8,192 `differentFrom` pairs,
+  256 class-key axioms, 16 key properties per class, 64 individual closure
+  rounds, and 8,192 materialized data facts per individual (and the existing
+  reasoning step, expression, nested-expression, and class/property limits
+  apply).
 - Executed bounded individual reasoning (not full OWL 2 DL):
   `sameAs` union-find equivalence groups with transitive closure,
   `differentFrom`/equivalence conflicts, `AllDifferent` expansion, type

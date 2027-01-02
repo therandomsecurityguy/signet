@@ -207,7 +207,9 @@ export function diffOntologyDocuments(
     (base.data_property_assertions?.length ?? 0) > 0 ||
     (target.data_property_assertions?.length ?? 0) > 0 ||
     (base.class_keys?.length ?? 0) > 0 ||
-    (target.class_keys?.length ?? 0) > 0;
+    (target.class_keys?.length ?? 0) > 0 ||
+    (base.disjoint_unions?.length ?? 0) > 0 ||
+    (target.disjoint_unions?.length ?? 0) > 0;
   if (includeV12) {
     const baseNormalized = normalizeOntologyDocument(base);
     const targetNormalized = normalizeOntologyDocument(target);

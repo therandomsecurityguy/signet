@@ -898,7 +898,7 @@ function parseIndividuals(
     const id = record['id'];
     if (
       typeof id !== 'string' ||
-      id.length === 0 ||
+      id.trim().length === 0 ||
       /[\x00-\x1f\x7f]/.test(id)
     ) {
       throw new OntologyDocumentError(

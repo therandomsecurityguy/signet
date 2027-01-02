@@ -1346,7 +1346,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     if (
       !individual ||
       typeof individual.id !== 'string' ||
-      individual.id.length === 0 ||
+      individual.id.trim().length === 0 ||
       /[\x00-\x1f\x7f]/.test(individual.id)
     ) {
       throw new OntologyNormalizationError(
