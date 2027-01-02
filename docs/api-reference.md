@@ -1115,7 +1115,8 @@ Ontology packages come in two authoring formats:
     cardinality equivalences with forced-distinct counting for cardinality ≥2,
     `min 0` top-class semantics, sound exact/max reverse inference only with a
     known upper bound (including subproperty-propagated maxima and
-    universal-combined qualified maxima), and compatibility-aware no-unique-name
+    universal/effective-range-combined qualified maxima), and
+    compatibility-aware no-unique-name
     `oneOf` satisfiability re-evaluated with final inferred types and final
     forced-merge groups/propagated `differentFrom`), domain/range/
     universals (including qualified `hasValue` maxima and full declared,

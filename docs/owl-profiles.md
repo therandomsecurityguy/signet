@@ -564,8 +564,9 @@ constructs**:
   reasoning step, expression, nested-expression, and class/property limits
   apply).
 - Executed bounded individual reasoning (not full OWL 2 DL; per-class/per-role
-  closure constraint indexes avoid quadratic rescanning and charge the
-  bounded reasoning-step budget per logical rule application):
+  closure constraint indexes and cached per-axiom role cardinality expansion
+  avoid quadratic rescanning/re-expansion and charge the bounded
+  reasoning-step budget per logical rule application):
   `sameAs` union-find equivalence groups with transitive closure,
   `differentFrom`/equivalence conflicts, `AllDifferent` expansion, type
   closure and disjointness/unsatisfiable-type checks; object edges close over
@@ -581,7 +582,8 @@ constructs**:
   never raw target counts), and sound exact/max cardinality only when a known
   upper bound (functional/max property or class cardinality constraint,
   including max/exact constraints inherited by subproperties and qualified
-  maxima combined with a universal range covering all values) meets
+  maxima combined with a universal range or effective `rdfs:range` covering
+  all values) meets
   the bound (exact also needs a forced-distinct lower bound; a datatype-
   qualified max is not treated as a total upper bound) — a bare `cardinality`
   equivalence does not impose a global maximum on unrelated individuals

@@ -1147,6 +1147,46 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
         object_property_assertions: transitiveAssertions,
       }),
     ).toThrow(/OWL_REASONING_BUDGET_EXCEEDED/);
+    // Cardinality expansion is cached once per original axiom rather than
+    // re-expanded and re-charged per descendant class.
+    const expansionTargets = Array.from({ length: 100 }, (_, index) => `T${index}`);
+    const expansionConcepts = expansionTargets.map((id, index) => ({
+      id,
+      ...(index > 0 ? { parents: [`T${index - 1}`] } : {}),
+    }));
+    expansionConcepts.push({ id: 'D' });
+    for (let index = 0; index < 50; index += 1) {
+      expansionConcepts.push({ id: `S${index}`, parents: ['D'] });
+    }
+    const expansionProperties: Array<{ id: string; super_properties?: string[] }> = [
+      { id: 'P0' },
+    ];
+    for (let index = 0; index < 300; index += 1) {
+      expansionProperties.push({
+        id: `Q${index}`,
+        super_properties: ['P0'],
+      });
+    }
+    const expansionExprs = expansionTargets.map((target) => ({
+      class_id: 'D',
+      expression: {
+        type: 'cardinality' as const,
+        property: 'P0',
+        kind: 'exact' as const,
+        value: 1,
+        target,
+      },
+    }));
+    const expansionNormalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: expansionConcepts,
+      disjoint: [],
+      properties: expansionProperties,
+      subclass_expressions: expansionExprs,
+      individuals: [{ id: 'i', types: ['S0'] }],
+    });
+    expect(expansionNormalized.unsatisfiable_classes).toEqual([]);
   });
 
   it('handles open-world oneOf/min-cardinality/exact semantics and inferred hasValue types', () => {
@@ -1491,6 +1531,42 @@ ex:A a owl:Class ;
       ),
     );
     expect(mergedHasValue.unsatisfiable_classes).toContain('A');
+
+    // Effective rdfs:range constraints also combine with qualified maxima and
+    // propagate through subproperties/inverse roles for total upper bounds.
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:T a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:range ex:T .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality 1 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 ; owl:onClass ex:T ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:dp a owl:DatatypeProperty ; rdfs:range xsd:integer .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:dp ; owl:maxCardinality 1 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:dp ; owl:maxQualifiedCardinality 1 ; owl:onDataRange xsd:integer ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:T a owl:Class .
+ex:p a owl:ObjectProperty ; rdfs:range ex:T .
+ex:q a owl:ObjectProperty ; rdfs:subPropertyOf ex:p .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:q ; owl:maxCardinality 1 ] ; owl:disjointWith ex:D .
+ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:q ; owl:maxQualifiedCardinality 1 ; owl:onClass ex:T ] .
+ex:i a owl:NamedIndividual, ex:D .`,
+        ),
+      ),
+    );
   });
 
   it('rejects unpaired surrogates in literals, labels, aliases, IRIs and writer input', () => {

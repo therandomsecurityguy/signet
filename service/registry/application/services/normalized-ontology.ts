@@ -1663,6 +1663,15 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
   }
   for (const subs of dataPropertySubPropertiesOf.values()) subs.sort(compareText);
+  const dataCardinalityExpansionCache = new Map<
+    string,
+    Array<{
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      datatype?: OntologyDataDatatype;
+    }>
+  >();
   const expandDataCardinalityFact = (
     property: string,
     kind: 'min' | 'max' | 'exact',
@@ -1674,6 +1683,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     value: number;
     datatype?: OntologyDataDatatype;
   }> => {
+    const cacheKey = `${property}\u0000${kind}\u0000${String(value)}\u0000${datatype ?? ''}`;
+    const cached = dataCardinalityExpansionCache.get(cacheKey);
+    if (cached) return cached;
     const entries = new Map<
       string,
       {
@@ -1709,7 +1721,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         if (subProperty !== property) push(subProperty, 'max');
       }
     }
-    return [...entries.values()];
+    const result = [...entries.values()];
+    dataCardinalityExpansionCache.set(cacheKey, result);
+    return result;
   };
   const dataPropertyEffectiveDomains = new Map<string, string[]>();
   const dataPropertyEffectiveRangeConstraints = new Map<string, OntologyDataDatatype[]>();
@@ -2367,6 +2381,15 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
   }
   for (const subs of roleSubRolesOf.values()) subs.sort(compareText);
+  const objectCardinalityExpansionCache = new Map<
+    string,
+    Array<{
+      role: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      target?: string;
+    }>
+  >();
   const expandObjectCardinalityFact = (
     role: string,
     kind: 'min' | 'max' | 'exact',
@@ -2378,6 +2401,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     value: number;
     target?: string;
   }> => {
+    const cacheKey = `${role}\u0000${kind}\u0000${String(value)}\u0000${target ?? ''}`;
+    const cached = objectCardinalityExpansionCache.get(cacheKey);
+    if (cached) return cached;
     const entries = new Map<
       string,
       {
@@ -2413,7 +2439,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         if (subRole !== role) push(subRole, 'max');
       }
     }
-    return [...entries.values()];
+    const result = [...entries.values()];
+    objectCardinalityExpansionCache.set(cacheKey, result);
+    return result;
   };
 
   // Characteristic inheritance: functional/inverse-functional/asymmetric/
@@ -3362,6 +3390,44 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     value: number;
     target?: string;
   };
+  const directCardinalityFactsByOwner = new Map<string, NormalizedCardinalityFact[]>();
+  {
+    const byOwner = new Map<string, Map<string, NormalizedCardinalityFact>>();
+    for (const axiom of cardinalityAxioms) {
+      chargeStep();
+      let ownerMap = byOwner.get(axiom.owner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        byOwner.set(axiom.owner, ownerMap);
+      }
+      for (const fact of expandObjectCardinalityFact(
+        axiom.role,
+        axiom.kind,
+        axiom.value,
+        axiom.target,
+      )) {
+        const key = `${fact.role}\u0000${fact.kind}\u0000${String(fact.value)}\u0000${fact.target ?? ''}`;
+        if (!ownerMap.has(key)) ownerMap.set(key, fact);
+      }
+    }
+    for (const [owner, factMap] of byOwner) {
+      directCardinalityFactsByOwner.set(
+        owner,
+        [...factMap.values()].sort(
+          (left, right) =>
+            compareText(left.role, right.role) ||
+            compareText(left.kind, right.kind) ||
+            left.value - right.value ||
+            compareText(left.target ?? '', right.target ?? ''),
+        ),
+      );
+    }
+  }
+  const inheritedCardinalityFactsCache = new Map<string, NormalizedCardinalityFact[]>();
+  const cardinalityExistentialBySignature = new Map<
+    string,
+    Array<{ property: string; target: string }>
+  >();
   const derivedExistentialFacts: DerivedExistentialFact[] = [];
   const derivedExistentialKeys = new Set<string>();
   const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
@@ -3457,42 +3523,57 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           objectHasValues.set(id, factsForClass);
         }
       }
-      if (cardinalityAxioms.length > 0) {
-        const factsForClass: NormalizedCardinalityFact[] = [];
-        const seenFacts = new Set<string>();
-        for (const axiom of cardinalityAxioms) {
+      if (directCardinalityFactsByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of directCardinalityFactsByOwner.keys()) {
           chargeStep();
-          if (!classAncestors.has(axiom.owner)) continue;
-          for (const fact of expandObjectCardinalityFact(
-            axiom.role,
-            axiom.kind,
-            axiom.value,
-            axiom.target,
-          )) {
-            const key = `${fact.role}\u0000${fact.kind}\u0000${String(fact.value)}\u0000${fact.target ?? ''}`;
-            if (seenFacts.has(key)) continue;
-            seenFacts.add(key);
-            factsForClass.push(fact);
-            if (
-              (fact.kind === 'min' || fact.kind === 'exact') &&
-              fact.value > 0 &&
-              fact.target !== undefined
-            ) {
-              for (const propagated of roleSuperClosure.get(fact.role) ?? [fact.role]) {
-                addFact(existential, id, propagated, fact.target);
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
+        }
+        if (contributingOwners.length > 0) {
+          contributingOwners.sort(compareText);
+          const signature = contributingOwners.join('\u0000');
+          let factsForClass = inheritedCardinalityFactsCache.get(signature);
+          if (!factsForClass) {
+            const merged = new Map<string, NormalizedCardinalityFact>();
+            for (const owner of contributingOwners) {
+              for (const fact of directCardinalityFactsByOwner.get(owner) ?? []) {
+                chargeStep();
+                const key = `${fact.role}\u0000${fact.kind}\u0000${String(fact.value)}\u0000${fact.target ?? ''}`;
+                if (!merged.has(key)) merged.set(key, fact);
               }
             }
+            factsForClass = [...merged.values()].sort(
+              (left, right) =>
+                compareText(left.role, right.role) ||
+                compareText(left.kind, right.kind) ||
+                left.value - right.value ||
+                compareText(left.target ?? '', right.target ?? ''),
+            );
+            inheritedCardinalityFactsCache.set(signature, factsForClass);
           }
-        }
-        if (factsForClass.length > 0) {
-          factsForClass.sort(
-            (left, right) =>
-              compareText(left.role, right.role) ||
-              compareText(left.kind, right.kind) ||
-              left.value - right.value ||
-              compareText(left.target ?? '', right.target ?? ''),
-          );
-          cardinalityFacts.set(id, factsForClass);
+          if (factsForClass.length > 0) {
+            cardinalityFacts.set(id, factsForClass);
+            let contributions = cardinalityExistentialBySignature.get(signature);
+            if (!contributions) {
+              contributions = [];
+              for (const fact of factsForClass) {
+                if (
+                  (fact.kind !== 'min' && fact.kind !== 'exact') ||
+                  fact.value <= 0 ||
+                  fact.target === undefined
+                ) {
+                  continue;
+                }
+                for (const propagated of roleSuperClosure.get(fact.role) ?? [fact.role]) {
+                  contributions.push({ property: propagated, target: fact.target });
+                }
+              }
+              cardinalityExistentialBySignature.set(signature, contributions);
+            }
+            for (const contribution of contributions) {
+              addFact(existential, id, contribution.property, contribution.target);
+            }
+          }
         }
       }
     }
@@ -3596,7 +3677,6 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           value: number,
           datatype: OntologyDataDatatype | undefined,
         ): void => {
-          chargeStep();
           const key = `${propagated}\u0000${kind}\u0000${String(value)}\u0000${datatype ?? ''}`;
           if (seenCards.has(key)) return;
           seenCards.add(key);
@@ -3614,28 +3694,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         for (const axiom of dataCardinalityAxioms) {
           chargeStep();
           if (!classAncestors.has(axiom.owner)) continue;
-          const supers = dataPropertySuperClosure.get(axiom.property) ?? [axiom.property];
-          const subs = dataPropertySubPropertiesOf.get(axiom.property) ?? [axiom.property];
-          if (axiom.kind === 'min') {
-            for (const propagated of supers) {
-              addCard(propagated, 'min', axiom.value, axiom.datatype);
-            }
-          } else if (axiom.kind === 'max') {
-            for (const propagated of subs) {
-              addCard(propagated, 'max', axiom.value, axiom.datatype);
-            }
-          } else {
-            addCard(axiom.property, 'exact', axiom.value, axiom.datatype);
-            for (const propagated of supers) {
-              if (propagated !== axiom.property) {
-                addCard(propagated, 'min', axiom.value, axiom.datatype);
-              }
-            }
-            for (const propagated of subs) {
-              if (propagated !== axiom.property) {
-                addCard(propagated, 'max', axiom.value, axiom.datatype);
-              }
-            }
+          for (const fact of expandDataCardinalityFact(
+            axiom.property,
+            axiom.kind,
+            axiom.value,
+            axiom.datatype,
+          )) {
+            addCard(fact.property, fact.kind, fact.value, fact.datatype);
           }
         }
         if (cardEntries.length > 0) cardinality.set(id, cardEntries);
@@ -5919,12 +5984,16 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
         }
         const universalTargets = objectUniversalTargetsForRep(rep).get(role);
-        if (universalTargets && universalTargets.size > 0) {
+        const coveringTargets = [
+          ...(roleEffectiveRanges.get(role) ?? []),
+          ...(universalTargets ?? []),
+        ];
+        if (coveringTargets.length > 0) {
           for (const [targetClass, maxValue] of qualifiedMax) {
             chargeStep();
-            for (const universalTarget of universalTargets) {
+            for (const coveringTarget of coveringTargets) {
               chargeStep();
-              if (ancestorSets.get(universalTarget)?.has(targetClass) === true) {
+              if (ancestorSets.get(coveringTarget)?.has(targetClass) === true) {
                 maxTotal = Math.min(maxTotal, maxValue);
                 break;
               }
@@ -6284,8 +6353,10 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 dataPropertyEffectiveFunctional.get(equivalence.property) === true
                   ? 1
                   : Number.POSITIVE_INFINITY;
-              const universalDatatypes =
-                dataUniversalDatatypesForRep(rep).get(equivalence.property);
+              const universalDatatypes = new Set<OntologyDataDatatype>([
+                ...(dataPropertyEffectiveRangeConstraints.get(equivalence.property) ?? []),
+                ...(dataUniversalDatatypesForRep(rep).get(equivalence.property) ?? []),
+              ]);
               for (const type of closure) {
                 chargeStep();
                 for (const card of dataCardinalityByOwner.get(type) ?? []) {
