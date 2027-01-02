@@ -555,6 +555,14 @@ export function parseOwlOntologyTurtle(
       : v2Error('OWL_TURTLE_SYNTAX', detail);
   }
   for (const quad of store.getQuads(null, null, null, null)) {
+    for (const term of [quad.subject, quad.predicate, quad.object]) {
+      if (term.termType === 'NamedNode' && !isWellFormedUnicode(term.value)) {
+        const detail = 'Ontology IRI contains an unpaired surrogate code point.';
+        throw profile === 'signet-owl-profile-v1'
+          ? new OwlOntologyError(detail, 'OWL_TURTLE_SYNTAX')
+          : v2Error('OWL_TURTLE_SYNTAX', detail);
+      }
+    }
     if (quad.object.termType !== 'Literal') continue;
     if (!isWellFormedUnicode(quad.object.value)) {
       const detail = `Ontology literal on ${quad.predicate.value} contains an unpaired surrogate code point.`;

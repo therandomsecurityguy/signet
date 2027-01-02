@@ -1113,14 +1113,18 @@ Ontology packages come in two authoring formats:
     sameAs groups, assertions, property characteristics/chains, `objectHasValue`/
     `oneOf` consequences (including reverse `some`/data/`hasSelf`/minimum
     cardinality equivalences with forced-distinct counting for cardinality ≥2,
-    sound exact reverse inference only with a known upper bound, and
-    compatibility-aware no-unique-name `oneOf` satisfiability), domain/range/
+    `min 0` top-class semantics, sound exact/max reverse inference only with a
+    known upper bound, and compatibility-aware no-unique-name `oneOf`
+    satisfiability re-evaluated with final inferred types), domain/range/
     universals (including qualified `hasValue` maxima and full declared,
-    domain/range, and individual-inferred target types at class level), batched
+    domain/range, and individual-inferred target types at class level with
+    post-reasoning fixpoint propagation to dependent classes and individuals),
+    cross-subproperty data universal constraints, batched
     functional/cardinality/key merges, existential/data restrictions, and class
     keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; unpaired-surrogate
-    ids, labels, aliases, and literal values are rejected and imported
-    class/property/individual maps reject both IRI→id and id→IRI collisions.
+    ids, labels, aliases, authored IRIs, and literal values are rejected and
+    imported class/property/individual maps reject both IRI→id and id→IRI
+    collisions.
     Individual limits are 512 individuals, 8,192 deduplicated
     assertions/edges/pairs, 256 deduplicated class keys, 16 key properties, and
     1,024 rounds. Canonical projection/writer/drift include individuals,

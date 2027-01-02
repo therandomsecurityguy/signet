@@ -523,9 +523,10 @@ constructs**:
   `data_property_assertions: [{ subject, property, value, datatype }]`), with
   bounded XSD literal value-space normalization and language-tagged literals
   refused (`OWL_DATA_VALUE_INVALID`); unpaired-surrogate literal values,
-  labels, aliases, and all ids are rejected rather than canonicalized to
-  replacement characters (`OWL_DATA_VALUE_INVALID` in Turtle/data values,
-  document validation or `OWL_AXIOM_UNSUPPORTED` in normalized labels).
+  labels, aliases, authored IRIs, and all ids are rejected rather than
+  canonicalized to replacement characters (`OWL_DATA_VALUE_INVALID` in
+  Turtle/data values, `OWL_TURTLE_SYNTAX` for malformed IRIs, document
+  validation or `OWL_AXIOM_UNSUPPORTED` in normalized labels).
 - `owl:sameAs` and `owl:differentFrom` between declared individuals (legacy
   JSON `individual_same_as` / `individual_different_from` pairs) and
   anonymous `owl:AllDifferent` blank-node axioms with an `owl:members` or
@@ -575,19 +576,26 @@ constructs**:
   groups (including reverse equivalence inference for matching
   `objectHasValue` edges and `oneOf` member typing/membership constraints);
   reverse equivalence inference is applied to matching restriction `some`
-  (object/data), data `hasValue`, `hasSelf`, minimum cardinality (≥2 requires
-  forced-distinct qualifying targets, never raw target counts), and sound
-  exact cardinality only when a known upper bound (functional/max property or
-  class cardinality constraint) meets the forced-distinct lower bound — a
-  bare `cardinality` equivalence does not impose a global maximum on
-  unrelated individuals under open-world semantics; class-level
-  satisfiability lowers `oneOf` subset subsumption/equivalence and checks
-  enumeration compatibility under no-unique-name semantics (candidate choices
-  must satisfy explicit `differentFrom` and known class disjointness rather
-  than collapsing distinct individual ids); class-level `objectHasValue`
-  checks include qualified maximum cardinalities and declared, domain/range,
-  and full individual-inferred target types (including `oneOf` member typing
-  and reverse equivalences) in a post-reasoning refinement; functional,
+  (object/data), data `hasValue`, `hasSelf`, minimum cardinality (`min 0`
+  denotes the top class; ≥2 requires forced-distinct qualifying targets,
+  never raw target counts), and sound exact/max cardinality only when a known
+  upper bound (functional/max property or class cardinality constraint) meets
+  the bound (exact also needs a forced-distinct lower bound; a datatype-
+  qualified max is not treated as a total upper bound) — a bare `cardinality`
+  equivalence does not impose a global maximum on unrelated individuals
+  under open-world semantics; class-level satisfiability lowers `oneOf`
+  subset subsumption/equivalence and checks enumeration compatibility under
+  no-unique-name semantics (candidate choices must satisfy explicit
+  `differentFrom` and known class disjointness rather than collapsing
+  distinct individual ids) both before and after individual reasoning with
+  final inferred individual types; class-level `objectHasValue` checks
+  include qualified maximum cardinalities and declared, domain/range, and
+  full individual-inferred target types (including `oneOf` member typing and
+  reverse equivalences) in a post-reasoning fixpoint that propagates newly
+  unsatisfiable classes to dependent hasValue/existential/positive-cardinality
+  classes and fails individuals typed with a newly unsatisfiable class;
+  data universal restrictions propagate to subproperty existential and
+  qualified-minimum checks even without asserted data facts; functional,
   inverse-functional, cardinality, `oneOf`, and key-forced merges are batched
   per round with compatibility and explicit-difference re-checks, and fail on
   incompatible/different values;
@@ -623,7 +631,7 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 
 | Code | Refused construct |
 | --- | --- |
-| `OWL_TURTLE_SYNTAX` | Malformed Turtle |
+| `OWL_TURTLE_SYNTAX` | Malformed Turtle or unpaired-surrogate authored IRI |
 | `OWL_PROFILE_UNKNOWN` | Unknown `reasoning_profile` value |
 | `OWL_PROFILE_MISMATCH` | Envelope and legacy document profiles disagree |
 | `OWL_CLASS_REQUIRED` | No `owl:Class` declarations |

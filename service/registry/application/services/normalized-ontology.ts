@@ -2978,6 +2978,19 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       }
     }
   }
+  for (const entry of normalizedExpressionEquivalences) {
+    const expression = entry.expression;
+    if (
+      (expression.type === 'cardinality' || expression.type === 'dataCardinality') &&
+      expression.kind === 'min' &&
+      expression.value === 0
+    ) {
+      for (const id of ids) {
+        chargeStep();
+        if (id !== entry.class_id) addParent(directParents, id, entry.class_id);
+      }
+    }
+  }
   if (ids.length * reflexiveRoleConstraints.size > ONTOLOGY_MAX_REASONING_STEPS) {
     throw new OntologyNormalizationError(
       'OWL_REASONING_BUDGET_EXCEEDED',
@@ -4267,46 +4280,38 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       classLevelIndividualInferredTypes.set(individualId, closure);
     }
   }
-  const oneOfGroupTypesCache = new Map<string, Set<string>>();
-  const oneOfGroupTypes = (groupRep: string): Set<string> => {
-    const cached = oneOfGroupTypesCache.get(groupRep);
-    if (cached) return cached;
-    const types = new Set<string>();
-    for (const [individualId, closure] of classLevelIndividualInferredTypes) {
-      chargeStep();
-      if (classLevelIndividualRep(individualId) !== groupRep) continue;
-      for (const type of closure) {
+  const makeOneOfGroupsCompatible = (
+    individualTypes: ReadonlyMap<string, ReadonlySet<string>>,
+  ): ((left: string, right: string) => boolean) => {
+    const oneOfGroupTypesCache = new Map<string, Set<string>>();
+    const oneOfGroupTypes = (groupRep: string): Set<string> => {
+      const cached = oneOfGroupTypesCache.get(groupRep);
+      if (cached) return cached;
+      const types = new Set<string>();
+      for (const [individualId, closure] of individualTypes) {
         chargeStep();
-        types.add(type);
-      }
-    }
-    oneOfGroupTypesCache.set(groupRep, types);
-    return types;
-  };
-  const oneOfGroupCompatibilityCache = new Map<string, boolean>();
-  const oneOfGroupsCompatible = (left: string, right: string): boolean => {
-    if (left === right) return true;
-    const key = pairKey(left, right);
-    const cached = oneOfGroupCompatibilityCache.get(key);
-    if (cached !== undefined) return cached;
-    let compatible = true;
-    if (classLevelExplicitDifferent.has(key)) {
-      compatible = false;
-    } else {
-      const leftTypes = [...oneOfGroupTypes(left)].sort(compareText);
-      const rightTypes = [...oneOfGroupTypes(right)].sort(compareText);
-      for (const type of leftTypes) {
-        chargeStep();
-        if (
-          baseConflictWith(ancestorSets, type, type) ||
-          unionConflict(type, type, new Set<string>(), new Map<string, boolean>()).conflict
-        ) {
-          compatible = false;
-          break;
+        if (classLevelIndividualRep(individualId) !== groupRep) continue;
+        for (const type of closure) {
+          chargeStep();
+          types.add(type);
         }
       }
-      if (compatible) {
-        for (const type of rightTypes) {
+      oneOfGroupTypesCache.set(groupRep, types);
+      return types;
+    };
+    const oneOfGroupCompatibilityCache = new Map<string, boolean>();
+    return (left: string, right: string): boolean => {
+      if (left === right) return true;
+      const key = pairKey(left, right);
+      const cached = oneOfGroupCompatibilityCache.get(key);
+      if (cached !== undefined) return cached;
+      let compatible = true;
+      if (classLevelExplicitDifferent.has(key)) {
+        compatible = false;
+      } else {
+        const leftTypes = [...oneOfGroupTypes(left)].sort(compareText);
+        const rightTypes = [...oneOfGroupTypes(right)].sort(compareText);
+        for (const type of leftTypes) {
           chargeStep();
           if (
             baseConflictWith(ancestorSets, type, type) ||
@@ -4316,31 +4321,102 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             break;
           }
         }
-      }
-      if (compatible) {
-        outerTypePairs: for (const leftType of leftTypes) {
-          for (const rightType of rightTypes) {
+        if (compatible) {
+          for (const type of rightTypes) {
             chargeStep();
             if (
-              baseConflictWith(ancestorSets, leftType, rightType) ||
-              unionConflict(
-                leftType,
-                rightType,
-                new Set<string>(),
-                new Map<string, boolean>(),
-              ).conflict
+              baseConflictWith(ancestorSets, type, type) ||
+              unionConflict(type, type, new Set<string>(), new Map<string, boolean>()).conflict
             ) {
               compatible = false;
-              break outerTypePairs;
+              break;
+            }
+          }
+        }
+        if (compatible) {
+          outerTypePairs: for (const leftType of leftTypes) {
+            for (const rightType of rightTypes) {
+              chargeStep();
+              if (
+                baseConflictWith(ancestorSets, leftType, rightType) ||
+                unionConflict(
+                  leftType,
+                  rightType,
+                  new Set<string>(),
+                  new Map<string, boolean>(),
+                ).conflict
+              ) {
+                compatible = false;
+                break outerTypePairs;
+              }
             }
           }
         }
       }
-    }
-    oneOfGroupCompatibilityCache.set(key, compatible);
-    return compatible;
+      oneOfGroupCompatibilityCache.set(key, compatible);
+      return compatible;
+    };
   };
+  const oneOfGroupsCompatible = makeOneOfGroupsCompatible(
+    classLevelIndividualInferredTypes,
+  );
   const unsatisfiableReasons = new Map<string, string>();
+  const findOneOfEnumerationClassConflict = (
+    id: string,
+    groupsCompatible: (left: string, right: string) => boolean,
+  ): string | null => {
+    if (oneOfConstraintsByOwner.size === 0) return null;
+    const ancestors = ancestorSets.get(id);
+    if (!ancestors) return null;
+    const constraintsByKey = new Map<string, string[]>();
+    for (const ancestor of [...ancestors].sort(compareText)) {
+      const constraints = oneOfConstraintsByOwner.get(ancestor);
+      if (!constraints) continue;
+      for (const members of constraints) {
+        chargeStep();
+        const groupSet = new Set<string>();
+        for (const individual of members) {
+          chargeStep();
+          groupSet.add(classLevelIndividualRep(individual));
+        }
+        const groups = [...groupSet].sort(compareText);
+        if (groups.length === 0) continue;
+        constraintsByKey.set(groups.join('\u0000'), groups);
+      }
+    }
+    const constraintLists = [...constraintsByKey.values()].sort(
+      (left, right) =>
+        left.length - right.length ||
+        compareText(left.join('\u0000'), right.join('\u0000')),
+    );
+    if (constraintLists.length <= 1) return null;
+    const canSatisfy = (index: number, chosen: string[]): boolean => {
+      if (index === constraintLists.length) return true;
+      for (const candidate of constraintLists[index]!) {
+        chargeStep();
+        let ok = true;
+        for (const previous of chosen) {
+          chargeStep();
+          if (!groupsCompatible(candidate, previous)) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) continue;
+        chosen.push(candidate);
+        if (canSatisfy(index + 1, chosen)) {
+          chosen.pop();
+          return true;
+        }
+        chosen.pop();
+      }
+      return false;
+    };
+    if (!canSatisfy(0, [])) {
+      return `class ${id} has no consistent equal owl:oneOf enumeration choice under differentFrom/type disjointness`;
+    }
+    return null;
+  };
   const findObjectHasValueClassConflict = (
     id: string,
     facts: {
@@ -4549,55 +4625,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         }
       }
     }
-    if (!reason && oneOfConstraintsByOwner.size > 0) {
-      const constraintsByKey = new Map<string, string[]>();
-      for (const ancestor of [...ancestors].sort(compareText)) {
-        const constraints = oneOfConstraintsByOwner.get(ancestor);
-        if (!constraints) continue;
-        for (const members of constraints) {
-          chargeStep();
-          const groupSet = new Set<string>();
-          for (const individual of members) {
-            chargeStep();
-            groupSet.add(classLevelIndividualRep(individual));
-          }
-          const groups = [...groupSet].sort(compareText);
-          if (groups.length === 0) continue;
-          constraintsByKey.set(groups.join('\u0000'), groups);
-        }
-      }
-      const constraintLists = [...constraintsByKey.values()].sort(
-        (left, right) =>
-          left.length - right.length ||
-          compareText(left.join('\u0000'), right.join('\u0000')),
-      );
-      if (constraintLists.length > 1) {
-        const canSatisfy = (index: number, chosen: string[]): boolean => {
-          if (index === constraintLists.length) return true;
-          for (const candidate of constraintLists[index]!) {
-            chargeStep();
-            let ok = true;
-            for (const previous of chosen) {
-              chargeStep();
-              if (!oneOfGroupsCompatible(candidate, previous)) {
-                ok = false;
-                break;
-              }
-            }
-            if (!ok) continue;
-            chosen.push(candidate);
-            if (canSatisfy(index + 1, chosen)) {
-              chosen.pop();
-              return true;
-            }
-            chosen.pop();
-          }
-          return false;
-        };
-        if (!canSatisfy(0, [])) {
-          reason = `class ${id} has no consistent equal owl:oneOf enumeration choice under differentFrom/type disjointness`;
-        }
-      }
+    if (!reason) {
+      reason = findOneOfEnumerationClassConflict(id, oneOfGroupsCompatible);
     }
     if (reason) unsatisfiableReasons.set(id, reason);
   }
@@ -5963,14 +5992,18 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 })
               : [];
             if (equivalence.kind === 'min') {
-              if (equivalence.value <= 0 || qualifyingTargets.length === 0) continue;
+              if (equivalence.value === 0) {
+                if (addGroupType(rep, equivalence.owner)) innerChanged = true;
+                continue;
+              }
+              if (qualifyingTargets.length === 0) continue;
               const feasible =
                 equivalence.value === 1 ||
                 forcedDistinctIndividualCount(qualifyingTargets) >= equivalence.value;
               if (feasible && addGroupType(rep, equivalence.owner)) {
                 innerChanged = true;
               }
-            } else if (equivalence.kind === 'exact') {
+            } else if (equivalence.kind === 'exact' || equivalence.kind === 'max') {
               const bounds = objectCardinalityBoundsForRep(rep, equivalence.role);
               let upperBound = bounds.maxTotal;
               if (equivalence.target !== undefined) {
@@ -5981,6 +6014,16 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                   }
                 }
               }
+              if (equivalence.kind === 'max') {
+                if (
+                  Number.isFinite(upperBound) &&
+                  upperBound <= equivalence.value &&
+                  addGroupType(rep, equivalence.owner)
+                ) {
+                  innerChanged = true;
+                }
+                continue;
+              }
               const lowerBound =
                 equivalence.value === 0
                   ? 0
@@ -5990,6 +6033,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                       : 0
                     : forcedDistinctIndividualCount(qualifyingTargets);
               if (
+                Number.isFinite(upperBound) &&
                 upperBound <= equivalence.value &&
                 lowerBound >= equivalence.value &&
                 addGroupType(rep, equivalence.owner)
@@ -6052,13 +6096,17 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
               }
             }
             if (equivalence.kind === 'min') {
-              if (equivalence.value <= 0 || distinct.size === 0) continue;
+              if (equivalence.value === 0) {
+                if (addGroupType(rep, equivalence.owner)) innerChanged = true;
+                continue;
+              }
+              if (distinct.size === 0) continue;
               const feasible =
                 equivalence.value === 1 || distinct.size >= equivalence.value;
               if (feasible && addGroupType(rep, equivalence.owner)) {
                 innerChanged = true;
               }
-            } else if (equivalence.kind === 'exact') {
+            } else if (equivalence.kind === 'exact' || equivalence.kind === 'max') {
               let upperBound =
                 dataPropertyEffectiveFunctional.get(equivalence.property) === true
                   ? 1
@@ -6072,16 +6120,27 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                   if (card.datatype === undefined) {
                     upperBound = Math.min(upperBound, card.value);
                   } else if (
-                    equivalence.datatype === undefined ||
+                    equivalence.datatype !== undefined &&
                     ontologyDatatypeSubtype(equivalence.datatype, card.datatype)
                   ) {
                     upperBound = Math.min(upperBound, card.value);
                   }
                 }
               }
+              if (equivalence.kind === 'max') {
+                if (
+                  Number.isFinite(upperBound) &&
+                  upperBound <= equivalence.value &&
+                  addGroupType(rep, equivalence.owner)
+                ) {
+                  innerChanged = true;
+                }
+                continue;
+              }
               const lowerBound =
                 equivalence.value === 0 ? 0 : distinct.size;
               if (
+                Number.isFinite(upperBound) &&
                 upperBound <= equivalence.value &&
                 lowerBound >= equivalence.value &&
                 addGroupType(rep, equivalence.owner)
@@ -6614,9 +6673,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
           for (const universal of dataUniversalByOwner.get(type) ?? []) {
             chargeStep();
-            const entries = universalsByProperty.get(universal.property) ?? [];
-            entries.push(universal);
-            universalsByProperty.set(universal.property, entries);
+            for (const subProperty of
+              dataPropertySubPropertiesOf.get(universal.property) ?? [universal.property]) {
+              chargeStep();
+              const entries = universalsByProperty.get(subProperty) ?? [];
+              entries.push(universal);
+              universalsByProperty.set(subProperty, entries);
+            }
           }
           for (const existential of dataExistentialByOwner.get(type) ?? []) {
             chargeStep();
@@ -6986,24 +7049,124 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       break;
     }
   }
-  if (
-    hasFactReasoning &&
-    supportsIndividuals &&
-    objectHasValueAxioms.length > 0 &&
-    finalIndividualTypeClosures !== null
-  ) {
-    const finalClassFacts = collectPropertyFacts(ancestorSets);
+  if (supportsIndividuals && finalIndividualTypeClosures !== null) {
+    const finalClassFacts = hasFactReasoning
+      ? collectPropertyFacts(ancestorSets)
+      : null;
     const finalTypes = finalIndividualTypeClosures;
+    const finalOneOfCompatible = makeOneOfGroupsCompatible(finalTypes);
+    const findLateFactConflict = (id: string): string | null => {
+      if (!finalClassFacts) return null;
+      const universalByProperty = new Map<string, string[]>();
+      for (const universal of finalClassFacts.universal.get(id) ?? []) {
+        const targets = universalByProperty.get(universal.property) ?? [];
+        if (!targets.includes(universal.target)) targets.push(universal.target);
+        universalByProperty.set(universal.property, targets);
+      }
+      const targetsConflict = (targets: string[]): boolean => {
+        for (const target of targets) {
+          chargeStep();
+          if (incompatibility(target, target).conflict) return true;
+        }
+        for (let leftIndex = 0; leftIndex < targets.length; leftIndex += 1) {
+          for (let rightIndex = leftIndex + 1; rightIndex < targets.length; rightIndex += 1) {
+            chargeStep();
+            if (incompatibility(targets[leftIndex]!, targets[rightIndex]!).conflict) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+      for (const fact of finalClassFacts.existential.get(id) ?? []) {
+        chargeStep();
+        if (emptyRoles.has(fact.property)) {
+          return `class ${id} has an existential restriction on empty property role ${roleDisplayName(fact.property)}`;
+        }
+        const targets = [
+          ...new Set([
+            fact.target,
+            ...(roleEffectiveRanges.get(fact.property) ?? []),
+            ...(universalByProperty.get(fact.property) ?? []),
+          ]),
+        ];
+        if (targetsConflict(targets)) {
+          return `class ${id} has an existential restriction whose target/role constraints are unsatisfiable`;
+        }
+      }
+      for (const card of finalClassFacts.cardinalityFacts.get(id) ?? []) {
+        if (
+          (card.kind !== 'min' && card.kind !== 'exact') ||
+          card.value <= 0
+        ) {
+          continue;
+        }
+        chargeStep();
+        if (emptyRoles.has(card.role)) {
+          return `class ${id} has a positive cardinality restriction on empty property role ${roleDisplayName(card.role)}`;
+        }
+        const targets = [
+          ...new Set([
+            ...(card.target !== undefined ? [card.target] : []),
+            ...(roleEffectiveRanges.get(card.role) ?? []),
+            ...(universalByProperty.get(card.role) ?? []),
+          ]),
+        ];
+        if (targetsConflict(targets)) {
+          return `class ${id} has a positive cardinality restriction whose target/role constraints are unsatisfiable`;
+        }
+      }
+      return null;
+    };
     let addedLateUnsatisfiable = false;
     for (const id of ids) {
       if (unsatisfiableReasons.has(id)) continue;
-      const reason = findObjectHasValueClassConflict(id, finalClassFacts, finalTypes);
+      const reason =
+        findOneOfEnumerationClassConflict(id, finalOneOfCompatible) ??
+        findObjectHasValueClassConflict(id, finalClassFacts ?? {
+          objectHasValues: new Map(),
+          cardinalityFacts: new Map(),
+          universal: new Map(),
+        }, finalTypes);
       if (reason) {
         unsatisfiableReasons.set(id, reason);
         addedLateUnsatisfiable = true;
       }
     }
     if (addedLateUnsatisfiable) {
+      let changed = true;
+      let lateRounds = 0;
+      while (changed) {
+        changed = false;
+        lateRounds += 1;
+        if (lateRounds > ONTOLOGY_MAX_FIXPOINT_ROUNDS) {
+          throw new OntologyNormalizationError(
+            'OWL_REASONING_BUDGET_EXCEEDED',
+            `Ontology normalization exceeded ${ONTOLOGY_MAX_FIXPOINT_ROUNDS} fixpoint rounds.`,
+          );
+        }
+        for (const id of ids) {
+          if (unsatisfiableReasons.has(id)) continue;
+          const reason =
+            findOneOfEnumerationClassConflict(id, finalOneOfCompatible) ??
+            findObjectHasValueClassConflict(
+              id,
+              finalClassFacts ?? {
+                objectHasValues: new Map(),
+                cardinalityFacts: new Map(),
+                universal: new Map(),
+              },
+              finalTypes,
+            ) ??
+            findLateFactConflict(id);
+          if (reason) {
+            unsatisfiableReasons.set(id, reason);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (addedLateUnsatisfiable || unsatisfiableReasons.size > 0) {
       for (const [individualId, typeSet] of finalTypes) {
         chargeStep();
         for (const type of typeSet) {
@@ -7015,6 +7178,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
         }
       }
+    }
+    if (addedLateUnsatisfiable) {
       unsatisfiableClasses = [...unsatisfiableReasons.keys()].sort(compareText);
     }
   }

@@ -166,6 +166,16 @@ export function serializeOwlOntologyTurtle(
   propertyIriById: Record<string, string> = {},
   individualIriById: Record<string, string> = {},
 ): string {
+  for (const map of [iriById, propertyIriById, individualIriById]) {
+    for (const iri of Object.values(map)) {
+      if (!isWellFormedUnicode(iri)) {
+        throw new OwlOntologyError(
+          '[OWL_TURTLE_SYNTAX] Authored-OWL IRI contains an unpaired surrogate code point.',
+          'OWL_TURTLE_SYNTAX',
+        );
+      }
+    }
+  }
   const iriFor = (id: string): string =>
     ownRecordValue(iriById, id) ?? owlClassIriForConceptId(id);
   const propertyIriFor = (id: string): string =>
