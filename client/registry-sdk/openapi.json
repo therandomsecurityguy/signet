@@ -31443,11 +31443,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -31485,11 +31571,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -31533,6 +31641,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -31608,7 +31789,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -31678,11 +31860,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -31720,11 +31988,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -31768,6 +32058,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -31843,7 +32206,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -33858,11 +34222,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -33900,11 +34350,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -33948,6 +34420,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -34023,7 +34568,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -34172,11 +34718,97 @@
                             "checkpoint_signature_valid": {
                               "type": "boolean"
                             },
+                            "occurred_at": {
+                              "type": "string"
+                            },
                             "append_only_verified": {
                               "type": "boolean"
                             },
                             "witness_quorum_satisfied": {
                               "type": "boolean"
+                            },
+                            "witness_quorum_required": {
+                              "type": "number"
+                            },
+                            "valid_witness_attestation_count": {
+                              "type": "number"
+                            },
+                            "valid_witness_count": {
+                              "type": "number"
+                            },
+                            "note_format": {
+                              "type": "string",
+                              "enum": [
+                                "raw_signed_note",
+                                "normalized_checkpoint"
+                              ]
+                            },
+                            "signature_count": {
+                              "type": "number"
+                            },
+                            "signatures": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "signature_index": {
+                                    "type": "number"
+                                  },
+                                  "signature_role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "checkpoint",
+                                      "cosignature"
+                                    ]
+                                  },
+                                  "signature": {
+                                    "type": "string"
+                                  },
+                                  "signer": {
+                                    "type": "string"
+                                  },
+                                  "key_hint": {
+                                    "type": "string"
+                                  },
+                                  "raw_signature_line": {
+                                    "type": "string"
+                                  },
+                                  "verification": {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "verified",
+                                          "unmatched",
+                                          "invalid",
+                                          "ambiguous"
+                                        ]
+                                      },
+                                      "witness_id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "status"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "signature_index",
+                                  "signature_role",
+                                  "signature"
+                                ]
+                              }
+                            },
+                            "signed_note": {
+                              "type": "string"
+                            },
+                            "signed_note_signer": {
+                              "type": "string"
+                            },
+                            "signed_note_key_hint": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -34433,11 +35065,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -35532,11 +36186,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -35574,11 +36314,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -35622,6 +36384,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -35697,7 +36532,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -35943,11 +36779,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -35985,11 +36907,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -36033,6 +36977,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -36108,7 +37125,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -36178,11 +37196,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -36220,11 +37324,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -36268,6 +37394,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -36343,7 +37542,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }
@@ -36581,11 +37781,97 @@
                         "checkpoint_signature_valid": {
                           "type": "boolean"
                         },
+                        "occurred_at": {
+                          "type": "string"
+                        },
                         "append_only_verified": {
                           "type": "boolean"
                         },
                         "witness_quorum_satisfied": {
                           "type": "boolean"
+                        },
+                        "witness_quorum_required": {
+                          "type": "number"
+                        },
+                        "valid_witness_attestation_count": {
+                          "type": "number"
+                        },
+                        "valid_witness_count": {
+                          "type": "number"
+                        },
+                        "note_format": {
+                          "type": "string",
+                          "enum": [
+                            "raw_signed_note",
+                            "normalized_checkpoint"
+                          ]
+                        },
+                        "signature_count": {
+                          "type": "number"
+                        },
+                        "signatures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signature_index": {
+                                "type": "number"
+                              },
+                              "signature_role": {
+                                "type": "string",
+                                "enum": [
+                                  "checkpoint",
+                                  "cosignature"
+                                ]
+                              },
+                              "signature": {
+                                "type": "string"
+                              },
+                              "signer": {
+                                "type": "string"
+                              },
+                              "key_hint": {
+                                "type": "string"
+                              },
+                              "raw_signature_line": {
+                                "type": "string"
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unmatched",
+                                      "invalid",
+                                      "ambiguous"
+                                    ]
+                                  },
+                                  "witness_id": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signature_index",
+                              "signature_role",
+                              "signature"
+                            ]
+                          }
+                        },
+                        "signed_note": {
+                          "type": "string"
+                        },
+                        "signed_note_signer": {
+                          "type": "string"
+                        },
+                        "signed_note_key_hint": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -36623,11 +37909,33 @@
                           "checkpoint_signature_valid": {
                             "type": "boolean"
                           },
+                          "occurred_at": {
+                            "type": "string"
+                          },
                           "append_only_verified": {
                             "type": "boolean"
                           },
                           "witness_quorum_satisfied": {
                             "type": "boolean"
+                          },
+                          "witness_quorum_required": {
+                            "type": "number"
+                          },
+                          "valid_witness_attestation_count": {
+                            "type": "number"
+                          },
+                          "valid_witness_count": {
+                            "type": "number"
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "signature_count": {
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -36671,6 +37979,79 @@
                           "witness_urn",
                           "witness_id",
                           "key_ref"
+                        ]
+                      }
+                    },
+                    "gossip_events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gossip_event_urn": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "from_witness_id": {
+                            "type": "string"
+                          },
+                          "to_witness_id": {
+                            "type": "string"
+                          },
+                          "checkpoint_artifact_urn": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "type": "string",
+                            "enum": [
+                              "checkpoint_gossip"
+                            ]
+                          },
+                          "note_format": {
+                            "type": "string",
+                            "enum": [
+                              "raw_signed_note",
+                              "normalized_checkpoint"
+                            ]
+                          },
+                          "parse_strategy": {
+                            "type": "string",
+                            "enum": [
+                              "signed_note",
+                              "checkpoint_body_signature"
+                            ]
+                          },
+                          "payload_sha256": {
+                            "type": "string"
+                          },
+                          "source_channel": {
+                            "type": "string"
+                          },
+                          "relayed_by_id": {
+                            "type": "string"
+                          },
+                          "relay_hop_count": {
+                            "type": "number"
+                          },
+                          "relayed_from_event_urn": {
+                            "type": "string"
+                          },
+                          "source_checkpoint_occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "gossip_event_urn",
+                          "log_id",
+                          "from_witness_id",
+                          "to_witness_id",
+                          "checkpoint_artifact_urn",
+                          "occurred_at",
+                          "event_type"
                         ]
                       }
                     },
@@ -36746,7 +38127,8 @@
                   "required": [
                     "transparency_log",
                     "checkpoints",
-                    "witnesses"
+                    "witnesses",
+                    "gossip_events"
                   ]
                 }
               }

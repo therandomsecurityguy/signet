@@ -67,20 +67,36 @@ External witness gossip transport (implemented):
   (secret env only; never graph/CAS), `TESSERA_WITNESS_ALGORITHM`
   (`ed25519` default or `ecdsa-p256-sha256`), `TESSERA_WITNESS_AGENT_LOG_IDS`
   (comma-separated ≤32), `TESSERA_GOSSIP_API_ORIGIN`/`TESSERA_GOSSIP_API_TOKEN`
-  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS`
-  (1..64, default 32). Observes `GET /v1/transparency-logs/{logId}/verification`,
-  refuses untrusted/revoked/clean-checkpoint-failed logs, skips already-verified
-  or policy-excluded witness identities/algorithms, and submits detached
-  attestations through the API-only checkpoint route. Attestation only (no
-  signed-note cosignature or independent gossip).
+  (`transparency-logs:write`), optional `TESSERA_WITNESS_AGENT_SIGNATURE_MODE`
+  (`attestation` default, `cosignature`, or `both`), optional
+  `TESSERA_WITNESS_AGENT_GOSSIP_TARGETS` (JSON object mapping log ids to
+  attached target witness-id arrays, bounded 32 logs / 8 targets per log),
+  and optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS` (1..64, default 32).
+  Observes `GET /v1/transparency-logs/{logId}/verification`, refuses
+  untrusted/revoked/clean-checkpoint-failed logs, fails closed unless the
+  configured witness is attached, currently trusted, and key-resolved,
+  skips already-verified or policy-excluded witness identities/algorithms,
+  and submits detached attestations and/or signed-note witness cosignatures
+  through the API-only checkpoint route (Ed25519 name-bound spec hints or
+  legacy ECDSA SPKI hints). After submission it re-reads verification to
+  confirm the registry counted this witness's evidence before reporting
+  success (matching the exact returned checkpoint URN). When configured, it
+  emits per-run bounded witness-to-witness gossip events
+  (`source_channel: "witness_agent"`) for the evidenced checkpoint artifact;
+  target attachment/trust is enforced by the registry at gossip time, and
+  direct/relayed gossip events use deterministic tuple event ids with atomic
+  insertion so repeated/concurrent scheduled runs converge on one event.
+  Same-body checkpoint resubmissions preserve prior signed-note cosignature
+  lines and valid detached attestations (reusing evidence artifacts; exact
+  identical replay is idempotent). The registry still verifies attachment,
+  trust, policy, signatures, cosignatures, and gossip provenance fail-closed.
 
 Not implemented yet:
 - witness-policy storage/evaluation is owned by the registry; the sidecar only
   reads verification output to avoid excluded submissions
-- witness-agent signed-note cosignature emission and independent gossip beyond
-  attestation submission
 - arbitrary peer-to-peer exchange or unauthenticated URL discovery beyond static
-  peers, signed directories, and registry announcements
+  peers, signed directories, registry announcements, and explicit configured
+  witness-to-witness gossip targets
 
 ### Why it exists
 

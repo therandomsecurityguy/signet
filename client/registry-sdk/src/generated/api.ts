@@ -12893,8 +12893,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -12904,8 +12928,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -12915,6 +12946,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -12958,8 +13009,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -12969,8 +13044,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -12980,6 +13062,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -13821,8 +13923,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -13832,8 +13958,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -13843,6 +13976,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -13943,8 +14096,32 @@ export interface paths {
                                     checkpoint_body: string;
                                     checkpoint_signature: string;
                                     checkpoint_signature_valid: boolean;
+                                    occurred_at?: string;
                                     append_only_verified?: boolean;
                                     witness_quorum_satisfied?: boolean;
+                                    witness_quorum_required?: number;
+                                    valid_witness_attestation_count?: number;
+                                    valid_witness_count?: number;
+                                    /** @enum {string} */
+                                    note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                    signature_count?: number;
+                                    signatures?: {
+                                        signature_index: number;
+                                        /** @enum {string} */
+                                        signature_role: "checkpoint" | "cosignature";
+                                        signature: string;
+                                        signer?: string;
+                                        key_hint?: string;
+                                        raw_signature_line?: string;
+                                        verification?: {
+                                            /** @enum {string} */
+                                            status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                            witness_id?: string;
+                                        };
+                                    }[];
+                                    signed_note?: string;
+                                    signed_note_signer?: string;
+                                    signed_note_key_hint?: string;
                                 };
                                 witnesses: {
                                     witness_urn: string;
@@ -14006,8 +14183,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             observations: {
                                 observation_artifact_urn: string;
@@ -14408,8 +14592,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -14419,8 +14627,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14430,6 +14645,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -14567,8 +14802,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -14578,8 +14837,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14589,6 +14855,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -14632,8 +14918,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -14643,8 +14953,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14654,6 +14971,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;
@@ -14789,8 +15126,32 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
+                                signatures?: {
+                                    signature_index: number;
+                                    /** @enum {string} */
+                                    signature_role: "checkpoint" | "cosignature";
+                                    signature: string;
+                                    signer?: string;
+                                    key_hint?: string;
+                                    raw_signature_line?: string;
+                                    verification?: {
+                                        /** @enum {string} */
+                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
+                                        witness_id?: string;
+                                    };
+                                }[];
+                                signed_note?: string;
+                                signed_note_signer?: string;
+                                signed_note_key_hint?: string;
                             };
                             checkpoints: {
                                 checkpoint_artifact_urn: string;
@@ -14800,8 +15161,15 @@ export interface paths {
                                 checkpoint_body: string;
                                 checkpoint_signature: string;
                                 checkpoint_signature_valid: boolean;
+                                occurred_at?: string;
                                 append_only_verified?: boolean;
                                 witness_quorum_satisfied?: boolean;
+                                witness_quorum_required?: number;
+                                valid_witness_attestation_count?: number;
+                                valid_witness_count?: number;
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                signature_count?: number;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14811,6 +15179,26 @@ export interface paths {
                                 revoked_at?: string;
                                 revoked_by?: string;
                                 revoked_reason?: string;
+                            }[];
+                            gossip_events: {
+                                gossip_event_urn: string;
+                                log_id: string;
+                                from_witness_id: string;
+                                to_witness_id: string;
+                                checkpoint_artifact_urn: string;
+                                occurred_at: string;
+                                /** @enum {string} */
+                                event_type: "checkpoint_gossip";
+                                /** @enum {string} */
+                                note_format?: "raw_signed_note" | "normalized_checkpoint";
+                                /** @enum {string} */
+                                parse_strategy?: "signed_note" | "checkpoint_body_signature";
+                                payload_sha256?: string;
+                                source_channel?: string;
+                                relayed_by_id?: string;
+                                relay_hop_count?: number;
+                                relayed_from_event_urn?: string;
+                                source_checkpoint_occurred_at?: string;
                             }[];
                             witness_policy?: {
                                 policy_version: number;

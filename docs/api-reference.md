@@ -606,11 +606,28 @@ checkpoint to the source witness (`TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED`) and
 `relay_hop_count`, when
 provided, must equal the verified chain depth (`TRANSPARENCY_GOSSIP_RELAY_HOP_INVALID`;
 direct gossip is depth 1). Verified chains are recorded as
-`relayed_from_event_urn` and surfaced on the log timeline.
+`relayed_from_event_urn` and surfaced on the log timeline. Direct and relayed
+gossip writes are idempotent per `(log, from, to, checkpoint_artifact_urn)` (and
+relay source/event for relays), using a deterministic tuple-derived event id
+plus atomic insert: repeated or concurrent identical writes return the existing
+event rather than creating duplicates; a corrupt stored event identity conflict
+fails closed with `TRANSPARENCY_GOSSIP_EVENT_CONFLICT`.
 
 Checkpoint submissions accept either a `signed_note` (a transparency-dev
 signed note — spec Ed25519 notes and the legacy SPKI-hint format are both
-verified) or a detached `checkpoint_body` + `checkpoint_signature` pair. For
+verified) or a detached `checkpoint_body` + `checkpoint_signature` pair.
+The `current_checkpoint` on log details and verification reads exposes
+optional `signed_note`, `signed_note_signer`, `signed_note_key_hint`,
+`note_format`, and `signature_count` fields so witness agents can append valid
+cosignature lines; per-checkpoint history arrays omit the raw `signed_note`
+and per-signature arrays to bound response size. Same-body checkpoint
+resubmissions preserve existing signed-note cosignature lines (raw note subsets
+are merged with missing prior cosignature lines) and carry forward prior valid
+detached witness attestations (reusing their immutable CAS artifacts);
+identical same-body replays are idempotent and return the current checkpoint
+(consistency proofs are validated on tree-size growth; equal-size replays do
+not revalidate supplied proofs). Quorum-drift disagreements are evaluated only
+across tree-size growth. For
 Ed25519 trusted keys, signed notes must carry a signature whose 4-byte key
 hint is the **name-bound spec key hash**
 (`bigendian32(SHA256(origin + "\n" + 0x01||pubkey))[:4]`); submissions that

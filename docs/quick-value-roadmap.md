@@ -569,9 +569,17 @@ log details and the `/transparency` page expose the current policy, and
 TS/Python SDK reads (`getTransparencyWitnessPolicy`/`get_transparency_witness_policy`)
 plus MCP log/verification schemas carry the fields. Optional disabled-default
 sidecar witness-agent mode (`witnessAgent` chart CronJob) uses operator-secret
-env refs for witness identity/private key (never graph/CAS), verifies registry
-verification output, skips already-verified or policy-excluded witnesses, and
-submits bounded detached attestations through the API-only checkpoint route.
+env refs for witness identity/private key (never graph/CAS), requires its own
+attached/trusted/key-resolved witness check, verifies registry verification
+output, skips already-verified or policy-excluded witnesses, submits bounded
+detached attestations and/or signed-note witness cosignatures through the
+API-only checkpoint route and confirms evidence acceptance, with optional
+per-run bounded configured witness-to-witness gossip events whose target
+attachment/trust is enforced by the registry (deterministically idempotent per
+delivery tuple with atomic insertion, including concurrent repeats). Same-body
+checkpoint resubmissions preserve prior signed-note cosignature lines and valid
+detached attestations (reusing evidence artifacts; exact identical replay is
+idempotent).
 
 ## Immutable ontology supersession lineage (delivered)
 

@@ -187,20 +187,30 @@ Implemented since (gossip transport):
   default via chart `witnessAgent.enabled`): operator-provided witness id and
   private key from deployment secret env refs only (never persisted to
   graph/CAS), observes configured logs (≤32) through the registry verification
-  endpoint, fails closed on untrusted/revoked/invalid checkpoints, skips
-  witness identities/algorithms excluded by the active policy or already
-  verified, submits detached witness attestations (ed25519 or ecdsa-p256-sha256)
-  through the API-only checkpoint route with a bounded per-run submission cap;
-  registry still verifies attachment/trust/policy/signature fail-closed. This
-  bounded mode submits attestations only (no signed-note cosignature or
-  independent gossip).
+  endpoint, fails closed on untrusted/revoked/invalid checkpoints, requires
+  the configured witness to be attached, currently trusted, and key-resolved,
+  skips witness identities/algorithms excluded by the active policy or already
+  verified, and submits detached witness attestations and/or signed-note
+  witness cosignatures (`TESSERA_WITNESS_AGENT_SIGNATURE_MODE` =
+  `attestation` default / `cosignature` / `both`) through the API-only
+  checkpoint route for ed25519 or ecdsa-p256-sha256 with a bounded per-run
+  submission cap. It confirms acceptance via the registry verification read
+  (including the exact submitted checkpoint URN) before reporting success.
+  Optional witness-to-witness gossip targets
+  (`TESSERA_WITNESS_AGENT_GOSSIP_TARGETS`) emit configured checkpoint gossip
+  events (`source_channel: "witness_agent"`); per-run emissions are bounded,
+  target attachment/trust is enforced by the registry at gossip time, direct
+  and relayed gossip events are idempotent per delivery tuple (deterministic
+  event id plus atomic insert, including concurrent repeats), and same-body
+  checkpoint resubmissions preserve prior signed-note cosignature lines and
+  valid detached attestations (reusing evidence artifacts; exact identical
+  replay is idempotent). The registry still verifies
+  attachment/trust/policy/signature/cosignature/gossip provenance fail-closed.
 
 Not implemented yet:
 - open peer-to-peer gossip discovery beyond static peers, signed directories,
-  and registry-hosted signed announcements (no arbitrary unauthenticated peer
-  exchange)
-- witness-agent signed-note cosignature emission and independent witness gossip
-  beyond bounded attestation submission
+  registry-hosted signed announcements, and explicit configured witness-agent
+  gossip targets (no arbitrary unauthenticated peer exchange)
 - split-view forensics beyond the registered checkpoint/observation evidence
   set (per-log deterministic observation provenance and split-view summary are
   implemented; cross-network discovery/monitoring remains proposed)
