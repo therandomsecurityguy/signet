@@ -1187,6 +1187,114 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
       individuals: [{ id: 'i', types: ['S0'] }],
     });
     expect(expansionNormalized.unsatisfiable_classes).toEqual([]);
+    // The same inheritance cache applies to data cardinality facts.
+    const dataExpansionConcepts: Array<{ id: string; parents?: string[] }> = [
+      { id: 'D' },
+    ];
+    for (let index = 0; index < 100; index += 1) {
+      dataExpansionConcepts.push({ id: `SD${index}`, parents: ['D'] });
+    }
+    const dataExpansionProperties: Array<{
+      id: string;
+      kind?: 'data';
+      super_properties?: string[];
+    }> = [{ id: 'DP0', kind: 'data' }];
+    for (let index = 0; index < 300; index += 1) {
+      dataExpansionProperties.push({
+        id: `DQ${index}`,
+        kind: 'data',
+        super_properties: ['DP0'],
+      });
+    }
+    const dataExpansionExprs = Array.from({ length: 20 }, (_, index) => ({
+      class_id: 'D',
+      expression: {
+        type: 'dataCardinality' as const,
+        property: 'DP0',
+        kind: 'max' as const,
+        value: index + 1,
+      },
+    }));
+    const dataExpansionNormalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: dataExpansionConcepts,
+      disjoint: [],
+      properties: dataExpansionProperties,
+      subclass_expressions: dataExpansionExprs,
+      individuals: [{ id: 'di', types: ['SD0'] }],
+    });
+    expect(dataExpansionNormalized.unsatisfiable_classes).toEqual([]);
+    // Universal-target expansion is shared across individuals with the same
+    // type closure rather than recomputed and re-charged per individual.
+    const universalConcepts: Array<{ id: string; parents?: string[] }> = Array.from(
+      { length: 100 },
+      (_, index) => ({
+        id: `UT${index}`,
+        ...(index > 0 ? { parents: [`UT${index - 1}`] } : {}),
+      }),
+    );
+    universalConcepts.push({ id: 'UD' });
+    const universalProperties: Array<{ id: string; super_properties?: string[] }> = [
+      { id: 'UP0' },
+    ];
+    for (let index = 0; index < 300; index += 1) {
+      universalProperties.push({
+        id: `UQ${index}`,
+        super_properties: ['UP0'],
+      });
+    }
+    const universalExprs = [
+      ...Array.from({ length: 100 }, (_, index) => ({
+        class_id: 'UD',
+        expression: {
+          type: 'restriction' as const,
+          property: 'UP0',
+          quantifier: 'all' as const,
+          target: `UT${index}`,
+        },
+      })),
+      {
+        class_id: 'UD',
+        expression: {
+          type: 'cardinality' as const,
+          property: 'UP0',
+          kind: 'max' as const,
+          value: 1,
+        },
+      },
+    ];
+    const universalNormalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: universalConcepts,
+      disjoint: [],
+      properties: universalProperties,
+      subclass_expressions: universalExprs,
+      individuals: Array.from({ length: 70 }, (_, index) => ({
+        id: `ui${index}`,
+        types: ['UD'],
+      })),
+    });
+    expect(universalNormalized.unsatisfiable_classes).toEqual([]);
+    // Control characters in concept ids are rejected consistently with
+    // property/individual ids (and cannot alias cache keys).
+    expect(() =>
+      parseOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a\u0000b' }],
+        disjoint: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      normalizeOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a\u0000b' }],
+        disjoint: [],
+      }),
+    ).toThrow();
   });
 
   it('handles open-world oneOf/min-cardinality/exact semantics and inferred hasValue types', () => {

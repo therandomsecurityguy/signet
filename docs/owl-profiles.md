@@ -526,7 +526,9 @@ constructs**:
   labels, aliases, authored IRIs, and all ids are rejected rather than
   canonicalized to replacement characters (`OWL_DATA_VALUE_INVALID` in
   Turtle/data values, `OWL_TURTLE_SYNTAX` for malformed IRIs, document
-  validation or `OWL_AXIOM_UNSUPPORTED` in normalized labels).
+  validation or `OWL_AXIOM_UNSUPPORTED` in normalized labels); control
+  characters are rejected consistently in concept, property, and individual
+  ids (and cache keys use unambiguous JSON-encoded signatures).
 - `owl:sameAs` and `owl:differentFrom` between declared individuals (legacy
   JSON `individual_same_as` / `individual_different_from` pairs) and
   anonymous `owl:AllDifferent` blank-node axioms with an `owl:members` or
@@ -564,9 +566,11 @@ constructs**:
   reasoning step, expression, nested-expression, and class/property limits
   apply).
 - Executed bounded individual reasoning (not full OWL 2 DL; per-class/per-role
-  closure constraint indexes and cached per-axiom role cardinality expansion
-  avoid quadratic rescanning/re-expansion and charge the bounded
-  reasoning-step budget per logical rule application):
+  closure constraint indexes, cached per-axiom object/data cardinality
+  expansion shared across descendants, and type-closure-shared universal
+  target/datatype and inherited-fact caches avoid quadratic
+  rescanning/re-expansion and charge the bounded reasoning-step budget per
+  logical rule application):
   `sameAs` union-find equivalence groups with transitive closure,
   `differentFrom`/equivalence conflicts, `AllDifferent` expansion, type
   closure and disjointness/unsatisfiable-type checks; object edges close over

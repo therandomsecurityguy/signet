@@ -1800,7 +1800,12 @@ function parseConcept(
   }
   const record = raw as Record<string, unknown>;
   const id = record['id'];
-  if (typeof id !== 'string' || id.length === 0 || !isWellFormedUnicode(id)) {
+  if (
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    /[\x00-\x1f\x7f]/.test(id) ||
+    !isWellFormedUnicode(id)
+  ) {
     throw new OntologyDocumentError(`Concept at index ${index} requires a non-empty string id.`);
   }
   const parents = record['parents'];

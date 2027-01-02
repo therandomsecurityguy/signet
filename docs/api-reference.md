@@ -1125,7 +1125,8 @@ Ontology packages come in two authoring formats:
     cross-subproperty data universal constraints, batched
     functional/cardinality/key merges, existential/data restrictions, and class
     keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; unpaired-surrogate
-    ids, labels, aliases, authored IRIs, and literal values are rejected and
+    ids, labels, aliases, authored IRIs, and literal values are rejected;
+    control characters are rejected in concept/property/individual ids, and
     imported class/property/individual maps reject both IRI→id and id→IRI
     collisions.
     Individual limits are 512 individuals, 8,192 deduplicated

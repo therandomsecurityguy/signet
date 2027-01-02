@@ -683,7 +683,7 @@ function parseOwlOntologyTurtleV1(store: Store): ProjectedOwlOntology {
       overrideQuad && overrideQuad.object.termType === 'Literal'
         ? overrideQuad.object.value
         : owlConceptLocalName(iri);
-    if (!id || !isWellFormedUnicode(id)) {
+    if (!id || /[\x00-\x1f\x7f]/.test(id) || !isWellFormedUnicode(id)) {
       throw new OwlOntologyError(
         `Cannot derive a concept id from ${iri}; add an explicit ${CONCEPT_ID} literal.`,
       );
@@ -2697,7 +2697,12 @@ function parseOwlOntologyTurtleV2(
       overrideQuad && overrideQuad.object.termType === 'Literal'
         ? overrideQuad.object.value
         : owlConceptLocalName(iri);
-    if (!id || id.trim().length === 0 || !isWellFormedUnicode(id)) {
+    if (
+      !id ||
+      id.trim().length === 0 ||
+      /[\x00-\x1f\x7f]/.test(id) ||
+      !isWellFormedUnicode(id)
+    ) {
       throw v2Error(
         'OWL_CONCEPT_ID_INVALID',
         `Cannot derive a concept id from ${iri}; add an explicit ${CONCEPT_ID} literal.`,

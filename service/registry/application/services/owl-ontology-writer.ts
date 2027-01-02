@@ -177,7 +177,7 @@ export function serializeOwlOntologyTurtle(
     }
   }
   const requireWriterId = (id: string): void => {
-    if (!isWellFormedUnicode(id)) {
+    if (/[\x00-\x1f\x7f]/.test(id) || !isWellFormedUnicode(id)) {
       throw new OwlOntologyError(
         '[OWL_TURTLE_SYNTAX] Authored-OWL identifier contains an unpaired surrogate code point.',
         'OWL_TURTLE_SYNTAX',

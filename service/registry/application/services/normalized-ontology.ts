@@ -1166,6 +1166,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       !concept ||
       typeof concept.id !== 'string' ||
       concept.id.length === 0 ||
+      /[\x00-\x1f\x7f]/.test(concept.id) ||
       !isWellFormedUnicode(concept.id)
     ) {
       throw new OntologyNormalizationError('OWL_CONCEPT_ID_INVALID', 'Concept requires a non-empty string id.');
@@ -3428,6 +3429,42 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     string,
     Array<{ property: string; target: string }>
   >();
+  const directUniversalFactsByOwner = new Map<
+    string,
+    Array<{ property: string; target: string }>
+  >();
+  {
+    const byOwner = new Map<string, Map<string, { property: string; target: string }>>();
+    for (const fact of restrictionFacts) {
+      if (fact.quantifier !== 'all') continue;
+      chargeStep();
+      let ownerMap = byOwner.get(fact.owner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        byOwner.set(fact.owner, ownerMap);
+      }
+      for (const propagated of roleSubRolesOf.get(fact.property) ?? [fact.property]) {
+        const key = JSON.stringify([propagated, fact.target]);
+        if (!ownerMap.has(key)) {
+          ownerMap.set(key, { property: propagated, target: fact.target });
+        }
+      }
+    }
+    for (const [owner, factMap] of byOwner) {
+      directUniversalFactsByOwner.set(
+        owner,
+        [...factMap.values()].sort(
+          (left, right) =>
+            compareText(left.property, right.property) ||
+            compareText(left.target, right.target),
+        ),
+      );
+    }
+  }
+  const inheritedUniversalFactsCache = new Map<
+    string,
+    Array<{ property: string; target: string }>
+  >();
   const derivedExistentialFacts: DerivedExistentialFact[] = [];
   const derivedExistentialKeys = new Set<string>();
   const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
@@ -3458,15 +3495,38 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       chargeStep();
       const classAncestors = ancestorMap.get(id)!;
       for (const fact of restrictionFacts) {
-        if (!classAncestors.has(fact.owner)) continue;
-        if (fact.quantifier === 'some') {
-          for (const propagated of roleSuperClosure.get(fact.property) ?? [fact.property]) {
-            addFact(existential, id, propagated, fact.target);
+        if (fact.quantifier !== 'some' || !classAncestors.has(fact.owner)) continue;
+        for (const propagated of roleSuperClosure.get(fact.property) ?? [fact.property]) {
+          addFact(existential, id, propagated, fact.target);
+        }
+      }
+      if (directUniversalFactsByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of directUniversalFactsByOwner.keys()) {
+          chargeStep();
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
+        }
+        if (contributingOwners.length > 0) {
+          contributingOwners.sort(compareText);
+          const signature = JSON.stringify(contributingOwners);
+          let factsForClass = inheritedUniversalFactsCache.get(signature);
+          if (!factsForClass) {
+            const merged = new Map<string, { property: string; target: string }>();
+            for (const owner of contributingOwners) {
+              for (const fact of directUniversalFactsByOwner.get(owner) ?? []) {
+                chargeStep();
+                const key = JSON.stringify([fact.property, fact.target]);
+                if (!merged.has(key)) merged.set(key, fact);
+              }
+            }
+            factsForClass = [...merged.values()].sort(
+              (left, right) =>
+                compareText(left.property, right.property) ||
+                compareText(left.target, right.target),
+            );
+            inheritedUniversalFactsCache.set(signature, factsForClass);
           }
-        } else {
-          for (const propagated of roleSubRolesOf.get(fact.property) ?? [fact.property]) {
-            addFact(universal, id, propagated, fact.target);
-          }
+          if (factsForClass.length > 0) universal.set(id, factsForClass);
         }
       }
       if (derivedByOwner.size > 0) {
@@ -3531,7 +3591,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         }
         if (contributingOwners.length > 0) {
           contributingOwners.sort(compareText);
-          const signature = contributingOwners.join('\u0000');
+          const signature = JSON.stringify(contributingOwners);
           let factsForClass = inheritedCardinalityFactsCache.get(signature);
           if (!factsForClass) {
             const merged = new Map<string, NormalizedCardinalityFact>();
@@ -3580,9 +3640,6 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     for (const entries of existential.values()) {
       entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
     }
-    for (const entries of universal.values()) {
-      entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
-    }
     return { existential, universal, selfRoles, cardinalityFacts, objectHasValues };
   };
 
@@ -3600,6 +3657,50 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     value: number;
     datatype?: OntologyDataDatatype;
   };
+  const directDataCardinalityFactsByOwner = new Map<
+    string,
+    NormalizedDataCardinalityFact[]
+  >();
+  {
+    const byOwner = new Map<string, Map<string, NormalizedDataCardinalityFact>>();
+    for (const axiom of dataCardinalityAxioms) {
+      chargeStep();
+      let ownerMap = byOwner.get(axiom.owner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        byOwner.set(axiom.owner, ownerMap);
+      }
+      for (const fact of expandDataCardinalityFact(
+        axiom.property,
+        axiom.kind,
+        axiom.value,
+        axiom.datatype,
+      )) {
+        const key = `${fact.property}\u0000${fact.kind}\u0000${String(fact.value)}\u0000${fact.datatype ?? ''}`;
+        if (!ownerMap.has(key)) ownerMap.set(key, fact);
+      }
+    }
+    for (const [owner, factMap] of byOwner) {
+      directDataCardinalityFactsByOwner.set(
+        owner,
+        [...factMap.values()].sort(
+          (left, right) =>
+            compareText(left.property, right.property) ||
+            compareText(left.kind, right.kind) ||
+            left.value - right.value ||
+            compareText(left.datatype ?? '', right.datatype ?? ''),
+        ),
+      );
+    }
+  }
+  const inheritedDataCardinalityFactsCache = new Map<
+    string,
+    NormalizedDataCardinalityFact[]
+  >();
+  const dataCardinalityRestrictionBySignature = new Map<
+    string,
+    Array<{ property: string; datatype: OntologyDataDatatype }>
+  >();
   const collectDataPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
     const existential = new Map<string, NormalizedDataRestrictionFact[]>();
     const universal = new Map<string, NormalizedDataRestrictionFact[]>();
@@ -3668,42 +3769,66 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         }
         if (valueEntries.length > 0) hasValues.set(id, valueEntries);
       }
-      if (dataCardinalityAxioms.length > 0) {
-        const cardEntries: NormalizedDataCardinalityFact[] = [];
-        const seenCards = new Set<string>();
-        const addCard = (
-          propagated: string,
-          kind: 'min' | 'max' | 'exact',
-          value: number,
-          datatype: OntologyDataDatatype | undefined,
-        ): void => {
-          const key = `${propagated}\u0000${kind}\u0000${String(value)}\u0000${datatype ?? ''}`;
-          if (seenCards.has(key)) return;
-          seenCards.add(key);
-          recordFact(id);
-          cardEntries.push({
-            property: propagated,
-            kind,
-            value,
-            ...(datatype !== undefined ? { datatype } : {}),
-          });
-          if ((kind === 'min' || kind === 'exact') && value > 0 && datatype !== undefined) {
-            addRestrictionFact('some', id, propagated, datatype);
-          }
-        };
-        for (const axiom of dataCardinalityAxioms) {
+      if (directDataCardinalityFactsByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of directDataCardinalityFactsByOwner.keys()) {
           chargeStep();
-          if (!classAncestors.has(axiom.owner)) continue;
-          for (const fact of expandDataCardinalityFact(
-            axiom.property,
-            axiom.kind,
-            axiom.value,
-            axiom.datatype,
-          )) {
-            addCard(fact.property, fact.kind, fact.value, fact.datatype);
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
+        }
+        if (contributingOwners.length > 0) {
+          contributingOwners.sort(compareText);
+          const signature = JSON.stringify(contributingOwners);
+          let cardEntries = inheritedDataCardinalityFactsCache.get(signature);
+          if (!cardEntries) {
+            const merged = new Map<string, NormalizedDataCardinalityFact>();
+            for (const owner of contributingOwners) {
+              for (const fact of directDataCardinalityFactsByOwner.get(owner) ?? []) {
+                chargeStep();
+                const key = `${fact.property}\u0000${fact.kind}\u0000${String(fact.value)}\u0000${fact.datatype ?? ''}`;
+                if (!merged.has(key)) merged.set(key, fact);
+              }
+            }
+            cardEntries = [...merged.values()].sort(
+              (left, right) =>
+                compareText(left.property, right.property) ||
+                compareText(left.kind, right.kind) ||
+                left.value - right.value ||
+                compareText(left.datatype ?? '', right.datatype ?? ''),
+            );
+            inheritedDataCardinalityFactsCache.set(signature, cardEntries);
+          }
+          if (cardEntries.length > 0) {
+            const count = (factCounts.get(id) ?? 0) + cardEntries.length;
+            if (count > ONTOLOGY_MAX_DATA_FACTS_PER_CLASS) {
+              throw new OntologyNormalizationError(
+                'OWL_REASONING_BUDGET_EXCEEDED',
+                `Ontology data property reasoning exceeded ${ONTOLOGY_MAX_DATA_FACTS_PER_CLASS} materialized facts for class ${id}.`,
+              );
+            }
+            factCounts.set(id, count);
+            cardinality.set(id, cardEntries);
+            let restrictionContributions = dataCardinalityRestrictionBySignature.get(signature);
+            if (!restrictionContributions) {
+              restrictionContributions = [];
+              for (const fact of cardEntries) {
+                if (
+                  (fact.kind === 'min' || fact.kind === 'exact') &&
+                  fact.value > 0 &&
+                  fact.datatype !== undefined
+                ) {
+                  restrictionContributions.push({
+                    property: fact.property,
+                    datatype: fact.datatype,
+                  });
+                }
+              }
+              dataCardinalityRestrictionBySignature.set(signature, restrictionContributions);
+            }
+            for (const contribution of restrictionContributions) {
+              addRestrictionFact('some', id, contribution.property, contribution.datatype);
+            }
           }
         }
-        if (cardEntries.length > 0) cardinality.set(id, cardEntries);
       }
     }
     const chargedSort = <T>(
@@ -3742,16 +3867,6 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             ontologyDataLiteralValueKey(right.literal),
           ) ||
           compareText(left.literal.datatype, right.literal.datatype),
-      );
-    }
-    for (const entries of cardinality.values()) {
-      chargedSort(
-        entries,
-        (left, right) =>
-          compareText(left.property, right.property) ||
-          compareText(left.kind, right.kind) ||
-          left.value - right.value ||
-          compareText(left.datatype ?? '', right.datatype ?? ''),
       );
     }
     return { existential, universal, hasValues, cardinality };
@@ -5758,6 +5873,18 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       if (entry.expression.type !== 'oneOf') continue;
       pushOneOf(oneOfConstraintByOwner, entry.class_id, entry.expression.individuals);
     }
+    const objectUniversalTargetsByClosureCache = new Map<
+      string,
+      Map<string, Set<string>>
+    >();
+    const dataUniversalDatatypesByClosureCache = new Map<
+      string,
+      Map<string, Set<OntologyDataDatatype>>
+    >();
+    const universalTargetsStringByClosureCache = new Map<
+      string,
+      Map<string, string[]>
+    >();
     let outerRounds = 0;
     while (true) {
       outerRounds += 1;
@@ -5877,18 +6004,24 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       ): Map<string, Set<string>> => {
         const cached = objectUniversalTargetsByRoleByRep.get(rep);
         if (cached) return cached;
-        const byRole = new Map<string, Set<string>>();
-        for (const type of typeClosureByGroup.get(rep) ?? new Set<string>()) {
-          chargeStep();
-          for (const universal of objectUniversalByOwner.get(type) ?? []) {
+        const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
+        const closureKey = JSON.stringify([...closure].sort(compareText));
+        let byRole = objectUniversalTargetsByClosureCache.get(closureKey);
+        if (!byRole) {
+          byRole = new Map<string, Set<string>>();
+          for (const type of closure) {
             chargeStep();
-            for (const subRole of roleSubRolesOf.get(universal.role) ?? [universal.role]) {
+            for (const universal of objectUniversalByOwner.get(type) ?? []) {
               chargeStep();
-              const targets = byRole.get(subRole) ?? new Set<string>();
-              targets.add(universal.target);
-              byRole.set(subRole, targets);
+              for (const subRole of roleSubRolesOf.get(universal.role) ?? [universal.role]) {
+                chargeStep();
+                const targets = byRole.get(subRole) ?? new Set<string>();
+                targets.add(universal.target);
+                byRole.set(subRole, targets);
+              }
             }
           }
+          objectUniversalTargetsByClosureCache.set(closureKey, byRole);
         }
         objectUniversalTargetsByRoleByRep.set(rep, byRole);
         return byRole;
@@ -5902,19 +6035,25 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       ): Map<string, Set<OntologyDataDatatype>> => {
         const cached = dataUniversalDatatypesByPropertyByRep.get(rep);
         if (cached) return cached;
-        const byProperty = new Map<string, Set<OntologyDataDatatype>>();
-        for (const type of typeClosureByGroup.get(rep) ?? new Set<string>()) {
-          chargeStep();
-          for (const universal of dataUniversalByOwner.get(type) ?? []) {
+        const closure = typeClosureByGroup.get(rep) ?? new Set<string>();
+        const closureKey = JSON.stringify([...closure].sort(compareText));
+        let byProperty = dataUniversalDatatypesByClosureCache.get(closureKey);
+        if (!byProperty) {
+          byProperty = new Map<string, Set<OntologyDataDatatype>>();
+          for (const type of closure) {
             chargeStep();
-            for (const subProperty of
-              dataPropertySubPropertiesOf.get(universal.property) ?? [universal.property]) {
+            for (const universal of dataUniversalByOwner.get(type) ?? []) {
               chargeStep();
-              const datatypes = byProperty.get(subProperty) ?? new Set<OntologyDataDatatype>();
-              datatypes.add(universal.datatype);
-              byProperty.set(subProperty, datatypes);
+              for (const subProperty of
+                dataPropertySubPropertiesOf.get(universal.property) ?? [universal.property]) {
+                chargeStep();
+                const datatypes = byProperty.get(subProperty) ?? new Set<OntologyDataDatatype>();
+                datatypes.add(universal.datatype);
+                byProperty.set(subProperty, datatypes);
+              }
             }
           }
+          dataUniversalDatatypesByClosureCache.set(closureKey, byProperty);
         }
         dataUniversalDatatypesByPropertyByRep.set(rep, byProperty);
         return byProperty;
@@ -6078,29 +6217,21 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         universalTargetsByGroup = new Map<string, Map<string, string[]>>();
         for (const rep of groupReps) {
           chargeStep();
-          const closure = typeClosureByGroup.get(rep)!;
-          const byRole = new Map<string, Set<string>>();
-          for (const type of closure) {
-            chargeStep();
-            for (const universal of objectUniversalByOwner.get(type) ?? []) {
-              chargeStep();
-              for (const role of roleSubRolesOf.get(universal.role) ?? [universal.role]) {
-                chargeStep();
-                const targets = byRole.get(role) ?? new Set<string>();
-                targets.add(universal.target);
-                byRole.set(role, targets);
-              }
-            }
-          }
-          universalTargetsByGroup.set(
-            rep,
-            new Map(
+          const closureKey = JSON.stringify(
+            [...(typeClosureByGroup.get(rep) ?? new Set<string>())].sort(compareText),
+          );
+          let groupedTargets = universalTargetsStringByClosureCache.get(closureKey);
+          if (!groupedTargets) {
+            const byRole = objectUniversalTargetsForRep(rep);
+            groupedTargets = new Map(
               [...byRole.entries()].map(([role, targets]) => [
                 role,
                 [...targets].sort(compareText),
               ]),
-            ),
-          );
+            );
+            universalTargetsStringByClosureCache.set(closureKey, groupedTargets);
+          }
+          universalTargetsByGroup.set(rep, groupedTargets);
         }
         for (const rep of groupReps) {
           for (const role of allRoles) {
