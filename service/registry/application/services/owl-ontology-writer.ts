@@ -88,6 +88,31 @@ function expressionTurtle(
             : 'owl:cardinality';
     return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} ${expression.value}${target !== undefined ? ` ; owl:onClass <${iriFor(target)}>` : ''} ]`;
   }
+  if (expression.type === 'dataRestriction') {
+    const predicate =
+      expression.quantifier === 'some' ? 'owl:someValuesFrom' : 'owl:allValuesFrom';
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} <${expression.datatype}> ]`;
+  }
+  if (expression.type === 'dataHasValue') {
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; owl:hasValue ${literal(expression.value)}^^<${expression.datatype}> ]`;
+  }
+  if (expression.type === 'dataCardinality') {
+    const datatype = expression.datatype;
+    const qualified = datatype !== undefined;
+    const predicate =
+      expression.kind === 'min'
+        ? qualified
+          ? 'owl:minQualifiedCardinality'
+          : 'owl:minCardinality'
+        : expression.kind === 'max'
+          ? qualified
+            ? 'owl:maxQualifiedCardinality'
+            : 'owl:maxCardinality'
+          : qualified
+            ? 'owl:qualifiedCardinality'
+            : 'owl:cardinality';
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} ${expression.value}${datatype !== undefined ? ` ; owl:onDataRange <${datatype}>` : ''} ]`;
+  }
   if (expression.type === 'complement') {
     return 'id' in expression
       ? `[ owl:complementOf <${iriFor(expression.id)}> ]`
@@ -167,6 +192,8 @@ export function serializeOwlOntologyTurtle(
     ];
     for (const property of normalized.properties) {
       const iri = propertyIriFor(property.id);
+      const propertyType =
+        property.kind === 'data' ? 'owl:DatatypeProperty' : 'owl:ObjectProperty';
       const statements: string[] = [];
       if (owlConceptLocalName(iri) !== property.id) {
         statements.push(`    <${PROPERTY_ID_PREDICATE}> ${literal(property.id)}`);
@@ -209,12 +236,14 @@ export function serializeOwlOntologyTurtle(
         statements.push(`    rdfs:domain <${iriFor(domain)}>`);
       }
       for (const range of property.range) {
-        statements.push(`    rdfs:range <${iriFor(range)}>`);
+        statements.push(
+          `    rdfs:range <${property.kind === 'data' ? range : iriFor(range)}>`,
+        );
       }
       if (statements.length === 0) {
-        lines.push(`<${iri}> a owl:ObjectProperty .`);
+        lines.push(`<${iri}> a ${propertyType} .`);
       } else {
-        lines.push(`<${iri}> a owl:ObjectProperty ;`);
+        lines.push(`<${iri}> a ${propertyType} ;`);
         lines.push(statements.join(' ;\n') + ' .');
       }
     }

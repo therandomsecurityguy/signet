@@ -68,6 +68,7 @@ import {
 import {
   ONTOLOGY_REASONING_PROFILES,
   ontologyProfileSupportsClassExpressions,
+  ontologyProfileSupportsDataProperties,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsHasSelf,
   ontologyProfileSupportsImportedIriResolution,
@@ -83,6 +84,12 @@ import {
   ontologyProfileRank,
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
+import {
+  normalizeOntologyDataLiteral,
+  requireOntologyDataDatatype,
+  OntologyDataError,
+  type OntologyDataDatatype,
+} from './ontology-data.js';
 import {
   formatOntologyImportRef,
   ONTOLOGY_MAX_DIRECT_IMPORTS,
@@ -129,9 +136,12 @@ const OWL_RESTRICTION = `${OWL_NS}Restriction`;
 const OWL_ALL_DISJOINT_CLASSES = `${OWL_NS}AllDisjointClasses`;
 const OWL_NAMED_INDIVIDUAL = `${OWL_NS}NamedIndividual`;
 const OWL_OBJECT_PROPERTY = `${OWL_NS}ObjectProperty`;
+const OWL_DATATYPE_PROPERTY = `${OWL_NS}DatatypeProperty`;
 const OWL_ON_PROPERTY = `${OWL_NS}onProperty`;
 const OWL_SOME_VALUES_FROM = `${OWL_NS}someValuesFrom`;
 const OWL_ALL_VALUES_FROM = `${OWL_NS}allValuesFrom`;
+const OWL_HAS_VALUE = `${OWL_NS}hasValue`;
+const OWL_ON_DATA_RANGE = `${OWL_NS}onDataRange`;
 const RDFS_SUBPROPERTY_OF = `${RDFS_NS}subPropertyOf`;
 const RDFS_DOMAIN = `${RDFS_NS}domain`;
 const RDFS_RANGE = `${RDFS_NS}range`;
@@ -282,7 +292,7 @@ export function owlReasoningProfileFromValue(value: unknown): OntologyReasoningP
   }
   throw v2Error(
     'OWL_PROFILE_UNKNOWN',
-    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected "signet-owl-profile-v1", "signet-owl-profile-v2", "signet-owl-profile-v3", "signet-owl-profile-v4", "signet-owl-profile-v5", "signet-owl-profile-v6", "signet-owl-profile-v7", or "signet-owl-profile-v8".`,
+    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected ${ONTOLOGY_REASONING_PROFILES.map((profile) => JSON.stringify(profile)).join(', ')}.`,
   );
 }
 
@@ -349,6 +359,7 @@ export function parseOntologyEnvelopeDocument(
     kind?: OntologyKind;
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
+    imported_data_property_iris?: ReadonlySet<string>;
   } = {},
 ): ParsedOntologyEnvelopeDocument {
   if (envelope.ontology_format === 'owl-turtle') {
@@ -368,6 +379,9 @@ export function parseOntologyEnvelopeDocument(
       ...(options.imported_class_iris ? { imported_class_iris: options.imported_class_iris } : {}),
       ...(options.imported_property_iris
         ? { imported_property_iris: options.imported_property_iris }
+        : {}),
+      ...(options.imported_data_property_iris
+        ? { imported_data_property_iris: options.imported_data_property_iris }
         : {}),
     });
     return {
@@ -480,6 +494,7 @@ export function parseOwlOntologyTurtle(
     reasoning_profile?: OntologyReasoningProfile;
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
+    imported_data_property_iris?: ReadonlySet<string>;
   } = {},
 ): ProjectedOwlOntology {
   const profile = options.reasoning_profile ?? 'signet-owl-profile-v1';
@@ -672,16 +687,21 @@ class OwlV2ParserContext {
   readonly idByIri: Map<string, string>;
   readonly allowRestrictions: boolean;
   readonly propertyIdByIri: Map<string, string>;
+  readonly propertyKindByIri: Map<string, 'object' | 'data'>;
+  readonly propertyKindById = new Map<string, 'object' | 'data'>();
   readonly allowExternalResolution: boolean;
   readonly importedClassIdByIri: ReadonlyMap<string, string>;
   readonly importedPropertyIdByIri: ReadonlyMap<string, string>;
+  readonly importedDataPropertyIris: ReadonlySet<string>;
   readonly allowNestedExpressions: boolean;
   readonly allowCardinalityRestrictions: boolean;
   readonly allowHasSelf: boolean;
+  readonly allowDataProperties: boolean;
   readonly localConceptIds: Set<string>;
   readonly localPropertyIds: Set<string>;
   readonly referencedExternalConceptIds = new Set<string>();
   readonly referencedExternalPropertyIds = new Set<string>();
+  readonly referencedExternalPropertyKinds = new Map<string, 'object' | 'data'>();
   private readonly expressionCache = new Map<string, OntologyClassExpression>();
   private readonly expressionListCache = new Map<string, OntologyClassExpression[]>();
   private readonly listCache = new Map<string, string[]>();
@@ -695,12 +715,15 @@ class OwlV2ParserContext {
     options: {
       allowRestrictions?: boolean;
       propertyIdByIri?: Map<string, string>;
+      propertyKindByIri?: ReadonlyMap<string, 'object' | 'data'>;
       allowExternalResolution?: boolean;
       importedClassIdByIri?: ReadonlyMap<string, string> | undefined;
       importedPropertyIdByIri?: ReadonlyMap<string, string> | undefined;
+      importedDataPropertyIris?: ReadonlySet<string> | undefined;
       allowNestedExpressions?: boolean;
       allowCardinalityRestrictions?: boolean;
       allowHasSelf?: boolean;
+      allowDataProperties?: boolean;
     } = {},
   ) {
     this.allQuads = store.getQuads(null, null, null, null);
@@ -714,14 +737,42 @@ class OwlV2ParserContext {
     this.idByIri = idByIri;
     this.allowRestrictions = options.allowRestrictions === true;
     this.propertyIdByIri = options.propertyIdByIri ?? new Map();
+    this.propertyKindByIri = new Map(options.propertyKindByIri ?? []);
     this.allowExternalResolution = options.allowExternalResolution === true;
     this.importedClassIdByIri = options.importedClassIdByIri ?? new Map();
     this.importedPropertyIdByIri = options.importedPropertyIdByIri ?? new Map();
+    this.importedDataPropertyIris = options.importedDataPropertyIris ?? new Set();
     this.allowNestedExpressions = options.allowNestedExpressions === true;
     this.allowCardinalityRestrictions = options.allowCardinalityRestrictions === true;
     this.allowHasSelf = options.allowHasSelf === true;
+    this.allowDataProperties = options.allowDataProperties === true;
     this.localConceptIds = new Set(idByIri.values());
     this.localPropertyIds = new Set(this.propertyIdByIri.values());
+    const recordKind = (id: string, kind: 'object' | 'data'): void => {
+      const existing = this.propertyKindById.get(id);
+      if (existing !== undefined && existing !== kind) {
+        throw v2Error(
+          'OWL_PROPERTY_KIND_MISMATCH',
+          `Property id ${id} is declared as both an object and a data property across the import closure.`,
+        );
+      }
+      this.propertyKindById.set(id, kind);
+    };
+    for (const [iri, id] of this.propertyIdByIri) {
+      const declaredKind = this.propertyKindByIri.get(iri);
+      if (declaredKind === undefined) {
+        throw v2Error(
+          'OWL_PROPERTY_KIND_MISMATCH',
+          `Property ${iri} is missing a declared property kind.`,
+        );
+      }
+      recordKind(id, declaredKind);
+    }
+    if (this.allowExternalResolution) {
+      for (const [iri, id] of this.importedPropertyIdByIri) {
+        recordKind(id, this.importedDataPropertyIris.has(iri) ? 'data' : 'object');
+      }
+    }
   }
 
   subjectQuads(term: { termType: string; value: string }): Quad[] {
@@ -754,26 +805,48 @@ class OwlV2ParserContext {
     );
   }
 
-  declaredPropertyId(term: Term, context: string): string | null {
+  declaredPropertyId(
+    term: Term,
+    context: string,
+    expectedKind?: 'object' | 'data',
+  ): string | null {
     if (term.termType === 'BlankNode') return null;
     if (term.termType !== 'NamedNode') {
-      throw v2Error('OWL_PROPERTY_AXIOM_UNSUPPORTED', `${context} must be a named owl:ObjectProperty.`);
+      throw v2Error(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        `${context} must be a named owl:ObjectProperty${this.allowDataProperties ? ' or owl:DatatypeProperty' : ''}.`,
+      );
     }
+    let resolvedId: string | undefined;
+    let resolvedKind: 'object' | 'data' | undefined;
     const localId = this.propertyIdByIri.get(term.value);
-    if (localId) return localId;
-    if (this.allowExternalResolution) {
+    if (localId !== undefined) {
+      resolvedId = localId;
+      resolvedKind = this.propertyKindByIri.get(term.value) ?? 'object';
+    } else if (this.allowExternalResolution) {
       const importedId = this.importedPropertyIdByIri.get(term.value);
-      if (importedId) {
+      if (importedId !== undefined) {
+        resolvedId = importedId;
+        resolvedKind = this.importedDataPropertyIris.has(term.value) ? 'data' : 'object';
         if (!this.localPropertyIds.has(importedId)) {
           this.referencedExternalPropertyIds.add(importedId);
+          this.referencedExternalPropertyKinds.set(importedId, resolvedKind);
         }
-        return importedId;
       }
     }
-    throw v2Error(
-      'OWL_EXTERNAL_IRI_UNSUPPORTED',
-      `${context} must be an owl:ObjectProperty declared in this document${this.allowExternalResolution ? ' or its resolved import closure' : ''}: ${term.value}`,
-    );
+    if (resolvedId === undefined || resolvedKind === undefined) {
+      throw v2Error(
+        'OWL_EXTERNAL_IRI_UNSUPPORTED',
+        `${context} must be an owl:ObjectProperty${this.allowDataProperties ? ' or owl:DatatypeProperty' : ''} declared in this document${this.allowExternalResolution ? ' or its resolved import closure' : ''}: ${term.value}`,
+      );
+    }
+    if (expectedKind !== undefined && resolvedKind !== expectedKind) {
+      throw v2Error(
+        'OWL_PROPERTY_KIND_MISMATCH',
+        `${context} must reference an ${expectedKind === 'object' ? 'owl:ObjectProperty' : 'owl:DatatypeProperty'}: ${term.value}`,
+      );
+    }
+    return resolvedId;
   }
 
   parseClassExpressionTerm(
@@ -827,8 +900,10 @@ class OwlV2ParserContext {
           quad.predicate.value === OWL_ON_PROPERTY ||
           quad.predicate.value === OWL_SOME_VALUES_FROM ||
           quad.predicate.value === OWL_ALL_VALUES_FROM ||
+          quad.predicate.value === OWL_HAS_VALUE ||
           quad.predicate.value === OWL_HAS_SELF ||
           quad.predicate.value === OWL_ON_CLASS ||
+          quad.predicate.value === OWL_ON_DATA_RANGE ||
           OWL_CARDINALITY_PREDICATE_INFO.has(quad.predicate.value),
       );
       if (hasRestrictionIndicator) {
@@ -842,8 +917,10 @@ class OwlV2ParserContext {
         let onProperty: Term | null = null;
         let someValuesFrom: Term | null = null;
         let allValuesFrom: Term | null = null;
+        let hasValueTerm: Term | null = null;
         let hasSelfTerm: Term | null = null;
         let onClassTerm: Term | null = null;
+        let onDataRangeTerm: Term | null = null;
         let cardinalityEntry: {
           info: { kind: 'min' | 'max' | 'exact'; qualified: boolean };
           term: Term;
@@ -890,6 +967,20 @@ class OwlV2ParserContext {
             this.consume(quad);
             continue;
           }
+          if (predicate === OWL_HAS_VALUE) {
+            if (!this.allowDataProperties) {
+              throw v2Error(
+                'OWL_RESTRICTION_UNSUPPORTED',
+                'owl:hasValue is not supported in this profile; use signet-owl-profile-v11 or later for bounded data hasValue restrictions.',
+              );
+            }
+            if (hasValueTerm) {
+              throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction has multiple owl:hasValue values.');
+            }
+            hasValueTerm = quad.object;
+            this.consume(quad);
+            continue;
+          }
           if (predicate === OWL_HAS_SELF) {
             if (!this.allowHasSelf) {
               throw v2Error(
@@ -915,6 +1006,20 @@ class OwlV2ParserContext {
               throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction has multiple owl:onClass values.');
             }
             onClassTerm = quad.object;
+            this.consume(quad);
+            continue;
+          }
+          if (predicate === OWL_ON_DATA_RANGE) {
+            if (!this.allowDataProperties) {
+              throw v2Error(
+                'OWL_RESTRICTION_UNSUPPORTED',
+                'owl:onDataRange is not supported in this profile; use signet-owl-profile-v11 or later.',
+              );
+            }
+            if (onDataRangeTerm) {
+              throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction has multiple owl:onDataRange values.');
+            }
+            onDataRangeTerm = quad.object;
             this.consume(quad);
             continue;
           }
@@ -963,19 +1068,195 @@ class OwlV2ParserContext {
         const valuePredicateCount = [
           someValuesFrom,
           allValuesFrom,
+          hasValueTerm,
           hasSelfTerm,
           cardinalityEntry,
         ].filter((value) => value !== null).length;
         if (!onProperty || valuePredicateCount !== 1) {
           throw v2Error(
             'OWL_RESTRICTION_INVALID',
-            'owl:Restriction requires exactly one owl:onProperty and exactly one of owl:someValuesFrom, owl:allValuesFrom, owl:hasSelf, or a cardinality predicate.',
+            'owl:Restriction requires exactly one owl:onProperty and exactly one of owl:someValuesFrom, owl:allValuesFrom, owl:hasValue, owl:hasSelf, or a cardinality predicate.',
           );
         }
         if (onProperty.termType !== 'NamedNode') {
-          throw v2Error('OWL_RESTRICTION_INVALID', 'owl:onProperty must reference a declared owl:ObjectProperty IRI.');
+          throw v2Error(
+            'OWL_RESTRICTION_INVALID',
+            `owl:onProperty must reference a declared owl:ObjectProperty${this.allowDataProperties ? ' or owl:DatatypeProperty' : ''} IRI.`,
+          );
         }
         const propertyId = this.declaredPropertyId(onProperty, 'owl:onProperty')!;
+        const propertyKind = this.propertyKindById.get(propertyId) ?? 'object';
+        if (propertyKind === 'data') {
+          if (!this.allowDataProperties) {
+            throw v2Error(
+              'OWL_RESTRICTION_UNSUPPORTED',
+              'Data property restrictions require signet-owl-profile-v11 or later.',
+            );
+          }
+          if (hasSelfTerm) {
+            throw v2Error(
+              'OWL_RESTRICTION_UNSUPPORTED',
+              'owl:hasSelf is only supported on object properties.',
+            );
+          }
+          if (onClassTerm) {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'owl:onClass is only allowed with qualified cardinality predicates on object properties; data properties use owl:onDataRange.',
+            );
+          }
+          if (hasValueTerm) {
+            if (onDataRangeTerm) {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'owl:onDataRange is only allowed with qualified cardinality predicates.',
+              );
+            }
+            if (hasValueTerm.termType !== 'Literal') {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'owl:hasValue on a data property requires a typed literal.',
+              );
+            }
+            const language = (hasValueTerm as { language?: string }).language;
+            if (language && language.length > 0) {
+              throw v2Error(
+                'OWL_DATA_VALUE_INVALID',
+                'Language-tagged literals are not supported for data property values.',
+              );
+            }
+            let literal: { value: string; datatype: string };
+            try {
+              literal = normalizeOntologyDataLiteral(
+                hasValueTerm.value,
+                hasValueTerm.datatype?.value ?? XSD_STRING,
+                'owl:hasValue',
+              );
+            } catch (err) {
+              if (err instanceof OntologyDataError) {
+                throw v2Error(err.code, err.message);
+              }
+              throw err;
+            }
+            const expression: OntologyClassExpression = {
+              type: 'dataHasValue',
+              property: propertyId,
+              value: literal.value,
+              datatype: literal.datatype,
+            };
+            this.expressionCache.set(cacheKey, expression);
+            return expression;
+          }
+          if (cardinalityEntry) {
+            const { info, term } = cardinalityEntry;
+            let datatype: OntologyDataDatatype | undefined;
+            if (info.qualified) {
+              if (!onDataRangeTerm) {
+                throw v2Error(
+                  'OWL_RESTRICTION_INVALID',
+                  'Qualified data cardinality restrictions require a named owl:onDataRange datatype IRI.',
+                );
+              }
+              if (onDataRangeTerm.termType !== 'NamedNode') {
+                throw v2Error(
+                  'OWL_RESTRICTION_INVALID',
+                  'Qualified data cardinality restrictions require a named owl:onDataRange datatype IRI.',
+                );
+              }
+              try {
+                datatype = requireOntologyDataDatatype(onDataRangeTerm.value, 'owl:onDataRange');
+              } catch (err) {
+                if (err instanceof OntologyDataError) {
+                  throw v2Error(err.code, err.message);
+                }
+                throw err;
+              }
+            } else if (onDataRangeTerm) {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'owl:onDataRange is only allowed with qualified cardinality predicates.',
+              );
+            }
+            if (
+              term.termType !== 'Literal' ||
+              term.datatype?.value !== XSD_INTEGER &&
+                term.datatype?.value !== XSD_NON_NEGATIVE_INTEGER ||
+              !/^\d+$/.test(term.value)
+            ) {
+              throw v2Error(
+                'OWL_RESTRICTION_INVALID',
+                'Cardinality restrictions require a non-negative integer literal.',
+              );
+            }
+            const value = Number(term.value);
+            if (!Number.isSafeInteger(value)) {
+              throw v2Error('OWL_RESTRICTION_INVALID', 'Cardinality value is not a safe integer.');
+            }
+            if (value > ONTOLOGY_MAX_OBJECT_CARDINALITY) {
+              throw v2Error(
+                'OWL_LIMIT_EXCEEDED',
+                `Cardinality restriction exceeds the limit of ${ONTOLOGY_MAX_OBJECT_CARDINALITY}.`,
+              );
+            }
+            const expression: OntologyClassExpression = {
+              type: 'dataCardinality',
+              property: propertyId,
+              kind: info.kind,
+              value,
+              ...(datatype !== undefined ? { datatype } : {}),
+            };
+            this.expressionCache.set(cacheKey, expression);
+            return expression;
+          }
+          if (onDataRangeTerm) {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'owl:onDataRange is only allowed with qualified cardinality predicates.',
+            );
+          }
+          const targetTerm = someValuesFrom ?? allValuesFrom;
+          if (!targetTerm) {
+            throw v2Error('OWL_RESTRICTION_INVALID', 'owl:Restriction requires a target datatype.');
+          }
+          if (targetTerm.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'Data property someValuesFrom/allValuesFrom requires a supported XSD datatype IRI.',
+            );
+          }
+          let datatype: OntologyDataDatatype;
+          try {
+            datatype = requireOntologyDataDatatype(
+              targetTerm.value,
+              someValuesFrom ? 'owl:someValuesFrom' : 'owl:allValuesFrom',
+            );
+          } catch (err) {
+            if (err instanceof OntologyDataError) {
+              throw v2Error(err.code, err.message);
+            }
+            throw err;
+          }
+          const expression: OntologyClassExpression = {
+            type: 'dataRestriction',
+            property: propertyId,
+            quantifier: someValuesFrom ? 'some' : 'all',
+            datatype,
+          };
+          this.expressionCache.set(cacheKey, expression);
+          return expression;
+        }
+        if (hasValueTerm) {
+          throw v2Error(
+            'OWL_RESTRICTION_UNSUPPORTED',
+            'owl:hasValue on object properties requires named individuals, which are not supported.',
+          );
+        }
+        if (onDataRangeTerm) {
+          throw v2Error(
+            'OWL_RESTRICTION_INVALID',
+            'owl:onDataRange is only allowed with qualified cardinality restrictions on data properties.',
+          );
+        }
         if (hasSelfTerm) {
           if (onClassTerm) {
             throw v2Error('OWL_RESTRICTION_INVALID', 'owl:onClass is not allowed on owl:hasSelf restrictions.');
@@ -1450,7 +1731,7 @@ class OwlV2ParserContext {
           `Property chain exceeds the length limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH}.`,
         );
       }
-      ids.push(this.declaredPropertyId(first, context)!);
+      ids.push(this.declaredPropertyId(first, context, 'object')!);
       current = rest;
     }
     this.propertyListCache.set(head.value, ids);
@@ -1490,6 +1771,7 @@ function parseOwlOntologyTurtleV2(
   options: {
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
+    imported_data_property_iris?: ReadonlySet<string>;
   } = {},
 ): ProjectedOwlOntology {
   const allQuads = store.getQuads(null, null, null, null);
@@ -1504,6 +1786,7 @@ function parseOwlOntologyTurtleV2(
   const supportsPropertyChains = ontologyProfileSupportsPropertyChains(profile);
   const supportsObjectCardinality = ontologyProfileSupportsObjectCardinality(profile);
   const supportsHasSelf = ontologyProfileSupportsHasSelf(profile);
+  const supportsDataProperties = ontologyProfileSupportsDataProperties(profile);
   const isNestedExpressionsSupported = ontologyProfileSupportsNestedExpressions(profile);
   const importedClassIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_class_iris ?? new Map<string, string>())
@@ -1511,6 +1794,10 @@ function parseOwlOntologyTurtleV2(
   const importedPropertyIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_property_iris ?? new Map<string, string>())
     : new Map<string, string>();
+  const importedDataPropertyIriSet: ReadonlySet<string> =
+    supportsExternalResolution && supportsDataProperties
+      ? (options.imported_data_property_iris ?? new Set<string>())
+      : new Set<string>();
 
   // Global explicit refusal matrix (stable codes, never silently dropped).
   for (const quad of allQuads) {
@@ -1551,7 +1838,14 @@ function parseOwlOntologyTurtleV2(
         supportsObjectCardinality &&
         (predicate === OWL_ON_CLASS || OWL_CARDINALITY_PREDICATE_INFO.has(predicate));
       const v10HasSelf = supportsHasSelf && predicate === OWL_HAS_SELF;
-      if (!(isV4 && (v4RestrictionCore || v10CardinalityCore || v10HasSelf))) {
+      const v11DataPredicate =
+        supportsDataProperties && (predicate === OWL_HAS_VALUE || predicate === OWL_ON_DATA_RANGE);
+      if (
+        !(
+          isV4 &&
+          (v4RestrictionCore || v10CardinalityCore || v10HasSelf || v11DataPredicate)
+        )
+      ) {
         throw v2Error(
           'OWL_RESTRICTION_UNSUPPORTED',
           `Property restrictions (${predicate.replace(OWL_NS, 'owl:')}) are not supported in signet-owl-profile-v2.`,
@@ -1629,11 +1923,15 @@ function parseOwlOntologyTurtleV2(
         }
       }
       if (OWL_PROPERTY_TYPES.has(type)) {
-        if (isV4 && type === OWL_OBJECT_PROPERTY) {
+        if (
+          isV4 &&
+          (type === OWL_OBJECT_PROPERTY ||
+            (supportsDataProperties && type === OWL_DATATYPE_PROPERTY))
+        ) {
           if (quad.subject.termType !== 'NamedNode') {
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
-              'owl:ObjectProperty declarations must be named IRIs in signet-owl-profile-v4.',
+              `${type.replace(OWL_NS, 'owl:')} declarations must be named IRIs in signet-owl-profile-v4.`,
             );
           }
         } else if (supportsPropertyCharacteristics && OWL_CHARACTERISTIC_TYPE_TO_NAME.get(type)) {
@@ -1674,8 +1972,9 @@ function parseOwlOntologyTurtleV2(
     } else if (quad.object.value === OWL_ONTOLOGY && quad.subject.termType === 'NamedNode') {
       headerSubjects.add(quad.subject.value);
     } else if (
-      quad.object.value === OWL_OBJECT_PROPERTY &&
       isV4 &&
+      (quad.object.value === OWL_OBJECT_PROPERTY ||
+        (supportsDataProperties && quad.object.value === OWL_DATATYPE_PROPERTY)) &&
       quad.subject.termType === 'NamedNode'
     ) {
       propertySubjects.add(quad.subject.value);
@@ -1689,6 +1988,56 @@ function parseOwlOntologyTurtleV2(
       allDisjointBlankSubjects.add(quad.subject.value);
     }
   }
+  const localPropertyKindByIri = new Map<string, 'object' | 'data'>();
+  for (const quad of allQuads) {
+    if (
+      quad.predicate.value !== RDF_TYPE ||
+      quad.object.termType !== 'NamedNode' ||
+      quad.subject.termType !== 'NamedNode' ||
+      (quad.object.value !== OWL_OBJECT_PROPERTY &&
+        !(supportsDataProperties && quad.object.value === OWL_DATATYPE_PROPERTY))
+    ) {
+      continue;
+    }
+    const iri = quad.subject.value;
+    if (!propertySubjects.has(iri)) continue;
+    const kind = quad.object.value === OWL_DATATYPE_PROPERTY ? 'data' : 'object';
+    const existing = localPropertyKindByIri.get(iri);
+    if (existing !== undefined && existing !== kind) {
+      throw v2Error(
+        'OWL_PROPERTY_ID_AMBIGUOUS',
+        `Property ${iri} cannot be declared as both owl:ObjectProperty and owl:DatatypeProperty.`,
+      );
+    }
+    localPropertyKindByIri.set(iri, kind);
+  }
+  const propertyKindForIri = (iri: string): 'object' | 'data' | undefined => {
+    const local = localPropertyKindByIri.get(iri);
+    if (local !== undefined) return local;
+    if (
+      supportsExternalResolution &&
+      importedPropertyIriMap.has(iri) &&
+      !importedClassIriMap.has(iri)
+    ) {
+      return importedDataPropertyIriSet.has(iri) ? 'data' : 'object';
+    }
+    return undefined;
+  };
+  const requireObjectPropertySubject = (iri: string, label: string): void => {
+    const kind = propertyKindForIri(iri);
+    if (kind === undefined) {
+      throw v2Error(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        `${label} requires a declared or resolved owl:ObjectProperty subject IRI.`,
+      );
+    }
+    if (kind === 'data') {
+      throw v2Error(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        `${label} is only supported on object properties; ${iri} is declared as an owl:DatatypeProperty.`,
+      );
+    }
+  };
   const externalConceptSubjects = new Map<string, string>();
   const externalPropertySubjects = new Map<string, string>();
   if (supportsExternalResolution) {
@@ -1760,12 +2109,11 @@ function parseOwlOntologyTurtleV2(
       }
       if (
         quad.subject.termType !== 'NamedNode' ||
-        (!propertySubjects.has(quad.subject.value) &&
-          !externalPropertySubjects.has(quad.subject.value))
+        propertyKindForIri(quad.subject.value) === undefined
       ) {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
-          `Property characteristic ${quad.object.value.replace(OWL_NS, 'owl:')} requires a declared or resolved owl:ObjectProperty IRI.`,
+          `Property characteristic ${quad.object.value.replace(OWL_NS, 'owl:')} requires a declared or resolved owl:ObjectProperty${supportsDataProperties ? ' or owl:DatatypeProperty' : ''} IRI.`,
         );
       }
     }
@@ -1773,16 +2121,13 @@ function parseOwlOntologyTurtleV2(
   if (supportsInverseOf) {
     for (const quad of allQuads) {
       if (quad.predicate.value !== OWL_INVERSE_OF) continue;
-      if (
-        quad.subject.termType !== 'NamedNode' ||
-        (!propertySubjects.has(quad.subject.value) &&
-          !externalPropertySubjects.has(quad.subject.value))
-      ) {
+      if (quad.subject.termType !== 'NamedNode') {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
           'owl:inverseOf requires a declared or resolved owl:ObjectProperty subject IRI.',
         );
       }
+      requireObjectPropertySubject(quad.subject.value, 'owl:inverseOf');
     }
   }
   for (const v9Predicate of [
@@ -1791,16 +2136,13 @@ function parseOwlOntologyTurtleV2(
   ]) {
     for (const quad of allQuads) {
       if (quad.predicate.value !== v9Predicate) continue;
-      if (
-        quad.subject.termType !== 'NamedNode' ||
-        (!propertySubjects.has(quad.subject.value) &&
-          !externalPropertySubjects.has(quad.subject.value))
-      ) {
+      if (quad.subject.termType !== 'NamedNode') {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
           `${v9Predicate.replace(OWL_NS, 'owl:')} requires a declared or resolved owl:ObjectProperty subject IRI.`,
         );
       }
+      requireObjectPropertySubject(quad.subject.value, v9Predicate.replace(OWL_NS, 'owl:'));
     }
   }
   if (supportsImports) {
@@ -1854,16 +2196,13 @@ function parseOwlOntologyTurtleV2(
   if (supportsEquivalentProperty) {
     for (const quad of allQuads) {
       if (quad.predicate.value !== OWL_EQUIVALENT_PROPERTY) continue;
-      if (
-        quad.subject.termType !== 'NamedNode' ||
-        (!propertySubjects.has(quad.subject.value) &&
-          !externalPropertySubjects.has(quad.subject.value))
-      ) {
+      if (quad.subject.termType !== 'NamedNode') {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
           'owl:equivalentProperty is only allowed on declared or resolved imported owl:ObjectProperty subjects.',
         );
       }
+      requireObjectPropertySubject(quad.subject.value, 'owl:equivalentProperty');
     }
   }
   if (conceptSubjects.size === 0) {
@@ -1962,12 +2301,17 @@ function parseOwlOntologyTurtleV2(
   const ctx = new OwlV2ParserContext(store, conceptSubjects, idByIri, {
     allowRestrictions: isV4,
     propertyIdByIri,
+    propertyKindByIri: localPropertyKindByIri,
     allowExternalResolution: supportsExternalResolution,
     importedClassIdByIri: supportsExternalResolution ? options.imported_class_iris : undefined,
     importedPropertyIdByIri: supportsExternalResolution ? options.imported_property_iris : undefined,
+    importedDataPropertyIris: supportsExternalResolution
+      ? importedDataPropertyIriSet
+      : undefined,
     allowNestedExpressions: isNestedExpressionsSupported,
     allowCardinalityRestrictions: supportsObjectCardinality,
     allowHasSelf: supportsHasSelf,
+    allowDataProperties: supportsDataProperties,
   });
 
   // owl:AllDisjointClasses axioms (lowered to pairwise disjointness).
@@ -2297,6 +2641,7 @@ function parseOwlOntologyTurtleV2(
   const propertyEntries = new Map<
     string,
     {
+      kind: 'object' | 'data';
       label?: string;
       superProperties: Set<string>;
       equivalentProperties: Set<string>;
@@ -2309,19 +2654,35 @@ function parseOwlOntologyTurtleV2(
     }
   >();
   if (isV4) {
-    const propertySubjectEntries: Array<{ iri: string; id: string; local: boolean }> = [];
+    const propertySubjectEntries: Array<{
+      iri: string;
+      id: string;
+      local: boolean;
+      kind: 'object' | 'data';
+    }> = [];
     for (const iri of [...propertySubjects].sort(compareText)) {
-      propertySubjectEntries.push({ iri, id: propertyIdByIri.get(iri)!, local: true });
+      propertySubjectEntries.push({
+        iri,
+        id: propertyIdByIri.get(iri)!,
+        local: true,
+        kind: localPropertyKindByIri.get(iri) ?? 'object',
+      });
     }
     for (const [iri, id] of [...externalPropertySubjects.entries()].sort((left, right) =>
       compareText(left[0], right[0]),
     )) {
-      propertySubjectEntries.push({ iri, id, local: false });
+      propertySubjectEntries.push({
+        iri,
+        id,
+        local: false,
+        kind: propertyKindForIri(iri) ?? 'object',
+      });
     }
-    const ensurePropertyEntry = (id: string) => {
+    const ensurePropertyEntry = (id: string, kind: 'object' | 'data') => {
       let entry = propertyEntries.get(id);
       if (!entry) {
         entry = {
+          kind,
           superProperties: new Set<string>(),
           equivalentProperties: new Set<string>(),
           domain: new Set<string>(),
@@ -2331,13 +2692,18 @@ function parseOwlOntologyTurtleV2(
           propertyChains: [],
         };
         propertyEntries.set(id, entry);
+      } else if (entry.kind !== kind) {
+        throw v2Error(
+          'OWL_PROPERTY_KIND_MISMATCH',
+          `Property id ${id} resolves to both object and data property declarations.`,
+        );
       }
       return entry;
     };
-    for (const entry of propertySubjectEntries) ensurePropertyEntry(entry.id);
+    for (const entry of propertySubjectEntries) ensurePropertyEntry(entry.id, entry.kind);
     let totalPropertyChainAxioms = 0;
-    for (const { iri, id, local } of propertySubjectEntries) {
-      const entry = ensurePropertyEntry(id);
+    for (const { iri, id, local, kind } of propertySubjectEntries) {
+      const entry = ensurePropertyEntry(id, kind);
       let labelCount = 0;
       let propertyOverrideCount = 0;
       const quads = ctx.subjectQuads({ termType: 'NamedNode', value: iri });
@@ -2355,6 +2721,12 @@ function parseOwlOntologyTurtleV2(
                 `Property characteristic ${quad.object.value.replace(OWL_NS, 'owl:')} requires signet-owl-profile-v8 or later.`,
               );
             }
+            if (entry.kind === 'data' && characteristic !== 'functional') {
+              throw v2Error(
+                'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+                `Data property ${iri} only supports the functional characteristic.`,
+              );
+            }
             entry.characteristics.add(characteristic);
             ctx.consume(quad);
             continue;
@@ -2365,10 +2737,15 @@ function parseOwlOntologyTurtleV2(
               `Imported property ${iri} cannot be redeclared or labeled in this package; only property axioms are allowed.`,
             );
           }
-          if (quad.object.termType !== 'NamedNode' || quad.object.value !== OWL_OBJECT_PROPERTY) {
+          const expectedPropertyType =
+            entry.kind === 'data' ? OWL_DATATYPE_PROPERTY : OWL_OBJECT_PROPERTY;
+          if (
+            quad.object.termType !== 'NamedNode' ||
+            quad.object.value !== expectedPropertyType
+          ) {
             throw v2Error(
               'OWL_AXIOM_UNSUPPORTED',
-              `Object property ${iri} must not declare type ${quad.object.value}; only owl:ObjectProperty${supportsPropertyCharacteristics ? ' and v8 property characteristics' : ''} are supported.`,
+              `${entry.kind === 'data' ? 'Data' : 'Object'} property ${iri} must not declare type ${quad.object.value}; only ${expectedPropertyType.replace(OWL_NS, 'owl:')}${entry.kind === 'object' && supportsPropertyCharacteristics ? ' and v8 property characteristics' : entry.kind === 'data' ? ' and owl:FunctionalProperty' : ''} are supported.`,
             );
           }
           ctx.consume(quad);
@@ -2376,12 +2753,13 @@ function parseOwlOntologyTurtleV2(
           if (quad.object.termType !== 'NamedNode') {
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
-              `rdfs:subPropertyOf target on ${iri} must be a declared owl:ObjectProperty IRI.`,
+              `rdfs:subPropertyOf target on ${iri} must be a declared ${kind === 'data' ? 'owl:DatatypeProperty' : 'owl:ObjectProperty'} IRI.`,
             );
           }
           const parentId = ctx.declaredPropertyId(
             quad.object,
             `rdfs:subPropertyOf target on ${iri}`,
+            kind,
           )!;
           entry.superProperties.add(parentId);
           ctx.consume(quad);
@@ -2390,6 +2768,12 @@ function parseOwlOntologyTurtleV2(
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
               'owl:equivalentProperty is not supported in this profile; use signet-owl-profile-v6 or later.',
+            );
+          }
+          if (entry.kind === 'data') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:equivalentProperty is not supported on data property ${iri}.`,
             );
           }
           if (quad.object.termType !== 'NamedNode') {
@@ -2401,6 +2785,7 @@ function parseOwlOntologyTurtleV2(
           const equivalentId = ctx.declaredPropertyId(
             quad.object,
             `owl:equivalentProperty target on ${iri}`,
+            'object',
           )!;
           if (equivalentId === id) {
             throw v2Error(
@@ -2417,13 +2802,23 @@ function parseOwlOntologyTurtleV2(
               'owl:inverseOf is not supported in this profile; use signet-owl-profile-v8 or later.',
             );
           }
+          if (entry.kind === 'data') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:inverseOf is not supported on data property ${iri}.`,
+            );
+          }
           if (quad.object.termType !== 'NamedNode') {
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
               `owl:inverseOf target on ${iri} must be a declared owl:ObjectProperty IRI.`,
             );
           }
-          const inverseId = ctx.declaredPropertyId(quad.object, `owl:inverseOf target on ${iri}`)!;
+          const inverseId = ctx.declaredPropertyId(
+            quad.object,
+            `owl:inverseOf target on ${iri}`,
+            'object',
+          )!;
           if (entry.inverseOf !== undefined && entry.inverseOf !== inverseId) {
             throw v2Error(
               'OWL_PROPERTY_INVERSE_CONFLICT',
@@ -2439,6 +2834,12 @@ function parseOwlOntologyTurtleV2(
               'owl:propertyDisjointWith is not supported in this profile; use signet-owl-profile-v9 or later.',
             );
           }
+          if (entry.kind === 'data') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:propertyDisjointWith is not supported on data property ${iri}.`,
+            );
+          }
           if (quad.object.termType !== 'NamedNode') {
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
@@ -2448,6 +2849,7 @@ function parseOwlOntologyTurtleV2(
           const disjointId = ctx.declaredPropertyId(
             quad.object,
             `owl:propertyDisjointWith target on ${iri}`,
+            'object',
           )!;
           entry.disjointProperties.add(disjointId);
           ctx.consume(quad);
@@ -2456,6 +2858,12 @@ function parseOwlOntologyTurtleV2(
             throw v2Error(
               'OWL_PROPERTY_AXIOM_UNSUPPORTED',
               'owl:propertyChainAxiom is not supported in this profile; use signet-owl-profile-v9 or later.',
+            );
+          }
+          if (entry.kind === 'data') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:propertyChainAxiom is not supported on data property ${iri}.`,
             );
           }
           if (quad.object.termType !== 'BlankNode' && !(quad.object.termType === 'NamedNode' && quad.object.value === RDF_NIL)) {
@@ -2481,6 +2889,38 @@ function parseOwlOntologyTurtleV2(
           entry.propertyChains.push(chain);
           ctx.consume(quad);
         } else if (predicate === RDFS_DOMAIN || predicate === RDFS_RANGE) {
+          if (predicate === RDFS_RANGE && entry.kind === 'data') {
+            if (quad.object.termType !== 'NamedNode') {
+              throw v2Error(
+                'OWL_AXIOM_UNSUPPORTED',
+                `rdfs:range on data property ${iri} must be a supported XSD datatype IRI.`,
+              );
+            }
+            if (
+              conceptSubjects.has(quad.object.value) ||
+              externalConceptSubjects.has(quad.object.value)
+            ) {
+              throw v2Error(
+                'OWL_DATA_RANGE_UNSUPPORTED',
+                `rdfs:range on data property ${iri} cannot reference concept IRI ${quad.object.value}; use a supported XSD datatype IRI.`,
+              );
+            }
+            let datatype: string;
+            try {
+              datatype = requireOntologyDataDatatype(
+                quad.object.value,
+                `rdfs:range target on data property ${iri}`,
+              );
+            } catch (err) {
+              if (err instanceof OntologyDataError) {
+                throw v2Error(err.code, err.message);
+              }
+              throw err;
+            }
+            entry.range.add(datatype);
+            ctx.consume(quad);
+            continue;
+          }
           if (quad.object.termType !== 'NamedNode') {
             throw v2Error(
               'OWL_AXIOM_UNSUPPORTED',
@@ -2542,13 +2982,16 @@ function parseOwlOntologyTurtleV2(
         } else {
           throw v2Error(
             'OWL_AXIOM_UNSUPPORTED',
-            `Statement ${predicate} on owl:ObjectProperty ${iri} is not supported in signet-owl-profile-v4.`,
+            `Statement ${predicate} on ${entry.kind === 'data' ? 'owl:DatatypeProperty' : 'owl:ObjectProperty'} ${iri} is not supported in signet-owl-profile-v4.`,
           );
         }
       }
     }
     for (const externalId of [...ctx.referencedExternalPropertyIds].sort(compareText)) {
-      ensurePropertyEntry(externalId);
+      ensurePropertyEntry(
+        externalId,
+        ctx.referencedExternalPropertyKinds.get(externalId) ?? 'object',
+      );
     }
     for (const propertyId of [...propertyEntries.keys()].sort(compareText)) {
       const entry = propertyEntries.get(propertyId)!;
@@ -2661,6 +3104,7 @@ function parseOwlOntologyTurtleV2(
         const entry = propertyEntries.get(id)!;
         return {
           id,
+          ...(entry.kind === 'data' ? { kind: 'data' as const } : {}),
           ...(entry.label !== undefined ? { label: entry.label } : {}),
           ...(entry.inverseOf !== undefined ? { inverse_of: entry.inverseOf } : {}),
           ...(entry.superProperties.size > 0

@@ -10541,7 +10541,8 @@
                               "signet-owl-profile-v7",
                               "signet-owl-profile-v8",
                               "signet-owl-profile-v9",
-                              "signet-owl-profile-v10"
+                              "signet-owl-profile-v10",
+                              "signet-owl-profile-v11"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10716,7 +10717,8 @@
                       "signet-owl-profile-v7",
                       "signet-owl-profile-v8",
                       "signet-owl-profile-v9",
-                      "signet-owl-profile-v10"
+                      "signet-owl-profile-v10",
+                      "signet-owl-profile-v11"
                     ]
                   },
                   "description": {
@@ -10788,7 +10790,8 @@
                             "signet-owl-profile-v7",
                             "signet-owl-profile-v8",
                             "signet-owl-profile-v9",
-                            "signet-owl-profile-v10"
+                            "signet-owl-profile-v10",
+                            "signet-owl-profile-v11"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10938,7 +10941,8 @@
                             "signet-owl-profile-v7",
                             "signet-owl-profile-v8",
                             "signet-owl-profile-v9",
-                            "signet-owl-profile-v10"
+                            "signet-owl-profile-v10",
+                            "signet-owl-profile-v11"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11221,7 +11225,8 @@
                         "signet-owl-profile-v7",
                         "signet-owl-profile-v8",
                         "signet-owl-profile-v9",
-                        "signet-owl-profile-v10"
+                        "signet-owl-profile-v10",
+                        "signet-owl-profile-v11"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -13418,6 +13423,97 @@
                                       "kind",
                                       "value"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataRestriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "value",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataCardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
                                   }
                                 ]
                               }
@@ -13677,6 +13773,97 @@
                                         "minimum": 0
                                       },
                                       "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataRestriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "value",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataCardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "datatype": {
                                         "type": "string"
                                       }
                                     },
@@ -13954,6 +14141,97 @@
                                       "kind",
                                       "value"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataRestriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "value",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataCardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
                                   }
                                 ]
                               }
@@ -14222,6 +14500,97 @@
                                       "kind",
                                       "value"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataRestriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataHasValue"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "value",
+                                      "datatype"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dataCardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "datatype": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
                                   }
                                 ]
                               }
@@ -14239,6 +14608,13 @@
                             "properties": {
                               "id": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "object",
+                                  "data"
+                                ]
                               },
                               "label": {
                                 "type": "string",
@@ -14318,6 +14694,13 @@
                             "properties": {
                               "id": {
                                 "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "object",
+                                  "data"
+                                ]
                               },
                               "label": {
                                 "type": "string",
@@ -14404,6 +14787,13 @@
                                   "id": {
                                     "type": "string"
                                   },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "object",
+                                      "data"
+                                    ]
+                                  },
                                   "label": {
                                     "type": "string",
                                     "nullable": true
@@ -14479,6 +14869,13 @@
                                 "properties": {
                                   "id": {
                                     "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "object",
+                                      "data"
+                                    ]
                                   },
                                   "label": {
                                     "type": "string",
@@ -61864,6 +62261,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62123,6 +62611,97 @@
                                                   "minimum": 0
                                                 },
                                                 "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
                                                   "type": "string"
                                                 }
                                               },
@@ -62400,6 +62979,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62668,6 +63338,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62685,6 +63446,13 @@
                                       "properties": {
                                         "id": {
                                           "type": "string"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "object",
+                                            "data"
+                                          ]
                                         },
                                         "label": {
                                           "type": "string",
@@ -62764,6 +63532,13 @@
                                       "properties": {
                                         "id": {
                                           "type": "string"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "object",
+                                            "data"
+                                          ]
                                         },
                                         "label": {
                                           "type": "string",
@@ -62850,6 +63625,13 @@
                                             "id": {
                                               "type": "string"
                                             },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "object",
+                                                "data"
+                                              ]
+                                            },
                                             "label": {
                                               "type": "string",
                                               "nullable": true
@@ -62925,6 +63707,13 @@
                                           "properties": {
                                             "id": {
                                               "type": "string"
+                                            },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "object",
+                                                "data"
+                                              ]
                                             },
                                             "label": {
                                               "type": "string",
@@ -64153,6 +64942,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -64412,6 +65292,97 @@
                                                   "minimum": 0
                                                 },
                                                 "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
                                                   "type": "string"
                                                 }
                                               },
@@ -64689,6 +65660,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -64957,6 +66019,97 @@
                                                 "kind",
                                                 "value"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataRestriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataHasValue"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "type": "string"
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "value",
+                                                "datatype"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "dataCardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "datatype": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -64974,6 +66127,13 @@
                                       "properties": {
                                         "id": {
                                           "type": "string"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "object",
+                                            "data"
+                                          ]
                                         },
                                         "label": {
                                           "type": "string",
@@ -65053,6 +66213,13 @@
                                       "properties": {
                                         "id": {
                                           "type": "string"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "object",
+                                            "data"
+                                          ]
                                         },
                                         "label": {
                                           "type": "string",
@@ -65139,6 +66306,13 @@
                                             "id": {
                                               "type": "string"
                                             },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "object",
+                                                "data"
+                                              ]
+                                            },
                                             "label": {
                                               "type": "string",
                                               "nullable": true
@@ -65214,6 +66388,13 @@
                                           "properties": {
                                             "id": {
                                               "type": "string"
+                                            },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "object",
+                                                "data"
+                                              ]
                                             },
                                             "label": {
                                               "type": "string",

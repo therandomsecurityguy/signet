@@ -1471,6 +1471,15 @@ function renderDriftExpression(expression: OntologyDriftClassExpression): string
   if (expression.type === 'cardinality') {
     return `${expression.kind}(${expression.property}, ${expression.value}${expression.target ? `, ${expression.target}` : ''})`;
   }
+  if (expression.type === 'dataRestriction') {
+    return `${expression.quantifier}(${expression.property}, ${expression.datatype})`;
+  }
+  if (expression.type === 'dataHasValue') {
+    return `hasValue(${expression.property}, ${expression.value}^^${expression.datatype})`;
+  }
+  if (expression.type === 'dataCardinality') {
+    return `${expression.kind}(${expression.property}, ${expression.value}${expression.datatype ? `, ${expression.datatype}` : ''})`;
+  }
   if (expression.type === 'union' || expression.type === 'intersection') {
     const parts = 'members' in expression
       ? expression.members
@@ -1591,7 +1600,7 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
     [...(entries ?? [])]
       .map(
         (property) =>
-          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.map(escapeHtml).join(', ')}]${(property.equivalent_properties ?? []).length > 0 ? ` equivalent=[${(property.equivalent_properties ?? []).map(escapeHtml).join(', ')}]` : ''}${property.inverse_of ? ` inverse=[${escapeHtml(property.inverse_of)}]` : ''}${(property.characteristics ?? []).length > 0 ? ` characteristics=[${(property.characteristics ?? []).map(escapeHtml).join(', ')}]` : ''}${(property.disjoint_properties ?? []).length > 0 ? ` disjoint=[${(property.disjoint_properties ?? []).map(escapeHtml).join(', ')}]` : ''}${(property.property_chains ?? []).length > 0 ? ` chains=[${(property.property_chains ?? []).map((chain) => `(${chain.map(escapeHtml).join(' -> ')})`).join(', ')}]` : ''} domain=[${property.domain.map(escapeHtml).join(', ')}] range=[${property.range.map(escapeHtml).join(', ')}]`,
+          `${escapeHtml(property.id)}${property.kind === 'data' ? ' [data]' : ''}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.map(escapeHtml).join(', ')}]${(property.equivalent_properties ?? []).length > 0 ? ` equivalent=[${(property.equivalent_properties ?? []).map(escapeHtml).join(', ')}]` : ''}${property.inverse_of ? ` inverse=[${escapeHtml(property.inverse_of)}]` : ''}${(property.characteristics ?? []).length > 0 ? ` characteristics=[${(property.characteristics ?? []).map(escapeHtml).join(', ')}]` : ''}${(property.disjoint_properties ?? []).length > 0 ? ` disjoint=[${(property.disjoint_properties ?? []).map(escapeHtml).join(', ')}]` : ''}${(property.property_chains ?? []).length > 0 ? ` chains=[${(property.property_chains ?? []).map((chain) => `(${chain.map(escapeHtml).join(' -> ')})`).join(', ')}]` : ''} domain=[${property.domain.map(escapeHtml).join(', ')}] range=[${property.range.map(escapeHtml).join(', ')}]`,
       )
       .sort();
   if (
@@ -1609,6 +1618,7 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
             (change) =>
               `${escapeHtml(change.property_id)}: ${escapeHtml(
                 JSON.stringify({
+                kind: change.base.kind ?? 'object',
                 super: change.base.super_properties,
                 equivalent: change.base.equivalent_properties ?? [],
                 inverse_of: change.base.inverse_of ?? null,
@@ -1621,6 +1631,7 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
               }),
               )} → ${escapeHtml(
                 JSON.stringify({
+                kind: change.target.kind ?? 'object',
                 super: change.target.super_properties,
                 equivalent: change.target.equivalent_properties ?? [],
                 inverse_of: change.target.inverse_of ?? null,

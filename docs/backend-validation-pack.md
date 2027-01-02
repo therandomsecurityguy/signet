@@ -94,7 +94,8 @@ The governance scenario covers:
    nested-expression package, and `signet-owl-profile-v8`
    property-characteristics/`owl:inverseOf` package, and
    `signet-owl-profile-v9` property-disjointness/property-chain package, and
-   `signet-owl-profile-v10` cardinality/`hasSelf` package (exposed
+   `signet-owl-profile-v10` cardinality/`hasSelf` package,
+   `signet-owl-profile-v11` data-property/data-restriction package (exposed
    profiles/counts/imports and canonical digests, re-read after reopen), and
    fail-closed rejection of an unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
