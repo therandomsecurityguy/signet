@@ -1769,3 +1769,342 @@ def test_memory_limit_fails_closed_and_recycles_worker(service):
     status, body = validate(service[0], TODO_DATA, CORE_SHAPES)
     assert status == 200
     assert body["conforms"] is False
+
+
+def test_sparql_node_expression_functions_runtime(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    cases = [
+        ("abs", "[ sparql:abs ( -42 ) ]", '"42"^^xsd:integer'),
+        ("bound", '[ sparql:bound ( [ shnex:var "unbound" ] ) ]', "false"),
+        ("ceil", '[ sparql:ceil ( "3.2"^^xsd:decimal ) ]', '"4"^^xsd:decimal'),
+        (
+            "coalesce",
+            '[ sparql:coalesce ( [ shnex:var "unbound" ] [ sparql:plus ( "x" 1 ) ] "ok" ) ]',
+            '"ok"',
+        ),
+        (
+            "coalesce-multi",
+            '[ sparql:coalesce ( [ shnex:concat ( 1 2 ) ] "fallback" ) ]',
+            '"fallback"',
+        ),
+        (
+            "coalesce-marker",
+            '[ sparql:coalesce ( [ sparql:plus ( "x exceeds the limit." 1 ) ] "ok" ) ]',
+            '"ok"',
+        ),
+        ("concat", '[ sparql:concat ( "hello" " " "world" ) ]', '"hello world"'),
+        ("contains", '[ sparql:contains ( "hello world" "lo wo" ) ]', "true"),
+        (
+            "datatype",
+            '[ sparql:datatype ( "42"^^xsd:integer ) ]',
+            "<http://www.w3.org/2001/XMLSchema#integer>",
+        ),
+        ("day", '[ sparql:day ( "2023-12-25T10:30:00"^^xsd:dateTime ) ]', "25"),
+        ("divide", "[ sparql:divide ( 84 2 ) ]", '"42"^^xsd:decimal'),
+        ("encode-for-uri", '[ sparql:encode-for-uri ( "hello world" ) ]', '"hello%20world"'),
+        ("equals", '[ sparql:equals ( "hello" "hello" ) ]', "true"),
+        ("floor", '[ sparql:floor ( "3.8"^^xsd:decimal ) ]', '"3"^^xsd:decimal'),
+        ("greater-than", "[ sparql:greater-than ( 10 5 ) ]", "true"),
+        ("greater-than-or-equal", "[ sparql:greater-than-or-equal ( 10 10 ) ]", "true"),
+        ("hasLang", '[ sparql:hasLang ( "hello"@en ) ]', "true"),
+        ("hours", '[ sparql:hours ( "2023-12-25T10:30:00"^^xsd:dateTime ) ]', "10"),
+        ("if", '[ sparql:if ( true "big" [ shnex:instancesOf 42 ] ) ]', '"big"'),
+        ("iri", '[ sparql:iri ( "http://example.com/ns#resource" ) ]', "<http://example.com/ns#resource>"),
+        ("isBlank", '[ sparql:isBlank ( "x" ) ]', "false"),
+        ("isIRI", "[ sparql:isIRI ( <urn:example:resource> ) ]", "true"),
+        ("isLiteral", '[ sparql:isLiteral ( "x" ) ]', "true"),
+        ("isNumeric", "[ sparql:isNumeric ( 42 ) ]", "true"),
+        ("isURI", "[ sparql:isURI ( <urn:example:resource> ) ]", "true"),
+        ("lang", '[ sparql:lang ( "hello"@en ) ]', '"en"'),
+        ("lang-nonliteral", "[ sparql:lang ( <urn:example:resource> ) ]", '""'),
+        ("langMatches", '[ sparql:langMatches ( "en-US" "en" ) ]', "true"),
+        ("lcase", '[ sparql:lcase ( "HELLO" ) ]', '"hello"'),
+        ("less-than", "[ sparql:less-than ( 5 10 ) ]", "true"),
+        ("less-than-or-equal", "[ sparql:less-than-or-equal ( 5 5 ) ]", "true"),
+        ("logical-and", '[ sparql:logical-and ( false [ sparql:plus ( "x" 1 ) ] ) ]', "false"),
+        ("logical-not", "[ sparql:logical-not ( true ) ]", "false"),
+        ("logical-or", '[ sparql:logical-or ( true [ sparql:plus ( "x" 1 ) ] ) ]', "true"),
+        ("md5", '[ sparql:md5 ( "hello" ) ]', '"5d41402abc4b2a76b9719d911017c592"'),
+        ("minutes", '[ sparql:minutes ( "2023-12-25T10:30:00"^^xsd:dateTime ) ]', "30"),
+        ("month", '[ sparql:month ( "2023-12-25T10:30:00"^^xsd:dateTime ) ]', "12"),
+        ("multiply", "[ sparql:multiply ( 6 7 ) ]", "42"),
+        ("not-equals", '[ sparql:not-equals ( "hello" "world" ) ]', "true"),
+        ("plus", "[ sparql:plus ( 38 4 ) ]", "42"),
+        ("round", '[ sparql:round ( "3.7"^^xsd:decimal ) ]', '"4"^^xsd:decimal'),
+        ("sameTerm", '[ sparql:sameTerm ( "hello" "hello" ) ]', "true"),
+        ("sameValue", '[ sparql:sameValue ( 42 "42"^^xsd:integer ) ]', "true"),
+        ("sameValue-nan", '[ sparql:sameValue ( "NaN"^^xsd:double "NaN"^^xsd:double ) ]', "true"),
+        ("seconds", '[ sparql:seconds ( "2023-12-25T10:30:05.5"^^xsd:dateTime ) ]', '"5.5"^^xsd:decimal'),
+        ("seconds-stamp", '[ sparql:seconds ( "2023-12-25T10:30:05.5Z"^^xsd:dateTimeStamp ) ]', '"5.5"^^xsd:decimal'),
+        ("sha1", '[ sparql:sha1 ( "hello" ) ]', '"aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"'),
+        ("sha256", '[ sparql:sha256 ( "hello" ) ]', '"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"'),
+        ("sha384", '[ sparql:sha384 ( "hello" ) ]', '"59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f"'),
+        ("sha512", '[ sparql:sha512 ( "hello" ) ]', '"9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043"'),
+        ("str", '[ sparql:str ( "42"^^xsd:integer ) ]', '"42"'),
+        ("strafter", '[ sparql:strafter ( "hello world" " " ) ]', '"world"'),
+        ("strbefore", '[ sparql:strbefore ( "hello world" " " ) ]', '"hello"'),
+        ("strdt", '[ sparql:strdt ( "42" xsd:integer ) ]', '"42"^^xsd:integer'),
+        ("strends", '[ sparql:strends ( "hello world" "world" ) ]', "true"),
+        ("strlang", '[ sparql:strlang ( "hello" "en" ) ]', '"hello"@en'),
+        ("strlen", '[ sparql:strlen ( "hello" ) ]', "5"),
+        ("strstarts", '[ sparql:strstarts ( "hello world" "hello" ) ]', "true"),
+        ("substr", '[ sparql:substr ( "hello world" 2 5 ) ]', '"ello "'),
+        ("subtract", "[ sparql:subtract ( 42 7 ) ]", "35"),
+        (
+            "timezone",
+            '[ sparql:timezone ( "2023-12-25T10:30:00+02:00"^^xsd:dateTime ) ]',
+            '"PT2H"^^xsd:dayTimeDuration',
+        ),
+        ("tz", '[ sparql:tz ( "2023-12-25T10:30:00+02:00"^^xsd:dateTime ) ]', '"+02:00"'),
+        (
+            "timezone-empty",
+            '[ sparql:if ( [ shnex:exists [ sparql:timezone ( "2023-12-25T10:30:00"^^xsd:dateTime ) ] ] "bad" "ok" ) ]',
+            '"ok"',
+        ),
+        ("ucase", '[ sparql:ucase ( "hello" ) ]', '"HELLO"'),
+        ("unary-minus", "[ sparql:unary-minus ( 42 ) ]", "-42"),
+        ("unary-plus", "[ sparql:unary-plus ( 42 ) ]", "42"),
+        ("uri", '[ sparql:uri ( "http://example.com/ns#resource" ) ]', "<http://example.com/ns#resource>"),
+        ("year", '[ sparql:year ( "2023-12-25T10:30:00"^^xsd:dateTime ) ]', "2023"),
+    ]
+    rules = []
+    checks = []
+    for name, expression, expected in cases:
+        predicate = f"<urn:sg:property:sp_{name.replace('-', '_')}>"
+        rules.append(
+            f"""    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate {predicate} ;
+        sh:object {expression}
+    ] ;"""
+        )
+        checks.append(
+            f"""    sh:property [
+        sh:path {predicate} ;
+        sh:hasValue {expected} ;
+        sh:message "sparql:{name} result mismatch"
+    ] ;"""
+        )
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:shape:sparql-node-expressions> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+{"".join(rules)}
+{"".join(checks)[:-2]} .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is True, body
+    assert body["results"] == []
+
+
+def test_sparql_node_expression_functions_fail_closed(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    fail_expressions = [
+        '[ sparql:abs ( "not numeric" ) ]',
+        '[ sparql:if ( true [ shnex:var "unbound" ] "no" ) ]',
+        '[ sparql:if ( [ shnex:var "unbound" ] "yes" "no" ) ]',
+        '[ sparql:plus ( [ shnex:var "unbound" ] 1 ) ]',
+        '[ sparql:logical-and ( true [ shnex:var "unbound" ] ) ]',
+        '[ sparql:logical-or ( false [ shnex:var "unbound" ] ) ]',
+        '[ sparql:concat ( "one" ) ]',
+        "[ sparql:plus ( 1 ) ]",
+        "[ sparql:plus ( 1 2 3 ) ]",
+        "[ sparql:abs () ]",
+        "[ sparql:regex ( \"hello\" \"e\" ) ]",
+        "[ sparql:replace ( \"hello\" \"e\" \"a\" ) ]",
+        "[ sparql:now () ]",
+        "[ sparql:rand () ]",
+        "[ sparql:uuid () ]",
+        "[ sparql:struuid () ]",
+        "[ sparql:bnode () ]",
+        '[ sparql:langdir ( "hello"@en ) ]',
+        '[ sparql:hasLangdir ( "hello"@en ) ]',
+        '[ sparql:strlangdir ( "hello" "en" "ltr" ) ]',
+        "[ sparql:isTriple ( <urn:x> ) ]",
+        "[ sparql:subject ( <urn:x> ) ]",
+        "[ sparql:predicate ( <urn:x> ) ]",
+        "[ sparql:object ( <urn:x> ) ]",
+        "[ sparql:triple ( <urn:x> <urn:p> <urn:o> ) ]",
+        "[ sparql:notARealFunction ( 1 ) ]",
+        '[ sparql:abs ( 1 ) ; shnex:exists sh:this ]',
+        '[ sparql:coalesce ( [ shnex:nodes sh:this ] "ok" ) ]',
+        '[ sparql:coalesce ( [ shnex:desc true ] "ok" ) ]',
+        '[ sparql:logical-or ( true [ shnex:limit 1 ] ) ]',
+        '[ sparql:coalesce ( [ shnex:filterShape "not-a-shape" ; shnex:nodes sh:this ] "ok" ) ]',
+        '[ sparql:coalesce ( [ shnex:arg -1 ] "ok" ) ]',
+        '[ sparql:logical-and ( false [ shnex:instancesOf 42 ] ) ]',
+        '[ sparql:strdt ( "hello" <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString> ) ]',
+        '[ sparql:coalesce ( [ sh:union () ; sh:intersection () ] "ok" ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25 10:30:05+00:00" xsd:dateTimeStamp ) ] ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25T10:30:05,5+00:00" xsd:dateTimeStamp ) ] ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25T10:30:05+0000" xsd:dateTimeStamp ) ] ) ]',
+    ]
+    for expression in fail_expressions:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:shape:bad-sparql> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_sparql_node_expression_runtime_parity_and_scalar_limits(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    # Duplicate or non-string messages are malformed runtime shapes.
+    for message in [
+        'sh:message "a" ; sh:message "b"',
+        "sh:message <urn:not-a-literal>",
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:message> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sparql:abs ( -42 ) ; {message} ] .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (message, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # A sh:SPARQLFunction declaration in the reserved sparql namespace is
+    # rejected by the runtime as well as registration.
+    reserved = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
+<urn:shape:reserved> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sparql:abs ( -42 ) ] .
+"""
+    status, body = validate(service[0], data, reserved)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # Scalar amplification limits are fatal and are not swallowed by
+    # error-tolerant SPARQL functions such as coalesce.
+    huge = "a" * 600_000
+    concat_shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:huge> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sparql:coalesce ( [ sparql:concat ( "{huge}" "{huge}" ) ] "ok" ) ] .
+"""
+    status, body = validate(service[0], data, concat_shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    huge_integer = "9" * 5000
+    numeric_shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:huge-num> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sparql:abs ( "{huge_integer}"^^xsd:integer ) ] .
+"""
+    status, body = validate(service[0], data, numeric_shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_sparql_node_expression_special_handlers_and_runtime_parity(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    huge = "a" * 1_000_001
+    huge_integer = "9" * 4097
+    for expression in [
+        f'[ sparql:if ( true "{huge}" "ok" ) ]',
+        f'[ sparql:coalesce ( "{huge}" "ok" ) ]',
+        f'[ sparql:if ( "{huge_integer}"^^xsd:integer "ok" "no" ) ]',
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:huge-special> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression[:80], body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # Duplicate/non-string sh:message is rejected on non-SPARQL node
+    # expressions too.
+    for expression in [
+        '[ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ; sh:message "a" ; sh:message "b" ]',
+        '[ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ; sh:message <urn:not-a-literal> ]',
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:bad-message> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # Reserved declaration validation runs even when the top-level node
+    # expression is a literal constant (no BNode evaluation).
+    reserved_literal = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
+<urn:shape:reserved-literal> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression "true"^^xsd:boolean .
+"""
+    status, body = validate(service[0], data, reserved_literal)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_sparql_coalesce_skips_data_dependent_shnex_evaluation_errors(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:name> "not-a-number" .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:sum-fallback> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_sum_fallback> ;
+        sh:object [ sparql:coalesce ( [ shnex:sum [ shnex:pathValues <urn:sg:property:name> ] ] "fallback" ) ]
+    ] ;
+    sh:property [
+        sh:path <urn:sg:property:derived_sum_fallback> ;
+        sh:hasValue "fallback" ;
+        sh:message "sum failure should be a recoverable SPARQL argument error"
+    ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is True, body
+    assert body["results"] == []

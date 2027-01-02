@@ -41,11 +41,17 @@ sidecar; the patch only supplies execution semantics for the supported forms.
 from __future__ import annotations
 
 import contextvars
+import math
+import re
 from contextlib import contextmanager
+from datetime import date as py_date, datetime as py_datetime
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 from rdflib import BNode, Literal, URIRef
 from rdflib.namespace import RDF, XSD
+from rdflib.plugins.sparql import operators as sparql_ops
 from rdflib.plugins.sparql.aggregates import numeric, type_promotion
 from pyshacl.consts import SH_detail, SH_filterShape, SH_message, SH_nodes
 from pyshacl.constraints.constraint_component import ConstraintComponent
@@ -57,6 +63,7 @@ import pyshacl.rules.triple as triple_rules
 import pyshacl.shape as shape_module
 
 SHNEX_NS = "http://www.w3.org/ns/shacl-node-expr#"
+SPARQL_NS = "http://www.w3.org/ns/sparql#"
 SHNEX_EXISTS = SHNEX_NS + "exists"
 SHNEX_IF = SHNEX_NS + "if"
 SHNEX_THEN = SHNEX_NS + "then"
@@ -125,6 +132,48 @@ MAX_SHNEX_INSTANCE_NODES = 1024
 MAX_SHNEX_EVALUATION_STEPS = 16384
 MAX_SHNEX_VALIDATION_STEPS = 65536
 MAX_SHNEX_SAFE_INTEGER = 9007199254740991
+MAX_SPARQL_SCALAR_BYTES = 1_000_000
+MAX_SPARQL_NUMERIC_LEXICAL_CHARS = 4096
+MAX_SPARQL_NUMERIC_BITS = 32768
+_SPARQL_NO_OUTPUT = object()
+_XSD_DATETIME_STAMP = URIRef("http://www.w3.org/2001/XMLSchema#dateTimeStamp")
+_XSD_DATETIME_STAMP_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
+_SPARQL_NUMERIC_DATATYPES = frozenset(
+    {
+        XSD.float,
+        XSD.double,
+        XSD.decimal,
+        XSD.integer,
+        XSD.nonPositiveInteger,
+        XSD.negativeInteger,
+        XSD.nonNegativeInteger,
+        XSD.positiveInteger,
+        XSD.unsignedLong,
+        XSD.unsignedInt,
+        XSD.unsignedShort,
+        XSD.unsignedByte,
+        XSD.long,
+        XSD.int,
+        XSD.short,
+        XSD.byte,
+    }
+)
+_SPARQL_NUMERIC_FUNCTIONS = frozenset(
+    {
+        "abs",
+        "ceil",
+        "divide",
+        "floor",
+        "multiply",
+        "plus",
+        "round",
+        "subtract",
+        "unary-minus",
+        "unary-plus",
+    }
+)
 SHACL_NS = "http://www.w3.org/ns/shacl#"
 SH_NODE_SHAPE = URIRef(SHACL_NS + "NodeShape")
 SH_PROPERTY_SHAPE = URIRef(SHACL_NS + "PropertyShape")
@@ -151,8 +200,89 @@ CUSTOM_FUNCTION_RESERVED_NAMESPACES = (
     SHNEX_NS,
     "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
     "http://www.w3.org/2000/01/rdf-schema#",
-    "http://www.w3.org/ns/sparql#",
+    SPARQL_NS,
 )
+SPARQL_FUNCTION_ARITIES: dict[str, tuple[int, int]] = {
+    "abs": (1, 1),
+    "bound": (1, 1),
+    "ceil": (1, 1),
+    "coalesce": (1, 64),
+    "concat": (2, 64),
+    "contains": (2, 2),
+    "datatype": (1, 1),
+    "day": (1, 1),
+    "divide": (2, 2),
+    "encode-for-uri": (1, 1),
+    "equals": (2, 2),
+    "floor": (1, 1),
+    "greater-than": (2, 2),
+    "greater-than-or-equal": (2, 2),
+    "hasLang": (1, 1),
+    "hours": (1, 1),
+    "if": (3, 3),
+    "iri": (1, 1),
+    "isBlank": (1, 1),
+    "isIRI": (1, 1),
+    "isLiteral": (1, 1),
+    "isNumeric": (1, 1),
+    "isURI": (1, 1),
+    "lang": (1, 1),
+    "langMatches": (2, 2),
+    "lcase": (1, 1),
+    "less-than": (2, 2),
+    "less-than-or-equal": (2, 2),
+    "logical-and": (2, 2),
+    "logical-not": (1, 1),
+    "logical-or": (2, 2),
+    "md5": (1, 1),
+    "minutes": (1, 1),
+    "month": (1, 1),
+    "multiply": (2, 2),
+    "not-equals": (2, 2),
+    "plus": (2, 2),
+    "round": (1, 1),
+    "sameTerm": (2, 2),
+    "sameValue": (2, 2),
+    "seconds": (1, 1),
+    "sha1": (1, 1),
+    "sha256": (1, 1),
+    "sha384": (1, 1),
+    "sha512": (1, 1),
+    "str": (1, 1),
+    "strafter": (2, 2),
+    "strbefore": (2, 2),
+    "strdt": (2, 2),
+    "strends": (2, 2),
+    "strlang": (2, 2),
+    "strlen": (1, 1),
+    "strstarts": (2, 2),
+    "substr": (2, 3),
+    "subtract": (2, 2),
+    "timezone": (1, 1),
+    "tz": (1, 1),
+    "ucase": (1, 1),
+    "unary-minus": (1, 1),
+    "unary-plus": (1, 1),
+    "uri": (1, 1),
+    "year": (1, 1),
+}
+SPARQL_REFUSED_FUNCTIONS: dict[str, str] = {
+    "regex": "regex evaluation is owned by the RE2-backed sh:pattern constraint (backtracking SPARQL regex is ReDoS-unsafe)",
+    "replace": "regex evaluation is owned by the RE2-backed sh:pattern constraint (backtracking SPARQL regex is ReDoS-unsafe)",
+    "bnode": "non-deterministic SPARQL functions are refused in deterministic governance node expressions",
+    "now": "non-deterministic SPARQL functions are refused in deterministic governance node expressions",
+    "rand": "non-deterministic SPARQL functions are refused in deterministic governance node expressions",
+    "uuid": "non-deterministic SPARQL functions are refused in deterministic governance node expressions",
+    "struuid": "non-deterministic SPARQL functions are refused in deterministic governance node expressions",
+    "hasLangdir": "the runtime RDF term model does not support RDF 1.2 base-direction literals",
+    "langdir": "the runtime RDF term model does not support RDF 1.2 base-direction literals",
+    "strlangdir": "the runtime RDF term model does not support RDF 1.2 base-direction literals",
+    "isTriple": "the runtime RDF term model does not support RDF 1.2 triple terms",
+    "subject": "the runtime RDF term model does not support RDF 1.2 triple terms",
+    "predicate": "the runtime RDF term model does not support RDF 1.2 triple terms",
+    "object": "the runtime RDF term model does not support RDF 1.2 triple terms",
+    "triple": "the runtime RDF term model does not support RDF 1.2 triple terms",
+}
 SH_FILTER_DIRECT_LINK_PREDICATES = {
     URIRef(SHACL_NS + name)
     for name in ("property", "node", "not", "qualifiedValueShape", "condition")
@@ -174,6 +304,18 @@ RDF_FIRST = str(RDF.first)
 RDF_REST = str(RDF.rest)
 RDF_NIL = RDF.nil
 RDFS_SUBCLASS = URIRef("http://www.w3.org/2000/01/rdf-schema#subClassOf")
+
+class _ShnexFatalError(ReportableRuntimeError):
+    """Non-recoverable runtime error (never swallowed as a SPARQL arg error)."""
+
+
+class _ShnexBudgetError(_ShnexFatalError):
+    pass
+
+
+class _ShnexDepthError(_ShnexFatalError):
+    pass
+
 
 _CURRENT_EXECUTOR: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "signet_shacl_executor", default=None
@@ -225,11 +367,11 @@ def _consume_shnex_budget(steps: int = 1) -> None:
     evaluation = _SHNEX_EVALUATION_BUDGET.get()
     validation = _SHNEX_VALIDATION_BUDGET.get()
     if evaluation is not None and evaluation[0] < steps:
-        raise ReportableRuntimeError(
+        raise _ShnexBudgetError(
             f"shnex node expression evaluation exceeds the {MAX_SHNEX_EVALUATION_STEPS}-step budget."
         )
     if validation is not None and validation[0] < steps:
-        raise ReportableRuntimeError(
+        raise _ShnexBudgetError(
             f"shnex node expression evaluation exceeds the {MAX_SHNEX_VALIDATION_STEPS}-step validation budget."
         )
     if evaluation is not None:
@@ -266,7 +408,7 @@ def _is_true_only(nodes: Any) -> bool:
 def _single_shnex_value(pairs: list[tuple[Any, Any]], predicate: str) -> Any:
     values = [obj for pred, obj in pairs if str(pred) == predicate]
     if len(values) != 1:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             f"A {predicate.replace(SHNEX_NS, 'shnex:')} node expression requires exactly one value."
         )
     return values[0]
@@ -293,12 +435,12 @@ def _shnex_nonnegative_integer(
         or not lexical.isascii()
         or not lexical.isdigit()
     ):
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             f"A {label} node expression requires one nonnegative xsd:integer literal."
         )
     number = int(lexical)
     if number < 0 or number > MAX_SHNEX_SAFE_INTEGER:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             f"A {label} node expression requires one nonnegative xsd:integer literal."
         )
     return number
@@ -309,7 +451,7 @@ def _shnex_desc(pairs: list[tuple[Any, Any]]) -> bool:
     if not values:
         return False
     if len(values) != 1:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A shnex:orderBy node expression must declare at most one shnex:desc."
         )
     value = values[0]
@@ -319,7 +461,7 @@ def _shnex_desc(pairs: list[tuple[Any, Any]]) -> bool:
         or value.language is not None
         or str(value) not in ("true", "false", "1", "0")
     ):
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A shnex:desc value must be an xsd:boolean literal."
         )
     return str(value) in ("true", "1")
@@ -335,19 +477,19 @@ def _iter_shacl_list(
     if head == RDF_NIL:
         return []
     if not isinstance(head, (BNode, URIRef)):
-        raise ReportableRuntimeError(f"A {label} must be an RDF list.")
+        raise _ShnexFatalError(f"A {label} must be an RDF list.")
     items: list[Any] = []
     seen: set[str] = set()
     current = head
     while current != RDF_NIL:
         if not isinstance(current, (BNode, URIRef)):
-            raise ReportableRuntimeError(f"A {label} is malformed.")
+            raise _ShnexFatalError(f"A {label} is malformed.")
         key = str(current)
         if key in seen:
-            raise ReportableRuntimeError(f"A {label} contains a cycle.")
+            raise _ShnexFatalError(f"A {label} contains a cycle.")
         seen.add(key)
         if len(items) >= max_items:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A {label} exceeds the {max_items}-item limit."
             )
         cell_pairs = list(graph.predicate_objects(current))
@@ -355,13 +497,13 @@ def _iter_shacl_list(
             str(predicate) not in (RDF_FIRST, RDF_REST)
             for predicate, _value in cell_pairs
         ):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A {label} RDF list cells may declare only rdf:first and rdf:rest."
             )
         firsts = list(graph.objects(current, RDF.first))
         rests = list(graph.objects(current, RDF.rest))
         if len(firsts) != 1 or len(rests) != 1:
-            raise ReportableRuntimeError(f"A {label} is malformed.")
+            raise _ShnexFatalError(f"A {label} is malformed.")
         items.append(firsts[0])
         current = rests[0]
     return items
@@ -370,22 +512,22 @@ def _iter_shacl_list(
 def _evaluate_list_expression(expr: Any, sg: Any) -> list[Any]:
     pairs = list(sg.predicate_objects(expr))
     if not pairs:
-        raise ReportableRuntimeError("A list expression is empty.")
+        raise _ShnexFatalError("A list expression is empty.")
     for predicate, _obj in pairs:
         if str(predicate) not in (RDF_FIRST, RDF_REST):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A list expression may declare only rdf:first and rdf:rest."
             )
     items = _iter_shacl_list(
         sg.graph, expr, max_items=MAX_SHNEX_LIST_ITEMS, label="list expression"
     )
     if len(items) == 0:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A list expression must contain at least one item."
         )
     for item in items:
         if not isinstance(item, (URIRef, Literal)):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "List expression members must be constant IRIs or literals."
             )
     return items
@@ -393,7 +535,7 @@ def _evaluate_list_expression(expr: Any, sg: Any) -> list[Any]:
 
 def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
     if not isinstance(shape_node, (BNode, URIRef)):
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A filter shape expression must reference a shape node."
         )
     cache = _VALIDATED_FILTER_SHAPES.get()
@@ -402,11 +544,11 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         return
     root_types = set(sg.objects(shape_node, RDF.type))
     if SH_NODE_SHAPE not in root_types or SH_PROPERTY_SHAPE in root_types:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A filter shape expression must reference an explicitly typed sh:NodeShape."
         )
     if list(sg.objects(shape_node, SH_PATH)):
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A filter shape NodeShape must not declare sh:path."
         )
     visited: set[str] = set()
@@ -414,7 +556,7 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
     while stack:
         node, depth = stack.pop()
         if not isinstance(node, (BNode, URIRef)):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A filter shape graph must not contain literal shape nodes."
             )
         key = f"{type(node).__name__}:{node}"
@@ -423,27 +565,27 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
         _consume_shnex_budget()
         visited.add(key)
         if len(visited) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A filter shape graph exceeds the {MAX_SHNEX_RESULT_NODES}-node limit."
             )
         if depth > MAX_SHNEX_EXPRESSION_DEPTH:
-            raise ReportableRuntimeError(
+            raise _ShnexDepthError(
                 f"A filter shape graph exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level depth limit."
             )
         if list(sg.objects(node, SH_DEACTIVATED)):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A filter shape must not declare sh:deactivated."
             )
         if any(list(sg.objects(node, pred)) for pred in SH_TARGET_PREDICATES):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A filter shape must not declare SHACL targets; it is evaluated only as a node filter."
             )
         if list(sg.objects(node, SH_PATTERN)):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A filter shape must not use sh:pattern."
             )
         if list(sg.objects(node, SH_RULE)):
-            raise ReportableRuntimeError("A filter shape must not declare sh:rule.")
+            raise _ShnexFatalError("A filter shape must not declare sh:rule.")
         for predicate in SH_FILTER_DIRECT_LINK_PREDICATES:
             for obj in sg.objects(node, predicate):
                 stack.append((obj, depth + 1))
@@ -457,7 +599,7 @@ def _validate_runtime_filter_shape(shape_node: Any, sg: Any) -> None:
                 )
                 _consume_shnex_budget(len(items) + 1)
                 if len(items) == 0:
-                    raise ReportableRuntimeError(
+                    raise _ShnexFatalError(
                         f"A filter shape {str(predicate).replace(SHACL_NS, 'sh:')} list must contain at least one shape."
                     )
                 for item in items:
@@ -478,18 +620,18 @@ def _filter_nodes_by_shape(
         _validate_runtime_filter_shape(shape_node, sg)
     executor = _CURRENT_EXECUTOR.get()
     if executor is None:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A filter shape node expression requires a SHACL validation executor."
         )
     depth = _FILTER_SHAPE_DEPTH.get()
     if depth >= MAX_FILTER_SHAPE_DEPTH:
-        raise ReportableRuntimeError(
+        raise _ShnexDepthError(
             f"filter shape nesting exceeds the {MAX_FILTER_SHAPE_DEPTH}-level limit."
         )
     try:
         filter_shape = sg.lookup_shape_from_node(shape_node)
     except KeyError as err:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             f"The filter shape {shape_node} is not a well-formed shape in this shapes graph."
         ) from err
     token = _FILTER_SHAPE_DEPTH.set(depth + 1)
@@ -514,7 +656,7 @@ def _shnex_instances_of(types: list[Any], data_graph: Any) -> list[Any]:
         return []
     for type_node in types:
         if not isinstance(type_node, URIRef):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:instancesOf expression must produce only class IRIs."
             )
     stack = list(types)
@@ -526,7 +668,7 @@ def _shnex_instances_of(types: list[Any], data_graph: Any) -> list[Any]:
         if class_node in seen_classes:
             continue
         if len(seen_classes) >= MAX_SHNEX_INSTANCE_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:instancesOf class traversal exceeds the {MAX_SHNEX_INSTANCE_NODES}-node limit."
             )
         seen_classes.add(class_node)
@@ -535,7 +677,7 @@ def _shnex_instances_of(types: list[Any], data_graph: Any) -> list[Any]:
             if key in seen_instances:
                 continue
             if len(seen_instances) >= MAX_SHNEX_INSTANCE_NODES:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"A shnex:instancesOf expression exceeds the {MAX_SHNEX_INSTANCE_NODES}-node result limit."
                 )
             seen_instances.add(key)
@@ -581,6 +723,468 @@ def _sum_shnex_nodes(nodes: list[Any]) -> Literal:
         ) from err
 
 
+def _sparql_arity_error(name: str, arity: tuple[int, int], actual: int) -> str:
+    minimum, maximum = arity
+    if minimum == maximum:
+        expected = f"exactly {minimum}"
+    elif maximum >= 64:
+        expected = f"at least {minimum}"
+    else:
+        expected = f"between {minimum} and {maximum}"
+    return f"sparql:{name} node expression requires {expected} argument(s) (got {actual})."
+
+
+def _sparql_charge_size(size_bytes: int) -> None:
+    _consume_shnex_budget(max(1, (size_bytes + 1023) // 1024))
+
+
+def _sparql_check_scalar_size(label: str, value: Any) -> None:
+    if isinstance(value, (Literal, URIRef)):
+        text = str(value)
+        size = len(text.encode("utf-8"))
+        if size > MAX_SPARQL_SCALAR_BYTES:
+            raise _ShnexFatalError(
+                f"{label} exceeds the {MAX_SPARQL_SCALAR_BYTES}-byte scalar limit."
+            )
+        if (
+            isinstance(value, Literal)
+            and value.datatype in _SPARQL_NUMERIC_DATATYPES
+            and len(text) > MAX_SPARQL_NUMERIC_LEXICAL_CHARS
+        ):
+            raise _ShnexFatalError(
+                f"{label} exceeds the {MAX_SPARQL_NUMERIC_LEXICAL_CHARS}-character numeric literal limit."
+            )
+        _sparql_charge_size(size)
+
+
+def _sparql_single_output(name: str, value: Any) -> list[Any]:
+    if isinstance(value, bool):
+        value = Literal(value)
+    if not isinstance(value, (URIRef, Literal, BNode)):
+        raise ReportableRuntimeError(
+            f"sparql:{name} did not produce an RDF term output."
+        )
+    _sparql_check_scalar_size(f"sparql:{name} result", value)
+    return [value]
+
+
+def _sparql_check_numeric_operand(value: Any) -> None:
+    if not isinstance(value, Literal) or value.datatype not in _SPARQL_NUMERIC_DATATYPES:
+        return
+    lexical = str(value)
+    if len(lexical) > MAX_SPARQL_NUMERIC_LEXICAL_CHARS:
+        raise _ShnexFatalError(
+            f"A SPARQL numeric operand exceeds the {MAX_SPARQL_NUMERIC_LEXICAL_CHARS}-character literal limit."
+        )
+    try:
+        parsed = numeric(value)
+    except Exception:
+        return
+    if isinstance(parsed, int) and parsed.bit_length() > MAX_SPARQL_NUMERIC_BITS:
+        raise _ShnexFatalError("A SPARQL numeric operand exceeds the supported integer size.")
+    if isinstance(parsed, Decimal) and parsed.is_finite():
+        tup = parsed.as_tuple()
+        if (
+            len(tup.digits) > MAX_SPARQL_NUMERIC_LEXICAL_CHARS
+            or abs(parsed.adjusted()) > MAX_SPARQL_NUMERIC_LEXICAL_CHARS
+        ):
+            raise _ShnexFatalError("A SPARQL numeric operand exceeds the supported decimal range.")
+
+
+def _sparql_ebv(value: Any) -> bool:
+    try:
+        return bool(sparql_ops.EBV(value))
+    except Exception as err:  # noqa: BLE001 - SPARQL error wraps as evaluation failure
+        raise ReportableRuntimeError(f"SPARQL effective boolean value error: {err}") from err
+
+
+def _sparql_same_value(a: Any, b: Any) -> Literal:
+    if isinstance(a, Literal) and isinstance(b, Literal):
+        def is_nan(value: Literal) -> bool:
+            try:
+                parsed = value.toPython()
+            except Exception:
+                return False
+            if isinstance(parsed, float):
+                return math.isnan(parsed)
+            if isinstance(parsed, Decimal):
+                return parsed.is_nan()
+            return False
+
+        if is_nan(a) and is_nan(b):
+            return Literal(True)
+    if hasattr(a, "eq"):
+        result = a.eq(b)
+        return result if isinstance(result, Literal) else Literal(bool(result))
+    return Literal(a == b)
+
+
+def _sparql_datetime(value: Any, label: str) -> py_datetime:
+    if not isinstance(value, Literal) or value.datatype not in (
+        XSD.dateTime,
+        _XSD_DATETIME_STAMP,
+    ):
+        raise ReportableRuntimeError(
+            f"sparql:{label} requires an xsd:dateTime or xsd:dateTimeStamp literal."
+        )
+    if value.datatype == XSD.dateTime:
+        parsed = value.toPython()
+        if not isinstance(parsed, py_datetime):
+            raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTime literal.")
+        return parsed
+    text = str(value)
+    if not _XSD_DATETIME_STAMP_RE.fullmatch(text):
+        raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp literal.")
+    if text.endswith("Z"):
+        normalized = text[:-1] + "+00:00"
+    else:
+        offset_hours = int(text[-5:-3])
+        offset_minutes = int(text[-2:])
+        if offset_hours > 14 or offset_minutes > 59 or (offset_hours == 14 and offset_minutes != 0):
+            raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp timezone.")
+        normalized = text
+    try:
+        parsed = py_datetime.fromisoformat(normalized)
+    except Exception as err:  # noqa: BLE001 - invalid lexical form fails closed
+        raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp literal: {err}") from err
+    if parsed.tzinfo is None:
+        raise ReportableRuntimeError("sparql:dateTimeStamp literals require a timezone.")
+    return parsed
+
+
+def _sparql_date(value: Any, label: str) -> py_date:
+    if isinstance(value, Literal) and value.datatype == XSD.date:
+        parsed = value.toPython()
+        if isinstance(parsed, py_datetime):
+            return parsed.date()
+        if isinstance(parsed, py_date):
+            return parsed
+        raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:date literal.")
+    return _sparql_datetime(value, label).date()
+
+
+def _sparql_simple_string(value: Any, label: str) -> str:
+    if (
+        not isinstance(value, Literal)
+        or value.language is not None
+        or value.datatype not in (None, XSD.string)
+    ):
+        raise ReportableRuntimeError(f"sparql:{label} requires an xsd:string lexical-form argument.")
+    return str(value)
+
+
+def _sparql_iri(value: Any) -> URIRef:
+    if isinstance(value, URIRef):
+        return value
+    if (
+        isinstance(value, Literal)
+        and value.language is None
+        and value.datatype in (None, XSD.string)
+    ):
+        text = str(value)
+        if (
+            not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text)
+            or any(ch.isspace() or ord(ch) < 0x20 or ch in '<>"{}|\\^`' for ch in text)
+        ):
+            raise ReportableRuntimeError("sparql:iri requires an absolute IRI string.")
+        return URIRef(text)
+    raise ReportableRuntimeError("sparql:iri requires an IRI or simple string literal.")
+
+
+_UNARY_SPARQL_BUILTINS: dict[str, Any] = {
+    "abs": sparql_ops.Builtin_ABS,
+    "ceil": sparql_ops.Builtin_CEIL,
+    "floor": sparql_ops.Builtin_FLOOR,
+    "round": sparql_ops.Builtin_ROUND,
+    "encode-for-uri": sparql_ops.Builtin_ENCODE_FOR_URI,
+    "md5": sparql_ops.Builtin_MD5,
+    "sha1": sparql_ops.Builtin_SHA1,
+    "sha256": sparql_ops.Builtin_SHA256,
+    "sha384": sparql_ops.Builtin_SHA384,
+    "sha512": sparql_ops.Builtin_SHA512,
+    "str": sparql_ops.Builtin_STR,
+    "strlen": sparql_ops.Builtin_STRLEN,
+    "lcase": sparql_ops.Builtin_LCASE,
+    "ucase": sparql_ops.Builtin_UCASE,
+    "datatype": sparql_ops.Builtin_DATATYPE,
+    "isBlank": sparql_ops.Builtin_isBLANK,
+    "isIRI": sparql_ops.Builtin_isIRI,
+    "isURI": sparql_ops.Builtin_isIRI,
+    "isLiteral": sparql_ops.Builtin_isLITERAL,
+    "isNumeric": sparql_ops.Builtin_isNUMERIC,
+}
+_BINARY_SPARQL_BUILTINS: dict[str, Any] = {
+    "contains": sparql_ops.Builtin_CONTAINS,
+    "strends": sparql_ops.Builtin_STRENDS,
+    "strstarts": sparql_ops.Builtin_STRSTARTS,
+    "strbefore": sparql_ops.Builtin_STRBEFORE,
+    "strafter": sparql_ops.Builtin_STRAFTER,
+    "langMatches": sparql_ops.Builtin_LANGMATCHES,
+    "sameTerm": sparql_ops.Builtin_sameTerm,
+}
+_SPARQL_COMPARISON_OPS = {
+    "equals": "=",
+    "not-equals": "!=",
+    "greater-than": ">",
+    "greater-than-or-equal": ">=",
+    "less-than": "<",
+    "less-than-or-equal": "<=",
+}
+
+
+def _apply_sparql_function(name: str, args: list[Any]) -> Any:
+    a = args[0] if len(args) > 0 else None
+    b = args[1] if len(args) > 1 else None
+    try:
+        if name in _SPARQL_NUMERIC_FUNCTIONS:
+            for value in args:
+                _sparql_check_numeric_operand(value)
+        if name in _UNARY_SPARQL_BUILTINS:
+            return _UNARY_SPARQL_BUILTINS[name](SimpleNamespace(arg=a), {})
+        if name in _BINARY_SPARQL_BUILTINS:
+            return _BINARY_SPARQL_BUILTINS[name](SimpleNamespace(arg1=a, arg2=b), {})
+        if name in _SPARQL_COMPARISON_OPS:
+            return sparql_ops.RelationalExpression(
+                SimpleNamespace(expr=a, other=b, op=_SPARQL_COMPARISON_OPS[name]),
+                {},
+            )
+        if name == "sameValue":
+            return _sparql_same_value(a, b)
+        if name == "lang":
+            return Literal(a.language or "") if isinstance(a, Literal) else Literal("")
+        if name == "day":
+            return Literal(_sparql_date(a, name).day)
+        if name == "month":
+            return Literal(_sparql_date(a, name).month)
+        if name == "year":
+            return Literal(_sparql_date(a, name).year)
+        if name == "hours":
+            return Literal(_sparql_datetime(a, name).hour)
+        if name == "minutes":
+            return Literal(_sparql_datetime(a, name).minute)
+        if name == "seconds":
+            parsed = _sparql_datetime(a, name)
+            seconds = Decimal(parsed.second)
+            if parsed.microsecond:
+                seconds += Decimal(parsed.microsecond) / Decimal(1_000_000)
+            return Literal(seconds, datatype=XSD.decimal)
+        if name in ("timezone", "tz"):
+            parsed = _sparql_datetime(a, name)
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                return _SPARQL_NO_OUTPUT if name == "timezone" else Literal("")
+            normalized = Literal(parsed.isoformat(), datatype=XSD.dateTime)
+            builtin = sparql_ops.Builtin_TIMEZONE if name == "timezone" else sparql_ops.Builtin_TZ
+            return builtin(SimpleNamespace(arg=normalized), {})
+        if name in ("plus", "subtract"):
+            return sparql_ops.AdditiveExpression(
+                SimpleNamespace(expr=a, other=[b], op=["+" if name == "plus" else "-"]),
+                {},
+            )
+        if name in ("multiply", "divide"):
+            av = numeric(a)
+            bv = numeric(b)
+            datatype = type_promotion(a.datatype, b.datatype)
+            if name == "divide" and datatype == XSD.integer:
+                datatype = XSD.decimal
+                av = Decimal(av)
+                bv = Decimal(bv)
+            if isinstance(av, float):
+                if isinstance(bv, Decimal):
+                    bv = float(bv)
+            elif isinstance(bv, float):
+                if isinstance(av, Decimal):
+                    av = float(av)
+            if name == "multiply":
+                value = av * bv
+            else:
+                if bv == 0:
+                    raise ZeroDivisionError("division by zero")
+                value = av / bv
+            return Literal(value, datatype=datatype)
+        if name == "unary-minus":
+            return sparql_ops.UnaryMinus(SimpleNamespace(expr=a), {})
+        if name == "unary-plus":
+            return sparql_ops.UnaryPlus(SimpleNamespace(expr=a), {})
+        if name == "concat":
+            total = 0
+            for item in args:
+                if isinstance(item, Literal):
+                    total += len(str(item).encode("utf-8"))
+            if total > MAX_SPARQL_SCALAR_BYTES:
+                raise _ShnexFatalError(
+                    f"sparql:concat result exceeds the {MAX_SPARQL_SCALAR_BYTES}-byte scalar limit."
+                )
+            _sparql_charge_size(total)
+            return sparql_ops.Builtin_CONCAT(SimpleNamespace(arg=args), {})
+        if name == "substr":
+            return sparql_ops.Builtin_SUBSTR(
+                SimpleNamespace(arg=a, start=b, length=args[2] if len(args) > 2 else None),
+                {},
+            )
+        if name == "hasLang":
+            return Literal(isinstance(a, Literal) and bool(a.language))
+        if name in ("iri", "uri"):
+            return _sparql_iri(a)
+        if name == "strdt":
+            lexical = _sparql_simple_string(a, name)
+            if not isinstance(b, URIRef):
+                raise ReportableRuntimeError("sparql:strdt requires an IRI datatype argument.")
+            if b in (RDF.langString, URIRef(str(RDF) + "dirLangString")):
+                raise ReportableRuntimeError(
+                    "sparql:strdt datatype must not be a language-tag datatype without a language."
+                )
+            return Literal(lexical, datatype=b)
+        if name == "strlang":
+            lexical = _sparql_simple_string(a, name)
+            language = _sparql_simple_string(b, name)
+            if not language or any(ch.isspace() or ord(ch) < 0x20 for ch in language):
+                raise ReportableRuntimeError("sparql:strlang requires a non-empty language tag argument.")
+            return Literal(lexical, lang=language.lower())
+        raise _ShnexFatalError(f"Unsupported sparql node-expression function: sparql:{name}.")
+    except _ShnexFatalError:
+        raise
+    except ReportableRuntimeError:
+        raise
+    except Exception as err:  # noqa: BLE001 - SPARQL errors fail closed as runtime errors
+        raise ReportableRuntimeError(f"sparql:{name} evaluation failed: {err}") from err
+
+
+def _evaluate_sparql_argument(
+    argument: Any,
+    focus_node: Any,
+    data_graph: Any,
+    sg: Any,
+    recurse_depth: int,
+    evaluate_child: Callable[..., Any],
+) -> tuple[str, Any]:
+    _consume_shnex_budget()
+    try:
+        produced = _shnex_sequence(
+            evaluate_child(
+                argument,
+                focus_node,
+                data_graph,
+                sg,
+                recurse_depth=recurse_depth + 1,
+            )
+        )
+    except _ShnexFatalError:
+        raise
+    except ReportableRuntimeError:
+        return ("error", None)
+    if len(produced) > 1:
+        return ("error", None)
+    if len(produced) == 0:
+        return ("unbound", None)
+    value = produced[0]
+    _sparql_check_scalar_size("A SPARQL function argument", value)
+    return ("value", value)
+
+
+def _evaluate_sparql_function_expression(
+    predicate: URIRef,
+    arguments_object: Any,
+    focus_node: Any,
+    data_graph: Any,
+    sg: Any,
+    recurse_depth: int,
+    evaluate_child: Callable[..., Any],
+) -> list[Any]:
+    if recurse_depth > MAX_SHNEX_EXPRESSION_DEPTH:
+        raise _ShnexDepthError(
+            f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
+        )
+    _consume_shnex_budget()
+    name = str(predicate)[len(SPARQL_NS):]
+    if name in SPARQL_REFUSED_FUNCTIONS:
+        raise _ShnexFatalError(f"sparql:{name} is not supported: {SPARQL_REFUSED_FUNCTIONS[name]}.")
+    arity = SPARQL_FUNCTION_ARITIES.get(name)
+    if arity is None:
+        raise _ShnexFatalError(f"Unsupported sparql node-expression function: sparql:{name}.")
+    try:
+        arguments = _custom_list_function_arguments(sg, arguments_object)
+    except ReportableRuntimeError as err:
+        raise _ShnexFatalError(str(err)) from err
+    if not (arity[0] <= len(arguments) <= arity[1]):
+        raise _ShnexFatalError(_sparql_arity_error(name, arity, len(arguments)))
+
+    def evaluate_arg(argument: Any) -> tuple[str, Any]:
+        return _evaluate_sparql_argument(
+            argument,
+            focus_node,
+            data_graph,
+            sg,
+            recurse_depth,
+            evaluate_child,
+        )
+
+    if name == "coalesce":
+        for argument in arguments:
+            status, value = evaluate_arg(argument)
+            if status == "value":
+                return [value]
+        raise ReportableRuntimeError("sparql:coalesce found no bound non-error argument.")
+    if name == "if":
+        status, condition = evaluate_arg(arguments[0])
+        if status != "value":
+            raise ReportableRuntimeError("sparql:if condition is unbound or in error.")
+        branch = arguments[1] if _sparql_ebv(condition) else arguments[2]
+        status, value = evaluate_arg(branch)
+        if status != "value":
+            raise ReportableRuntimeError("sparql:if selected branch is unbound or in error.")
+        return _sparql_single_output(name, value)
+    if name == "bound":
+        status, _value = evaluate_arg(arguments[0])
+        if status == "error":
+            raise ReportableRuntimeError("sparql:bound argument evaluation failed.")
+        return _sparql_single_output(name, Literal(status == "value"))
+    if name in ("logical-and", "logical-or"):
+        booleans: list[bool] = []
+        had_error = False
+        for argument in arguments:
+            status, value = evaluate_arg(argument)
+            if status != "value":
+                had_error = True
+                continue
+            try:
+                booleans.append(_sparql_ebv(value))
+            except ReportableRuntimeError:
+                had_error = True
+        if name == "logical-and":
+            if any(not value for value in booleans):
+                return _sparql_single_output(name, Literal(False))
+            if had_error:
+                raise ReportableRuntimeError(
+                    "sparql:logical-and encountered an error or unbound argument."
+                )
+            return _sparql_single_output(name, Literal(True))
+        if any(value for value in booleans):
+            return _sparql_single_output(name, Literal(True))
+        if had_error:
+            raise ReportableRuntimeError(
+                "sparql:logical-or encountered an error or unbound argument."
+            )
+        return _sparql_single_output(name, Literal(False))
+    if name == "logical-not":
+        status, value = evaluate_arg(arguments[0])
+        if status != "value":
+            raise ReportableRuntimeError("sparql:logical-not argument is unbound or in error.")
+        return _sparql_single_output(name, Literal(not _sparql_ebv(value)))
+
+    values: list[Any] = []
+    for argument in arguments:
+        status, value = evaluate_arg(argument)
+        if status == "error":
+            raise ReportableRuntimeError(f"sparql:{name} argument evaluation failed.")
+        if status == "unbound":
+            raise ReportableRuntimeError(f"sparql:{name} argument is unbound.")
+        values.append(value)
+    result = _apply_sparql_function(name, values)
+    if result is _SPARQL_NO_OUTPUT:
+        return []
+    return _sparql_single_output(name, result)
+
+
 def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
     graph = sg.graph
     cache = _SHNEX_CUSTOM_FUNCTIONS.get()
@@ -591,23 +1195,23 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
     list_subjects = set(graph.subjects(RDF.type, SH_LIST_PARAMETER_EXPRESSION_FUNCTION))
     body_subjects = set(graph.subjects(SH_BODY_EXPRESSION, None))
     for subject in body_subjects - named_subjects - list_subjects:
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "sh:bodyExpression is only supported on custom named/list parameter expression function IRIs."
         )
     for subject in named_subjects | list_subjects:
         if not isinstance(subject, URIRef):
-            raise ReportableRuntimeError("A custom node expression function must be an IRI.")
+            raise _ShnexFatalError("A custom node expression function must be an IRI.")
         if str(subject).startswith(CUSTOM_FUNCTION_RESERVED_NAMESPACES):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom node expression function {subject} must not use a reserved namespace."
             )
         if subject in named_subjects and subject in list_subjects:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A custom node expression function cannot be both named-parameter and list-parameter."
             )
         types = set(graph.objects(subject, RDF.type))
         if SH_SPARQL_FUNCTION in types:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A custom node expression function cannot also be a sh:SPARQLFunction."
             )
     named: dict[Any, dict[str, Any]] = {}
@@ -615,38 +1219,38 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
     for fn in named_subjects:
         bodies = list(graph.objects(fn, SH_BODY_EXPRESSION))
         if len(bodies) != 1:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom named parameter function {fn} must declare exactly one sh:bodyExpression."
             )
         params = list(graph.objects(fn, SH_PARAMETER))
         if len(params) < 1 or len(params) > MAX_SHNEX_LIST_ITEMS:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom named parameter function {fn} must declare between 1 and {MAX_SHNEX_LIST_ITEMS} sh:parameter values."
             )
         parameters: set[Any] = set()
         key_parameters: set[Any] = set()
         for param in params:
             if not isinstance(param, (BNode, URIRef)):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter function {fn} sh:parameter must be a node."
                 )
             paths = list(graph.objects(param, SH_PATH))
             if len(paths) != 1 or not isinstance(paths[0], URIRef):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter function {fn} parameters must declare exactly one IRI sh:path."
                 )
             path = paths[0]
             if str(path).startswith(CUSTOM_FUNCTION_RESERVED_NAMESPACES):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter function {fn} parameter path {path} uses a reserved namespace."
                 )
             if path in parameters:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter function {fn} declares duplicate parameter path {path}."
                 )
             key_vals = list(graph.objects(param, SH_KEY_PARAMETER))
             if len(key_vals) > 1:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter function {fn} parameter {path} must declare at most one sh:keyParameter boolean."
                 )
             if key_vals:
@@ -657,19 +1261,19 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
                     or key_val.language is not None
                     or str(key_val) not in ("true", "false", "1", "0")
                 ):
-                    raise ReportableRuntimeError(
+                    raise _ShnexFatalError(
                         f"Custom named parameter function {fn} sh:keyParameter must be an xsd:boolean literal."
                     )
                 if str(key_val) in ("true", "1"):
                     key_parameters.add(path)
             parameters.add(path)
         if not key_parameters:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom named parameter function {fn} must declare at least one key parameter (sh:keyParameter true)."
             )
         for key_param in key_parameters:
             if key_param in named_by_key:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter key parameter {key_param} is declared by more than one function."
                 )
             named_by_key[key_param] = fn
@@ -682,23 +1286,23 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
     for fn in list_subjects:
         bodies = list(graph.objects(fn, SH_BODY_EXPRESSION))
         if len(bodies) != 1:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom list parameter function {fn} must declare exactly one sh:bodyExpression."
             )
         seen_params: set[Any] = set()
         params = list(graph.objects(fn, SH_PARAMETER))
         if len(params) > MAX_SHNEX_LIST_ITEMS:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom list parameter function {fn} declares too many sh:parameter values."
             )
         for param in params:
             if not isinstance(param, (BNode, URIRef)):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom list parameter function {fn} sh:parameter must be a node."
                 )
             paths = list(graph.objects(param, SH_PATH))
             if len(paths) != 1 or not isinstance(paths[0], URIRef):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom list parameter function {fn} parameters must declare exactly one IRI sh:path."
                 )
             path = paths[0]
@@ -711,16 +1315,16 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
                 or len(suffix) > 16
                 or (len(suffix) > 1 and suffix.startswith("0"))
             ):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom list parameter function {fn} parameter path must be shnex:argN with a nonnegative integer N."
                 )
             index = int(suffix)
             if index >= MAX_SHNEX_LIST_ITEMS:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom list parameter function {fn} parameter index must be less than {MAX_SHNEX_LIST_ITEMS}."
                 )
             if path in seen_params:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom list parameter function {fn} declares duplicate parameter path {path}."
                 )
             seen_params.add(path)
@@ -730,9 +1334,14 @@ def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
         for subject in graph.subjects(RDF.type, SH_SPARQL_FUNCTION)
         if isinstance(subject, URIRef)
     }
+    for subject in sparql_functions:
+        if str(subject).startswith(SPARQL_NS):
+            raise _ShnexFatalError(
+                f"Declared sh:SPARQLFunction {subject} must not use the reserved sparql: node-expression namespace."
+            )
     for key_param in named_by_key:
         if key_param in list_fns or key_param in sparql_functions:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Custom named parameter key parameter {key_param} collides with a declared function IRI."
             )
     functions = {
@@ -752,7 +1361,7 @@ def _custom_list_function_arguments(sg: Any, obj: Any) -> list[Any]:
         head_pairs = list(sg.predicate_objects(obj))
         if any(str(pred) in (RDF_FIRST, RDF_REST) for pred, _value in head_pairs):
             if any(str(pred) not in (RDF_FIRST, RDF_REST) for pred, _value in head_pairs):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A custom list function argument list node may declare only rdf:first and rdf:rest."
                 )
             return _iter_shacl_list(
@@ -773,7 +1382,7 @@ def _evaluate_shnex_expression(
     evaluate_child: Callable[..., Any],
 ) -> Any:
     if recurse_depth > MAX_SHNEX_EXPRESSION_DEPTH:
-        raise ReportableRuntimeError(
+        raise _ShnexDepthError(
             f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
         )
     _consume_shnex_budget()
@@ -783,7 +1392,7 @@ def _evaluate_shnex_expression(
         if pred != SH_message
     ]
     if not pairs:
-        raise ReportableRuntimeError("A shnex node expression is empty.")
+        raise _ShnexFatalError("A shnex node expression is empty.")
     for pred, _obj in pairs:
         predicate = str(pred)
         if predicate not in SUPPORTED_SHNEX_PREDICATES:
@@ -792,7 +1401,7 @@ def _evaluate_shnex_expression(
                 if predicate.startswith(SHNEX_NS)
                 else predicate
             )
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"Unsupported or mixed predicate in shnex node expression: {label}."
             )
     keys = {str(pred) for pred, _obj in pairs}
@@ -824,17 +1433,17 @@ def _evaluate_shnex_expression(
         ):
             lexical = str(value)
             if not (lexical and lexical.isascii() and lexical.isdigit()):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
                 )
             significant = lexical.lstrip("0") or "0"
             if len(significant) > 16:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:arg integer literal is outside the supported safe range."
                 )
             index = int(significant)
             if index > MAX_SHNEX_SAFE_INTEGER:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:arg integer literal is outside the supported safe range."
                 )
             if scope is None:
@@ -843,7 +1452,7 @@ def _evaluate_shnex_expression(
             if key not in scope:
                 return []
             return [scope[key]]
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             "A shnex:arg node expression requires one parameter IRI or nonnegative safe xsd:integer literal."
         )
 
@@ -855,7 +1464,7 @@ def _evaluate_shnex_expression(
             or value.language is not None
             or len(str(value)) < 1
         ):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:var node expression requires one non-empty xsd:string variable name."
             )
         if str(value) == "focusNode":
@@ -881,7 +1490,7 @@ def _evaluate_shnex_expression(
                 produced = list(produced)
             concatenated.extend(produced)
             if len(concatenated) > MAX_SHNEX_RESULT_NODES:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"A shnex:concat expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
                 )
         return concatenated
@@ -906,7 +1515,7 @@ def _evaluate_shnex_expression(
             produced = list(produced)
         produced = list(produced)
         if len(produced) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:sum expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         return [_sum_shnex_nodes(produced)]
@@ -919,7 +1528,7 @@ def _evaluate_shnex_expression(
             produced = list(produced)
         produced = list(produced)
         if len(produced) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A {label} expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         if not produced:
@@ -942,7 +1551,7 @@ def _evaluate_shnex_expression(
         limit_count = _shnex_nonnegative_integer(pairs, SHNEX_LIMIT)
         produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
         if len(produced) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:limit expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         return produced[: min(limit_count, MAX_SHNEX_RESULT_NODES)]
@@ -951,7 +1560,7 @@ def _evaluate_shnex_expression(
         offset_count = _shnex_nonnegative_integer(pairs, SHNEX_OFFSET)
         produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
         if len(produced) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:offset expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         return (
@@ -967,7 +1576,7 @@ def _evaluate_shnex_expression(
         order_expression = _single_shnex_value(pairs, SHNEX_ORDER_BY)
         produced = _shnex_sequence(child(_single_shnex_value(pairs, SHNEX_NODES)))
         if len(produced) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:orderBy expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         descending = _shnex_desc(pairs)
@@ -1009,7 +1618,7 @@ def _evaluate_shnex_expression(
                 )
             input_nodes = [focus_node]
         if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:flatMap expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         flat_result: list[Any] = []
@@ -1026,7 +1635,7 @@ def _evaluate_shnex_expression(
             )
             flat_result.extend(produced)
             if len(flat_result) > MAX_SHNEX_RESULT_NODES:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"A shnex:flatMap expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
                 )
         return flat_result
@@ -1044,7 +1653,7 @@ def _evaluate_shnex_expression(
                 )
             input_nodes = [focus_node]
         if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:findFirst expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         _filter_nodes_by_shape(shape_node, [], data_graph, sg)
@@ -1071,7 +1680,7 @@ def _evaluate_shnex_expression(
                 )
             input_nodes = [focus_node]
         if len(input_nodes) > MAX_SHNEX_RESULT_NODES:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:matchAll expression exceeds the {MAX_SHNEX_RESULT_NODES}-node input limit."
             )
         if any(node is None for node in input_nodes):
@@ -1098,7 +1707,7 @@ def _evaluate_shnex_expression(
             if obj is not None:
                 graph_nodes.add(obj)
             if len(graph_nodes) > MAX_SHNEX_RESULT_NODES:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"A shnex:nodesMatching expression exceeds the {MAX_SHNEX_RESULT_NODES}-node graph scan limit."
                 )
         candidates = sorted(graph_nodes, key=_term_key)
@@ -1114,7 +1723,7 @@ def _evaluate_shnex_expression(
             label="shnex:conformsToShape argument list",
         )
         if len(args) != 2:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:conformsToShape expression requires exactly two arguments."
             )
         node_values = _shnex_sequence(child(args[0]))
@@ -1167,11 +1776,11 @@ def _evaluate_shnex_expression(
 
     if SHNEX_IF in keys:
         if not keys.issubset({SHNEX_IF, SHNEX_THEN, SHNEX_ELSE}):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:if node expression may declare only shnex:if, shnex:then, and shnex:else."
             )
         if SHNEX_THEN not in keys and SHNEX_ELSE not in keys:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:if node expression requires at least one of shnex:then or shnex:else."
             )
         condition = child(_single_shnex_value(pairs, SHNEX_IF))
@@ -1185,7 +1794,7 @@ def _evaluate_shnex_expression(
 
     if SHNEX_PATH_VALUES in keys:
         if not keys.issubset({SHNEX_PATH_VALUES, SHNEX_FOCUS_NODE}):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:pathValues node expression may declare only shnex:pathValues and shnex:focusNode."
             )
         path = _single_shnex_value(pairs, SHNEX_PATH_VALUES)
@@ -1218,7 +1827,7 @@ def _evaluate_shnex_expression(
                 f"A shnex:pathValues node expression could not evaluate its path: {err}"
             ) from err
 
-    raise ReportableRuntimeError(
+    raise _ShnexFatalError(
         "Malformed shnex node expression: must use exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode, var, arg, concat, filterShape/nodes, instancesOf, min, max, sum, limit, offset, orderBy/desc, flatMap, findFirst, matchAll, nodesMatching, or conformsToShape."
     )
 
@@ -1231,6 +1840,8 @@ def _make_nodes_from_node_expression(
         if recurse_depth == 0 and _SHNEX_EVALUATION_BUDGET.get() is None:
             token = _SHNEX_EVALUATION_BUDGET.set([MAX_SHNEX_EVALUATION_STEPS])
         try:
+            if recurse_depth == 0:
+                _custom_node_expression_functions(sg)
             return _nodes_from_node_expression_inner(
                 original,
                 nodes_from_node_expression,
@@ -1257,12 +1868,31 @@ def _nodes_from_node_expression_inner(
     recurse_depth: int,
 ) -> Any:
     if isinstance(expr, BNode):
+        _custom_node_expression_functions(sg)
         expression_pairs = list(sg.predicate_objects(expr))
         if not expression_pairs:
             return []
         if all(str(pred) == str(SH_message) for pred, _obj in expression_pairs):
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A sh:message-only blank node is not an empty node expression."
+            )
+        message_values = [
+            obj for predicate, obj in expression_pairs if predicate == SH_message
+        ]
+        if len(message_values) > 1 or any(
+            not isinstance(message, Literal)
+            or (
+                message.language is None
+                and message.datatype not in (None, XSD.string)
+            )
+            or (
+                message.language is not None
+                and message.datatype not in (None, RDF.langString)
+            )
+            for message in message_values
+        ):
+            raise _ShnexFatalError(
+                "A node expression sh:message must be at most one string or language-tagged string literal."
             )
         has_list_predicate = any(
             str(pred) in (RDF_FIRST, RDF_REST)
@@ -1273,10 +1903,35 @@ def _nodes_from_node_expression_inner(
                 str(pred) not in (RDF_FIRST, RDF_REST)
                 for pred, _obj in expression_pairs
             ):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A list expression may declare only rdf:first and rdf:rest."
                 )
             return _evaluate_list_expression(expr, sg)
+        sparql_pairs = [
+            (predicate, obj)
+            for predicate, obj in expression_pairs
+            if isinstance(predicate, URIRef) and str(predicate).startswith(SPARQL_NS)
+        ]
+        if sparql_pairs:
+            non_message_pairs = [
+                (predicate, obj)
+                for predicate, obj in expression_pairs
+                if predicate != SH_message
+            ]
+            if len(sparql_pairs) != 1 or len(non_message_pairs) != 1:
+                raise _ShnexFatalError(
+                    "A sparql node expression must be a blank node with exactly one sparql function call triple."
+                )
+            predicate, arguments_object = non_message_pairs[0]
+            return _evaluate_sparql_function_expression(
+                predicate,
+                arguments_object,
+                focus_node,
+                data_graph,
+                sg,
+                recurse_depth,
+                evaluate_child,
+            )
         if any(str(pred).startswith(SHNEX_NS) for pred, _obj in expression_pairs):
             return _evaluate_shnex_expression(
                 expr,
@@ -1290,7 +1945,7 @@ def _nodes_from_node_expression_inner(
         nodes_exprs = set(sg.objects(expr, SH_nodes))
         if filter_shapes or nodes_exprs:
             if len(filter_shapes) != 1 or len(nodes_exprs) != 1:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A sh:filterShape node expression requires exactly one sh:filterShape and one sh:nodes."
                 )
             other_predicates = {
@@ -1299,7 +1954,7 @@ def _nodes_from_node_expression_inner(
                 if predicate not in (SH_message, SH_filterShape, SH_nodes)
             }
             if other_predicates:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A sh:filterShape node expression must not combine sh:filterShape/sh:nodes with other expression predicates."
                 )
             filter_node = next(iter(filter_shapes))
@@ -1327,17 +1982,17 @@ def _nodes_from_node_expression_inner(
         ]
         if list_matches or key_matches:
             if recurse_depth >= MAX_SHNEX_EXPRESSION_DEPTH:
-                raise ReportableRuntimeError(
+                raise _ShnexDepthError(
                     f"shnex node expression nesting exceeds the {MAX_SHNEX_EXPRESSION_DEPTH}-level limit."
                 )
             _consume_shnex_budget()
             if list_matches and key_matches:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A custom node expression cannot combine list-parameter and named-parameter function predicates."
                 )
             if list_matches:
                 if len(list_matches) != 1 or len(expression_pairs) != 1:
-                    raise ReportableRuntimeError(
+                    raise _ShnexFatalError(
                         "A custom list parameter expression must be a blank node with exactly one function call triple."
                     )
                 predicate, arguments_object = list_matches[0]
@@ -1393,7 +2048,7 @@ def _nodes_from_node_expression_inner(
                 for predicate, _obj in key_matches
             }
             if len(matched_functions) != 1:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A custom named parameter expression cannot combine key parameters from multiple functions."
                 )
             function_iri = next(iter(matched_functions))
@@ -1405,12 +2060,12 @@ def _nodes_from_node_expression_inner(
                     not isinstance(predicate, URIRef)
                     or predicate not in function["parameters"]
                 ):
-                    raise ReportableRuntimeError(
+                    raise _ShnexFatalError(
                         f"Custom named parameter expression for {function_iri} uses undeclared parameter predicate {predicate}."
                     )
                 parameter_counts[predicate] = parameter_counts.get(predicate, 0) + 1
                 if parameter_counts[predicate] != 1:
-                    raise ReportableRuntimeError(
+                    raise _ShnexFatalError(
                         f"Custom named parameter expression for {function_iri} must provide exactly one value per parameter ({predicate})."
                     )
                 scope[("iri", str(predicate))] = obj
@@ -1418,7 +2073,7 @@ def _nodes_from_node_expression_inner(
                 predicate in function["key_parameters"]
                 for predicate, _obj in key_matches
             ):
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"Custom named parameter expression for {function_iri} requires a key parameter."
                 )
             scope_token = _SHNEX_ARG_SCOPE.set(scope)
@@ -1435,11 +2090,16 @@ def _nodes_from_node_expression_inner(
                 _SHNEX_ARG_SCOPE.reset(scope_token)
             outputs = _shnex_sequence(body_result)
             if len(outputs) > MAX_SHNEX_RESULT_NODES:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     f"A custom named parameter function expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
                 )
             return outputs
-    result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+    try:
+        result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+    except _ShnexFatalError:
+        raise
+    except ReportableRuntimeError as err:
+        raise _ShnexFatalError(str(err)) from err
     if isinstance(result, set):
         return sorted(result, key=_term_key)
     return result
@@ -1499,27 +2159,27 @@ class NodeByExpressionConstraint(ConstraintComponent):
                         except ReportableRuntimeError:
                             raise
                         except Exception as err:  # noqa: BLE001 - fail closed
-                            raise ReportableRuntimeError(
+                            raise _ShnexFatalError(
                                 f"sh:nodeByExpression node expression evaluation failed: {err}"
                             ) from err
                         outputs = _shnex_sequence(produced)
                         if len(outputs) > MAX_SHNEX_RESULT_NODES:
-                            raise ReportableRuntimeError(
+                            raise _ShnexFatalError(
                                 f"A sh:nodeByExpression expression exceeds the {MAX_SHNEX_RESULT_NODES}-node output limit."
                             )
                         for shape_iri in outputs:
                             _consume_shnex_budget()
                             if not isinstance(shape_iri, URIRef):
-                                raise ReportableRuntimeError(
+                                raise _ShnexFatalError(
                                     "A sh:nodeByExpression output node must be a shape IRI."
                                 )
                             found = self.shape.get_other_shape(shape_iri)
                             if found is None:
-                                raise ReportableRuntimeError(
+                                raise _ShnexFatalError(
                                     f"The shape {shape_iri} produced by sh:nodeByExpression is not a well-formed shape in this shapes graph."
                                 )
                             if found.deactivated:
-                                raise ReportableRuntimeError(
+                                raise _ShnexFatalError(
                                     f"The shape {shape_iri} produced by sh:nodeByExpression must not be deactivated."
                                 )
                             _consume_shnex_budget()
@@ -1546,7 +2206,7 @@ class NodeByExpressionConstraint(ConstraintComponent):
                                     )
                                     for message in expression_messages
                                 ):
-                                    raise ReportableRuntimeError(
+                                    raise _ShnexFatalError(
                                         "A sh:nodeByExpression expression sh:message must be at most one string or language-tagged string literal."
                                     )
                                 messages = (
