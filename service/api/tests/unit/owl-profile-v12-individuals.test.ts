@@ -1069,14 +1069,14 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
       }),
     ).toThrow(/individual_different_from exceeds the limit/);
 
-    // Parser consistency: 257 disjointUnionOf axioms, repeated AllDifferent
-    // deduplication, and bounded reasoning budget charging.
-    const disjointUnionLines = Array.from(
+    // Parser consistency: 257 distinct disjointUnionOf axioms fail the axiom
+    // cap; repeated AllDifferent is deduplicated before the pair cap.
+    const disjointUnionClasses = Array.from(
       { length: 257 },
-      () => `ex:C owl:disjointUnionOf ( ex:A ex:B ) .`,
+      (_, index) => `ex:C${index} a owl:Class ; owl:disjointUnionOf ( ex:A ex:B ) .`,
     ).join('\n');
     expectOwlError(
-      () => turtleDocument(`ex:A a owl:Class . ex:B a owl:Class . ex:C a owl:Class .\n${disjointUnionLines}`),
+      () => turtleDocument(`ex:A a owl:Class . ex:B a owl:Class .\n${disjointUnionClasses}`),
       'OWL_LIMIT_EXCEEDED',
     );
     const allDifferentMembers = Array.from(
@@ -1113,20 +1113,363 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
         value: 1,
       },
     }));
+    const modest = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: heavyConcepts,
+      disjoint: [],
+      properties: heavyProperties,
+      individuals: Array.from({ length: 300 }, (_, index) => ({
+        id: `i${index}`,
+        types: ['c63'],
+      })),
+      subclass_expressions: heavySubclassExpressions,
+    });
+    expect(modest.unsatisfiable_classes).toEqual([]);
+    // Materialized transitive edges exceeding ONTOLOGY_MAX_INDIVIDUAL_EDGES
+    // still fail closed with the reasoning budget error.
+    const transitiveIndividuals = Array.from({ length: 150 }, (_, index) => ({
+      id: `t${index}`,
+    }));
+    const transitiveAssertions = Array.from({ length: 149 }, (_, index) => ({
+      subject: `t${index}`,
+      property: 'next',
+      object: `t${index + 1}`,
+    }));
     expect(() =>
       normalizeOntologyDocument({
         kind: 'skill_area',
         reasoning_profile: 'signet-owl-profile-v12',
-        concepts: heavyConcepts,
+        concepts: [{ id: 'a' }],
         disjoint: [],
-        properties: heavyProperties,
-        individuals: Array.from({ length: 300 }, (_, index) => ({
-          id: `i${index}`,
-          types: ['c63'],
-        })),
-        subclass_expressions: heavySubclassExpressions,
+        properties: [{ id: 'next', characteristics: ['transitive'] }],
+        individuals: transitiveIndividuals,
+        object_property_assertions: transitiveAssertions,
       }),
     ).toThrow(/OWL_REASONING_BUDGET_EXCEEDED/);
+  });
+
+  it('handles open-world oneOf/min-cardinality/exact semantics and inferred hasValue types', () => {
+    // Non-different oneOf enumerations may denote the same individual.
+    const oneOfCompatible = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual .
+ex:D a owl:Class ;
+  rdfs:subClassOf [ owl:oneOf ( ex:j ) ] ;
+  rdfs:subClassOf [ owl:oneOf ( ex:k ) ] .`,
+      ),
+    );
+    expect(oneOfCompatible.unsatisfiable_classes).toEqual([]);
+    const oneOfEquivalenceCompatible = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual .
+ex:C a owl:Class ;
+  owl:equivalentClass [ owl:oneOf ( ex:j ) ] ;
+  owl:equivalentClass [ owl:oneOf ( ex:k ) ] .`,
+      ),
+    );
+    expect(oneOfEquivalenceCompatible.unsatisfiable_classes).toEqual([]);
+    expect(
+      unsatClasses(
+        turtleDocument(
+          `ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual ; owl:differentFrom ex:j .
+ex:D a owl:Class ;
+  rdfs:subClassOf [ owl:oneOf ( ex:j ) ] ;
+  rdfs:subClassOf [ owl:oneOf ( ex:k ) ] .`,
+        ),
+      ),
+    ).toContain('D');
+
+    // Min-2 cardinality reverse inference requires forced-distinct values.
+    const mergeableTargets = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:minCardinality 2 ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:p ex:j, ex:k .
+ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual .`,
+      ),
+    );
+    expect(mergeableTargets.unsatisfiable_classes).toEqual([]);
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:minCardinality 2 ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:p ex:j, ex:k .
+ex:j a owl:NamedIndividual . ex:k a owl:NamedIndividual ; owl:differentFrom ex:j .`,
+        ),
+      ),
+    );
+    const qualifiedMergeable = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:A a owl:Class .
+ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:minQualifiedCardinality 2 ; owl:onClass ex:A ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:p ex:j, ex:k .
+ex:j a owl:NamedIndividual, ex:A . ex:k a owl:NamedIndividual, ex:A .`,
+      ),
+    );
+    expect(qualifiedMergeable.unsatisfiable_classes).toEqual([]);
+
+    // Bare exact equivalence does not impose a global maximum on unrelated
+    // individuals under open-world semantics.
+    const bareExact = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:cardinality 1 ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:p a owl:ObjectProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:p ex:j . ex:j a owl:NamedIndividual .`,
+      ),
+    );
+    expect(bareExact.unsatisfiable_classes).toEqual([]);
+    // With a known upper bound (functional/max), exact-1 reverse inference is sound.
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:cardinality 1 ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:p a owl:ObjectProperty, owl:FunctionalProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:p ex:j . ex:j a owl:NamedIndividual .`,
+        ),
+      ),
+    );
+    const bareDataExact = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:dp ; owl:qualifiedCardinality 1 ; owl:onDataRange xsd:integer ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:dp a owl:DatatypeProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:dp 1 .`,
+      ),
+    );
+    expect(bareDataExact.unsatisfiable_classes).toEqual([]);
+    expectInconsistent(() =>
+      normalizeOntologyDocument(
+        turtleDocument(
+          `ex:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:dp ; owl:qualifiedCardinality 1 ; owl:onDataRange xsd:integer ] ;
+  owl:disjointWith ex:D .
+ex:D a owl:Class . ex:dp a owl:DatatypeProperty, owl:FunctionalProperty .
+ex:i a owl:NamedIndividual, ex:D ; ex:dp 1 .`,
+        ),
+      ),
+    );
+
+    // Class-level hasValue target types include individual-inferred types
+    // from oneOf member typing and reverse hasValue equivalences.
+    expect(
+      unsatClasses(
+        turtleDocument(
+          `ex:B a owl:Class . ex:C1 a owl:Class ; owl:equivalentClass [ owl:oneOf ( ex:j ) ] ; owl:disjointWith ex:B .
+ex:p a owl:ObjectProperty ; rdfs:range ex:B .
+ex:j a owl:NamedIndividual .
+ex:V a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:j ] .`,
+        ),
+      ),
+    ).toContain('V');
+    expect(
+      unsatClasses(
+        turtleDocument(
+          `ex:B a owl:Class . ex:E a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue ex:i ] ;
+  owl:disjointWith ex:B .
+ex:p a owl:ObjectProperty . ex:q a owl:ObjectProperty ; rdfs:range ex:B .
+ex:j a owl:NamedIndividual ; ex:p ex:i . ex:i a owl:NamedIndividual .
+ex:V a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:q ; owl:hasValue ex:j ] .`,
+        ),
+      ),
+    ).toContain('V');
+  });
+
+  it('rejects unpaired surrogates in literals, labels, aliases and writer input', () => {
+    const surrogate = String.fromCharCode(0xd800);
+    for (const value of [surrogate, String.fromCharCode(0xd801)]) {
+      expect(() =>
+        parseOntologyDocument({
+          kind: 'skill_area',
+          reasoning_profile: 'signet-owl-profile-v12',
+          concepts: [{ id: 'a', label: value, aliases: [value] }],
+          disjoint: [],
+          properties: [{ id: 'dp', kind: 'data', range: [`${XSD}string`], label: value }],
+          individuals: [{ id: 'i' }],
+          data_property_assertions: [
+            { subject: 'i', property: 'dp', value, datatype: `${XSD}string` },
+          ],
+        }),
+      ).toThrow();
+      expect(() =>
+        normalizeOntologyDocument({
+          kind: 'skill_area',
+          reasoning_profile: 'signet-owl-profile-v12',
+          concepts: [{ id: 'a', label: value }],
+          disjoint: [],
+          individuals: [{ id: 'i' }],
+        }),
+      ).toThrow();
+    }
+    // U+FFFD is valid Unicode and remains accepted.
+    expect(() =>
+      parseOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a', label: String.fromCharCode(0xfffd) }],
+        disjoint: [],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      normalizeOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a', aliases: [surrogate] }],
+        disjoint: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      normalizeOntologyDocument({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a' }],
+        disjoint: [],
+        properties: [{ id: 'dp', kind: 'data', range: [`${XSD}string`] }],
+        individuals: [{ id: 'i' }],
+        data_property_assertions: [
+          { subject: 'i', property: 'dp', value: surrogate, datatype: `${XSD}string` },
+        ],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseOwlOntologyTurtle(
+        PREFIX + `ex:a a owl:Class . ex:dp a owl:DatatypeProperty ; rdfs:range xsd:string .\nex:i a owl:NamedIndividual ; ex:dp "${surrogate}" .`,
+        { reasoning_profile: 'signet-owl-profile-v12' },
+      ),
+    ).toThrow();
+    expect(() =>
+      serializeOwlOntologyTurtle({
+        kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v12',
+        concepts: [{ id: 'a', label: surrogate }],
+        disjoint: [],
+      }),
+    ).toThrow();
+  });
+
+  it('rejects imported class/property ID collisions and aligns dedup caps', () => {
+    const importedClassIris = new Map<string, string>([
+      ['urn:example:one:C', 'C'],
+      ['urn:example:two:C', 'C'],
+    ]);
+    expectOwlError(
+      () =>
+        parseOwlOntologyTurtle(
+          PREFIX + `ex:a a owl:Class . ex:c a owl:Class . ex:p a owl:ObjectProperty ; rdfs:domain <urn:example:one:C>, <urn:example:two:C> .`,
+          {
+            reasoning_profile: 'signet-owl-profile-v12',
+            imported_class_iris: importedClassIris,
+          },
+        ),
+      'OWL_IMPORT_IRI_CONFLICT',
+    );
+    const importedPropertyIris = new Map<string, string>([
+      ['urn:example:one:p', 'p'],
+      ['urn:example:two:p', 'p'],
+    ]);
+    expectOwlError(
+      () =>
+        parseOwlOntologyTurtle(
+          PREFIX + `ex:a a owl:Class . ex:dp a owl:DatatypeProperty . ex:a rdfs:subClassOf ex:b .`,
+          {
+            reasoning_profile: 'signet-owl-profile-v12',
+            imported_property_iris: importedPropertyIris,
+          },
+        ),
+      'OWL_IMPORT_IRI_CONFLICT',
+    );
+    expect(() =>
+      mergeImportedOntologyDocuments({
+        root: {
+          kind: 'skill_area',
+          reasoning_profile: 'signet-owl-profile-v12',
+          concepts: [{ id: 'a' }],
+          disjoint: [],
+          individuals: [{ id: 'i' }],
+          individual_iri_by_id: { i: 'urn:example:same:i' },
+        },
+        imported: [
+          {
+            kind: 'skill_area',
+            reasoning_profile: 'signet-owl-profile-v12',
+            concepts: [{ id: 'a' }],
+            disjoint: [],
+            individuals: [{ id: 'j' }],
+            individual_iri_by_id: { j: 'urn:example:same:i' },
+          },
+        ],
+        direct_imports: [{ ontology_version: 'other', sha256: 'e'.repeat(64) }],
+      }),
+    ).toThrow(/conflicting ids/);
+
+    // Permuted/duplicate class keys, pairs, and disjoint unions deduplicate
+    // before the caps in both legacy JSON and Turtle.
+    const duplicateKeys = Array.from({ length: 257 }, (_, index) => ({
+      class_id: 'a',
+      properties: index % 2 === 0 ? ['p', 'q'] : ['q', 'p'],
+    }));
+    const parsedKeys = parseOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: [{ id: 'a' }],
+      disjoint: [],
+      properties: [{ id: 'p' }, { id: 'q' }],
+      individuals: [{ id: 'i' }],
+      class_keys: duplicateKeys,
+    });
+    expect(parsedKeys.class_keys).toEqual([
+      { class_id: 'a', properties: ['p', 'q'] },
+    ]);
+    const duplicatePairs = Array.from({ length: 9000 }, (_, index) =>
+      index % 2 === 0 ? (['i', 'j'] as [string, string]) : (['j', 'i'] as [string, string]),
+    );
+    const parsedPairs = parseOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: [{ id: 'a' }],
+      disjoint: [],
+      individuals: [{ id: 'i' }, { id: 'j' }],
+      individual_same_as: duplicatePairs,
+    });
+    expect(parsedPairs.individual_same_as).toEqual([['i', 'j']]);
+    const duplicateUnions = Array.from({ length: 257 }, () => ({
+      class_id: 'a',
+      members: ['b', 'c'],
+    }));
+    const parsedUnions = parseOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      disjoint: [],
+      disjoint_unions: duplicateUnions,
+    });
+    expect(
+      parsedUnions.equivalences?.filter(
+        (entry) => entry.expression.type === 'union',
+      ),
+    ).toEqual([
+      {
+        class_id: 'a',
+        expression: { type: 'union', members: ['b', 'c'] },
+      },
+    ]);
+    const turtleKeys = Array.from(
+      { length: 257 },
+      (_, index) =>
+        `ex:a owl:hasKey ( ${index % 2 === 0 ? 'ex:p ex:q' : 'ex:q ex:p'} ) .`,
+    ).join('\n');
+    const parsedTurtleKeys = parseOwlOntologyTurtle(
+      PREFIX +
+        `ex:a a owl:Class . ex:p a owl:ObjectProperty . ex:q a owl:ObjectProperty .\n${turtleKeys}`,
+      { reasoning_profile: 'signet-owl-profile-v12' },
+    );
+    expect(parsedTurtleKeys.class_keys).toHaveLength(1);
   });
 
   it('merges imported individual maps, enforces profile rank and drift categories', async () => {
@@ -1161,9 +1504,9 @@ ex:ext a owl:NamedIndividual, ex:A .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix ex: <urn:example:v12:> .
 ex:ontology a owl:Ontology ; owl:imports <${ontologyImportUrn(importedRef)}> .
-ex:A a owl:Class . ex:p a owl:ObjectProperty .
-ex:i a owl:NamedIndividual, ex:A ; ex:p <urn:example:v12:imp:ext> ; owl:sameAs <urn:example:v12:imp:ext> .
-ex:C a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:hasValue <urn:example:v12:imp:ext> ] .
+ex:LocalA a owl:Class . ex:localP a owl:ObjectProperty .
+ex:i a owl:NamedIndividual, ex:LocalA ; ex:localP <urn:example:v12:imp:ext> ; owl:sameAs <urn:example:v12:imp:ext> .
+ex:C a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:localP ; owl:hasValue <urn:example:v12:imp:ext> ] .
 ex:D a owl:Class ; owl:equivalentClass [ owl:oneOf ( <urn:example:v12:imp:ext> ) ] .
 `;
     const rootProjected = parseOwlOntologyTurtle(rootTurtle, {
@@ -1178,7 +1521,7 @@ ex:D a owl:Class ; owl:equivalentClass [ owl:oneOf ( <urn:example:v12:imp:ext> )
     });
     expect(rootProjected.individuals).toEqual(
       expect.arrayContaining([
-        { id: 'i', types: ['A'] },
+        { id: 'i', types: ['LocalA'] },
         { id: 'ext' },
       ]),
     );
@@ -1191,12 +1534,12 @@ ex:D a owl:Class ; owl:equivalentClass [ owl:oneOf ( <urn:example:v12:imp:ext> )
     expect(normalized.unsatisfiable_classes).toEqual([]);
     expect(
       normalized.individuals?.find((individual) => individual.id === 'i')?.types,
-    ).toEqual(['A']);
+    ).toEqual(['LocalA']);
     expect(normalized.individuals?.find((individual) => individual.id === 'ext')?.types).toEqual([
       'A',
     ]);
     expect(normalized.object_property_assertions).toEqual([
-      { subject: 'i', property: 'p', object: 'ext' },
+      { subject: 'i', property: 'localP', object: 'ext' },
     ]);
     expect(normalized.individual_same_as).toEqual([['ext', 'i']]);
     // Pre-v12 root cannot resolve imported individuals.
@@ -1489,16 +1832,16 @@ ex:E a owl:Class ; owl:equivalentClass [ owl:oneOf ( ex:j ex:k ) ] .
       }),
     ).toThrow(/limit of 16 properties/);
     const manyKeys = Array.from({ length: 257 }, (_, index) => ({
-      class_id: 'a',
-      properties: [`p${index % 2}`],
+      class_id: `a${index}`,
+      properties: ['p0'],
     }));
     expect(() =>
       parseOntologyDocument({
         kind: 'skill_area',
         reasoning_profile: 'signet-owl-profile-v12',
-        concepts: [{ id: 'a' }],
+        concepts: Array.from({ length: 257 }, (_, index) => ({ id: `a${index}` })),
         disjoint: [],
-        properties: [{ id: 'p0' }, { id: 'p1' }],
+        properties: [{ id: 'p0' }],
         individuals: [{ id: 'i' }],
         class_keys: manyKeys,
       }),

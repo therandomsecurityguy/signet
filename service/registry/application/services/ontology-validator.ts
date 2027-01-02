@@ -588,6 +588,11 @@ function parseProperties(
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
       throw new OntologyDocumentError(`Property ${id} label must be a string.`);
     }
+    if (typeof record['label'] === 'string' && !isWellFormedUnicode(record['label'])) {
+      throw new OntologyDocumentError(
+        `Property ${id} label must be well-formed Unicode.`,
+      );
+    }
     const rawKind = record['kind'];
     let propertyKind: OntologyPropertyKind = 'object';
     if (rawKind !== undefined) {
@@ -956,13 +961,8 @@ function parseIndividualPairs(
   if (!Array.isArray(raw)) {
     throw new OntologyDocumentError(`Ontology document ${field} must be an array of individual pairs.`);
   }
-  if (raw.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
-    throw new OntologyDocumentError(
-      `Ontology document ${field} exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} entries.`,
-      'OWL_LIMIT_EXCEEDED',
-    );
-  }
-  return raw.map((pair, index) => {
+  const byKey = new Map<string, [string, string]>();
+  raw.forEach((pair, index) => {
     if (!Array.isArray(pair) || pair.length !== 2) {
       throw new OntologyDocumentError(`${field} entry at index ${index} must be a pair of individual ids.`);
     }
@@ -974,8 +974,18 @@ function parseIndividualPairs(
         );
       }
     }
-    return [pair[0] as string, pair[1] as string];
+    const left = pair[0] as string;
+    const right = pair[1] as string;
+    const canonical: [string, string] = left <= right ? [left, right] : [right, left];
+    byKey.set(`${canonical[0]}\u0000${canonical[1]}`, canonical);
   });
+  if (byKey.size > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    throw new OntologyDocumentError(
+      `Ontology document ${field} exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} entries.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
 }
 
 function parseObjectAssertions(
@@ -1124,13 +1134,8 @@ function parseClassKeys(
   if (!Array.isArray(raw)) {
     throw new OntologyDocumentError('Ontology document class_keys must be an array.');
   }
-  if (raw.length > ONTOLOGY_MAX_CLASS_KEYS) {
-    throw new OntologyDocumentError(
-      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} class key axioms.`,
-      'OWL_LIMIT_EXCEEDED',
-    );
-  }
-  return raw.map((entry, index) => {
+  const byKey = new Map<string, OntologyClassKey>();
+  raw.forEach((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new OntologyDocumentError(`Class key at index ${index} must be an object.`);
     }
@@ -1171,13 +1176,21 @@ function parseClassKeys(
       }
       normalized.push(property);
     }
-    return {
+    const sortedProperties = [...new Set(normalized)].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    byKey.set(`${classId}\u0000${sortedProperties.join('\u0000')}`, {
       class_id: classId,
-      properties: [...new Set(normalized)].sort((left, right) =>
-        left < right ? -1 : left > right ? 1 : 0,
-      ),
-    };
+      properties: sortedProperties,
+    });
   });
+  if (byKey.size > ONTOLOGY_MAX_CLASS_KEYS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} class key axioms.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
 }
 
 function parseDisjointUnions(
@@ -1188,13 +1201,8 @@ function parseDisjointUnions(
   if (!Array.isArray(raw)) {
     throw new OntologyDocumentError('Ontology document disjoint_unions must be an array.');
   }
-  if (raw.length > ONTOLOGY_MAX_CLASS_KEYS) {
-    throw new OntologyDocumentError(
-      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} disjoint union axioms.`,
-      'OWL_LIMIT_EXCEEDED',
-    );
-  }
-  return raw.map((entry, index) => {
+  const byKey = new Map<string, OntologyDisjointUnion>();
+  raw.forEach((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new OntologyDocumentError(`Disjoint union at index ${index} must be an object.`);
     }
@@ -1244,8 +1252,15 @@ function parseDisjointUnions(
         'OWL_DISJOINT_UNION_INVALID',
       );
     }
-    return { class_id: classId, members: unique };
+    byKey.set(`${classId}\u0000${unique.join('\u0000')}`, { class_id: classId, members: unique });
   });
+  if (byKey.size > ONTOLOGY_MAX_CLASS_KEYS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_CLASS_KEYS} disjoint union axioms.`,
+      'OWL_LIMIT_EXCEEDED',
+    );
+  }
+  return [...byKey.values()];
 }
 
 function parseEquivalenceList(
@@ -1807,7 +1822,8 @@ function parseConcept(
         (alias) =>
           typeof alias !== 'string' ||
           alias.trim().length === 0 ||
-          alias.length > 1000,
+          alias.length > 1000 ||
+          !isWellFormedUnicode(alias),
       )
     ) {
       throw new OntologyDocumentError(
@@ -1815,6 +1831,11 @@ function parseConcept(
       );
     }
     aliases = rawAliases as string[];
+  }
+  if (typeof record['label'] === 'string' && !isWellFormedUnicode(record['label'])) {
+    throw new OntologyDocumentError(
+      `Concept ${id} label must be well-formed Unicode.`,
+    );
   }
   return {
     id,

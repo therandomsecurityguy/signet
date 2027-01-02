@@ -2091,18 +2091,18 @@ export class DefaultRegistryService implements RegistryService {
       { kind: 'property' as const, map: targetPropertyIdByIri, source: sourcePropertyIdByIri },
       { kind: 'individual' as const, map: targetIndividualIdByIri, source: sourceIndividualIdByIri },
     ];
-    const individualIdToIri = new Map<string, string>();
-    for (const [iri, id] of targetIndividualIdByIri) {
-      const existingIri = individualIdToIri.get(id);
-      if (existingIri !== undefined && existingIri !== iri) {
-        throw new RegistryCoreError(
-          'ONTOLOGY_PACKAGE_INVALID',
-          `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps individual id ${id} to conflicting IRIs ${existingIri} and ${iri}.`,
-        );
-      }
-      individualIdToIri.set(id, iri);
-    }
     for (const { kind, map, source } of targetKinds) {
+      const idToIri = new Map<string, string>();
+      for (const [iri, id] of map) {
+        const existingIri = idToIri.get(id);
+        if (existingIri !== undefined && existingIri !== iri) {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_INVALID',
+            `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} id ${id} to conflicting IRIs ${existingIri} and ${iri}.`,
+          );
+        }
+        idToIri.set(id, iri);
+      }
       for (const [iri, id] of source) {
         for (const other of targetKinds) {
           if (other.kind === kind) continue;
@@ -2120,16 +2120,14 @@ export class DefaultRegistryService implements RegistryService {
             `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} IRI ${iri} to conflicting ids ${existing} and ${id}.`,
           );
         }
-        if (kind === 'individual') {
-          const existingIdIri = individualIdToIri.get(id);
-          if (existingIdIri !== undefined && existingIdIri !== iri) {
-            throw new RegistryCoreError(
-              'ONTOLOGY_PACKAGE_INVALID',
-              `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps individual id ${id} to conflicting IRIs ${existingIdIri} and ${iri}.`,
-            );
-          }
-          individualIdToIri.set(id, iri);
+        const existingIdIri = idToIri.get(id);
+        if (existingIdIri !== undefined && existingIdIri !== iri) {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_INVALID',
+            `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} id ${id} to conflicting IRIs ${existingIdIri} and ${iri}.`,
+          );
         }
+        idToIri.set(id, iri);
         map.set(iri, id);
       }
     }
@@ -2432,6 +2430,9 @@ export class DefaultRegistryService implements RegistryService {
     parsedEnvelope: ParsedOntologyEnvelopeDocument;
     effectiveDocument: OntologyDocument;
     projected?: ProjectedOwlOntology;
+    authored_iri_by_id?: Record<string, string>;
+    authored_property_iri_by_id?: Record<string, string>;
+    authored_individual_iri_by_id?: Record<string, string>;
   }> {
     const envelope = input.envelope;
     if (envelope.ontology_format === 'owl-turtle') {
@@ -2510,6 +2511,14 @@ export class DefaultRegistryService implements RegistryService {
             throw err;
           }
         }
+        const invertIriMap = (
+          map: ReadonlyMap<string, string>,
+        ): Record<string, string> =>
+          Object.fromEntries(
+            [...map.entries()]
+              .map(([iri, id]) => [id, iri] as [string, string])
+              .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+          );
         return {
           parsedEnvelope: {
             document,
@@ -2518,6 +2527,13 @@ export class DefaultRegistryService implements RegistryService {
           },
           effectiveDocument,
           projected,
+          ...(directImports.length > 0
+            ? {
+                authored_iri_by_id: invertIriMap(importedMaps.classIdByIri),
+                authored_property_iri_by_id: invertIriMap(importedMaps.propertyIdByIri),
+                authored_individual_iri_by_id: invertIriMap(importedMaps.individualIdByIri),
+              }
+            : {}),
         };
       }
       const parsedEnvelope = parseOntologyEnvelopeDocument(envelope, { kind: envelopeKind });
@@ -15191,9 +15207,15 @@ export class DefaultRegistryService implements RegistryService {
           parseOwlOntologyTurtle(envelope.ontology as string, {
             reasoning_profile: parsedSourceEnvelope.reasoning_profile,
           });
-        iriById = projected.iri_by_id;
-        propertyIriById = projected.property_iri_by_id ?? {};
-        individualIriById = projected.individual_iri_by_id ?? {};
+        iriById = resolvedSource.authored_iri_by_id ?? projected.iri_by_id;
+        propertyIriById =
+          resolvedSource.authored_property_iri_by_id ??
+          projected.property_iri_by_id ??
+          {};
+        individualIriById =
+          resolvedSource.authored_individual_iri_by_id ??
+          projected.individual_iri_by_id ??
+          {};
       }
       const effectiveSourceDocument = resolvedSource.effectiveDocument;
       if (effectiveSourceDocument.concepts.some((concept) => concept.id === input.term)) {

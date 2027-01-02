@@ -495,6 +495,7 @@ export function mergeImportedOntologyDocuments(input: {
     const classKeyMap = new Map<string, OntologyClassKey>();
     const disjointUnionMap = new Map<string, OntologyDisjointUnion>();
     const individualIriMap = new Map<string, string>();
+    const individualIriToId = new Map<string, string>();
     const addPair = (
       target: Map<string, [string, string]>,
       left: string,
@@ -512,7 +513,15 @@ export function mergeImportedOntologyDocuments(input: {
             `Imported ontology packages map individual id ${id} to conflicting IRIs ${existingIri} and ${iri}.`,
           );
         }
+        const existingId = individualIriToId.get(iri);
+        if (existingId !== undefined && existingId !== id) {
+          throw new OntologyImportMergeError(
+            'ONTOLOGY_IMPORT_IRI_CONFLICT',
+            `Imported ontology packages map individual IRI ${iri} to conflicting ids ${existingId} and ${id}.`,
+          );
+        }
         individualIriMap.set(id, iri);
+        individualIriToId.set(iri, id);
       }
       for (const individual of document.individuals ?? []) {
         const types = individualMap.get(individual.id) ?? new Set<string>();

@@ -1112,15 +1112,19 @@ Ontology packages come in two authoring formats:
     individual IRI resolution. Bounded individual reasoning closes
     sameAs groups, assertions, property characteristics/chains, `objectHasValue`/
     `oneOf` consequences (including reverse `some`/data/`hasSelf`/minimum
-    cardinality equivalences and class-level `oneOf` subset/intersection
-    satisfiability), domain/range/universals (including qualified `hasValue`
-    maxima and inferred target types at class level), batched
+    cardinality equivalences with forced-distinct counting for cardinality ≥2,
+    sound exact reverse inference only with a known upper bound, and
+    compatibility-aware no-unique-name `oneOf` satisfiability), domain/range/
+    universals (including qualified `hasValue` maxima and full declared,
+    domain/range, and individual-inferred target types at class level), batched
     functional/cardinality/key merges, existential/data restrictions, and class
-    keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; individual limits
-    are 512 individuals, 8,192 assertions/edges/pairs, 256 class keys, 16 key
-    properties, and 1,024 rounds. Canonical projection/writer/drift include
-    individuals, assertions, pairs, class keys, and `objectHasValue`/`oneOf`
-    expressions.
+    keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; unpaired-surrogate
+    ids, labels, aliases, and literal values are rejected and imported
+    class/property/individual maps reject both IRI→id and id→IRI collisions.
+    Individual limits are 512 individuals, 8,192 deduplicated
+    assertions/edges/pairs, 256 deduplicated class keys, 16 key properties, and
+    1,024 rounds. Canonical projection/writer/drift include individuals,
+    assertions, pairs, class keys, and `objectHasValue`/`oneOf` expressions.
   All profiles refuse everything outside their subset (`docs/owl-profiles.md`
   refusal matrix); imports may only target packages whose profile rank is ≤
   the root (`ONTOLOGY_IMPORT_PROFILE_MISMATCH` otherwise). Registration fails

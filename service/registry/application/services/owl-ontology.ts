@@ -554,6 +554,15 @@ export function parseOwlOntologyTurtle(
       ? new OwlOntologyError(detail, 'OWL_TURTLE_SYNTAX')
       : v2Error('OWL_TURTLE_SYNTAX', detail);
   }
+  for (const quad of store.getQuads(null, null, null, null)) {
+    if (quad.object.termType !== 'Literal') continue;
+    if (!isWellFormedUnicode(quad.object.value)) {
+      const detail = `Ontology literal on ${quad.predicate.value} contains an unpaired surrogate code point.`;
+      throw profile === 'signet-owl-profile-v1'
+        ? new OwlOntologyError(detail, 'OWL_DATA_VALUE_INVALID')
+        : v2Error('OWL_DATA_VALUE_INVALID', detail);
+    }
+  }
   if (ontologyProfileSupportsClassExpressions(profile)) {
     return parseOwlOntologyTurtleV2(store, profile, options);
   }
@@ -2640,6 +2649,24 @@ function parseOwlOntologyTurtleV2(
     );
   }
 
+  const requireUniqueImportedIdMap = (
+    map: ReadonlyMap<string, string>,
+    label: string,
+  ): Map<string, string> => {
+    const idToIri = new Map<string, string>();
+    for (const [iri, id] of map) {
+      const existingIri = idToIri.get(id);
+      if (existingIri !== undefined && existingIri !== iri) {
+        throw v2Error(
+          'OWL_IMPORT_IRI_CONFLICT',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} id ${id} maps to conflicting IRIs ${existingIri} and ${iri}.`,
+        );
+      }
+      idToIri.set(id, iri);
+    }
+    return idToIri;
+  };
+
   // Concept id mapping (explicit override or IRI local name; collisions fail).
   const idByIri = new Map<string, string>();
   const iriById = new Map<string, string>();
@@ -2677,6 +2704,28 @@ function parseOwlOntologyTurtleV2(
     }
     idByIri.set(iri, id);
     iriById.set(id, iri);
+  }
+  if (supportsExternalResolution) {
+    const importedConceptIdToIri = requireUniqueImportedIdMap(
+      importedClassIriMap,
+      'Imported class',
+    );
+    for (const [id, iri] of importedConceptIdToIri) {
+      const localIri = iriById.get(id);
+      if (localIri !== undefined && localIri !== iri) {
+        throw v2Error(
+          'OWL_IMPORT_IRI_CONFLICT',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: Concept id ${id} maps to conflicting local and imported IRIs ${localIri} and ${iri}.`,
+        );
+      }
+      const localId = idByIri.get(iri);
+      if (localId !== undefined && localId !== id) {
+        throw v2Error(
+          'OWL_IMPORT_IRI_CONFLICT',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: Concept IRI ${iri} maps to conflicting local and imported ids ${localId} and ${id}.`,
+        );
+      }
+    }
   }
 
   if (propertySubjects.size > ONTOLOGY_MAX_PROPERTIES) {
@@ -2721,6 +2770,28 @@ function parseOwlOntologyTurtleV2(
     }
     propertyIdByIri.set(iri, id);
     propertyIriById.set(id, iri);
+  }
+  if (supportsExternalResolution) {
+    const importedPropertyIdToIri = requireUniqueImportedIdMap(
+      importedPropertyIriMap,
+      'Imported property',
+    );
+    for (const [id, iri] of importedPropertyIdToIri) {
+      const localIri = propertyIriById.get(id);
+      if (localIri !== undefined && localIri !== iri) {
+        throw v2Error(
+          'OWL_IMPORT_IRI_CONFLICT',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: Property id ${id} maps to conflicting local and imported IRIs ${localIri} and ${iri}.`,
+        );
+      }
+      const localId = propertyIdByIri.get(iri);
+      if (localId !== undefined && localId !== id) {
+        throw v2Error(
+          'OWL_IMPORT_IRI_CONFLICT',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: Property IRI ${iri} maps to conflicting local and imported ids ${localId} and ${id}.`,
+        );
+      }
+    }
   }
 
   if (supportsIndividuals && individualSubjects.size > ONTOLOGY_MAX_INDIVIDUALS) {
@@ -2936,7 +3007,7 @@ function parseOwlOntologyTurtleV2(
   const objectAssertionMap = new Map<string, OntologyObjectAssertion>();
   const dataAssertionMap = new Map<string, OntologyDataAssertion>();
   const classKeyMap = new Map<string, OntologyClassKey>();
-  let disjointUnionAxiomCount = 0;
+  const disjointUnionKeys = new Set<string>();
   for (const blank of [...allDifferentBlankSubjects].sort(compareText)) {
     const quads = ctx.subjectQuads({ termType: 'BlankNode', value: blank });
     let membersTerm: Term | null = null;
@@ -3271,13 +3342,6 @@ function parseOwlOntologyTurtleV2(
         });
         ctx.consume(quad);
       } else if (predicate === OWL_DISJOINT_UNION_OF && supportsIndividuals) {
-        disjointUnionAxiomCount += 1;
-        if (disjointUnionAxiomCount > ONTOLOGY_MAX_CLASS_KEYS) {
-          throw v2Error(
-            'OWL_LIMIT_EXCEEDED',
-            `Ontology exceeds the disjoint-union axiom limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
-          );
-        }
         const members = ctx.parseRdfClassList(quad.object, OWL_DISJOINT_UNION_OF);
         const unique = [...new Set(members)].sort(compareText);
         if (
@@ -3290,21 +3354,31 @@ function parseOwlOntologyTurtleV2(
             `owl:disjointUnionOf on ${iri} requires at least two distinct member classes and cannot include itself.`,
           );
         }
-        const pairCount = (unique.length * (unique.length - 1)) / 2;
-        if (disjointPairsByKey.size + pairCount > ONTOLOGY_MAX_DISJOINT_PAIRS) {
-          throw v2Error(
-            'OWL_LIMIT_EXCEEDED',
-            `owl:disjointUnionOf expansion exceeds the disjoint-pair limit of ${ONTOLOGY_MAX_DISJOINT_PAIRS}.`,
-          );
-        }
-        chargeExpressionCount();
-        equivalences.push({
-          class_id: id,
-          expression: { type: 'union', members: unique },
-        });
-        for (let leftIndex = 0; leftIndex < unique.length; leftIndex += 1) {
-          for (let rightIndex = leftIndex + 1; rightIndex < unique.length; rightIndex += 1) {
-            pushDisjointPairIds(unique[leftIndex]!, unique[rightIndex]!);
+        const disjointUnionKey = `${id}\u0000${unique.join('\u0000')}`;
+        if (!disjointUnionKeys.has(disjointUnionKey)) {
+          disjointUnionKeys.add(disjointUnionKey);
+          if (disjointUnionKeys.size > ONTOLOGY_MAX_CLASS_KEYS) {
+            throw v2Error(
+              'OWL_LIMIT_EXCEEDED',
+              `Ontology exceeds the disjoint-union axiom limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
+            );
+          }
+          const pairCount = (unique.length * (unique.length - 1)) / 2;
+          if (disjointPairsByKey.size + pairCount > ONTOLOGY_MAX_DISJOINT_PAIRS) {
+            throw v2Error(
+              'OWL_LIMIT_EXCEEDED',
+              `owl:disjointUnionOf expansion exceeds the disjoint-pair limit of ${ONTOLOGY_MAX_DISJOINT_PAIRS}.`,
+            );
+          }
+          chargeExpressionCount();
+          equivalences.push({
+            class_id: id,
+            expression: { type: 'union', members: unique },
+          });
+          for (let leftIndex = 0; leftIndex < unique.length; leftIndex += 1) {
+            for (let rightIndex = leftIndex + 1; rightIndex < unique.length; rightIndex += 1) {
+              pushDisjointPairIds(unique[leftIndex]!, unique[rightIndex]!);
+            }
           }
         }
         ctx.consume(quad);

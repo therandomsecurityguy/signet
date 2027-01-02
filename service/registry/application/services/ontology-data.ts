@@ -132,6 +132,12 @@ export function normalizeOntologyDataLiteral(
       `${context} value must be a string.`,
     );
   }
+  if (!isWellFormedUnicode(rawValue)) {
+    throw new OntologyDataError(
+      'OWL_DATA_VALUE_INVALID',
+      `${context} value must be well-formed Unicode (no unpaired surrogates).`,
+    );
+  }
   const datatype = requireOntologyDataDatatype(
     rawDatatype === undefined || rawDatatype === null ? XSD_STRING_DATATYPE : rawDatatype,
     context,

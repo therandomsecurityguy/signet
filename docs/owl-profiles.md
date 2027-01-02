@@ -522,7 +522,10 @@ constructs**:
   (`object_property_assertions: [{ subject, property, object }]`,
   `data_property_assertions: [{ subject, property, value, datatype }]`), with
   bounded XSD literal value-space normalization and language-tagged literals
-  refused (`OWL_DATA_VALUE_INVALID`).
+  refused (`OWL_DATA_VALUE_INVALID`); unpaired-surrogate literal values,
+  labels, aliases, and all ids are rejected rather than canonicalized to
+  replacement characters (`OWL_DATA_VALUE_INVALID` in Turtle/data values,
+  document validation or `OWL_AXIOM_UNSUPPORTED` in normalized labels).
 - `owl:sameAs` and `owl:differentFrom` between declared individuals (legacy
   JSON `individual_same_as` / `individual_different_from` pairs) and
   anonymous `owl:AllDifferent` blank-node axioms with an `owl:members` or
@@ -544,18 +547,24 @@ constructs**:
   plus pairwise disjointness.
 - Exact-local immutable imports resolve imported individual IRIs across the
   import closure (conflict-free individual IRI maps alongside class/property
-  maps); imported individual references materialize as stub individual
-  entries for standalone normalization/writer round-trips and merge
-  additively (types, assertions, pairs, keys). Lower-profile roots cannot
-  resolve or import v12 individuals (`OWL_INDIVIDUAL_AXIOM_UNSUPPORTED` /
-  `ONTOLOGY_IMPORT_PROFILE_MISMATCH`).
+  maps; both IRI→id and reverse id→IRI conflicts for imported/local classes,
+  properties, and individuals fail closed with `OWL_IMPORT_IRI_CONFLICT` /
+  `ONTOLOGY_IMPORT_IRI_CONFLICT`); imported individual references materialize
+  as stub individual entries for standalone normalization/writer round-trips
+  and merge additively (types, assertions, pairs, keys). Lower-profile roots
+  cannot resolve or import v12 individuals (`OWL_INDIVIDUAL_AXIOM_UNSUPPORTED`
+  / `ONTOLOGY_IMPORT_PROFILE_MISMATCH`). Repeated/permuted legacy JSON and
+  Turtle individual pairs, class keys, and disjoint unions are deduplicated
+  before their 8,192/256 caps are applied.
 - Bounds: 512 individuals, 8,192 total object + data property assertions,
   8,192 individual edges, 8,192 `sameAs` pairs and 8,192 `differentFrom` pairs,
   256 class-key axioms, 16 key properties per class, 1024 individual closure
   rounds, and 8,192 materialized data facts per individual (and the existing
   reasoning step, expression, nested-expression, and class/property limits
   apply).
-- Executed bounded individual reasoning (not full OWL 2 DL):
+- Executed bounded individual reasoning (not full OWL 2 DL; per-class/per-role
+  closure constraint indexes avoid quadratic rescanning and charge the
+  bounded reasoning-step budget per logical rule application):
   `sameAs` union-find equivalence groups with transitive closure,
   `differentFrom`/equivalence conflicts, `AllDifferent` expansion, type
   closure and disjointness/unsatisfiable-type checks; object edges close over
@@ -566,14 +575,22 @@ constructs**:
   groups (including reverse equivalence inference for matching
   `objectHasValue` edges and `oneOf` member typing/membership constraints);
   reverse equivalence inference is applied to matching restriction `some`
-  (object/data), data `hasValue`, `hasSelf`, and minimum cardinality facts
-  (open-world conservative rules only; exact/max reachability is not guessed);
-  class-level satisfiability lowers `oneOf` subset subsumption/equivalence and
-  detects empty enumeration intersections, and class-level `objectHasValue`
-  checks include qualified maximum cardinalities and domain/range-inferred
-  target individual types; functional, inverse-functional, cardinality,
-  `oneOf`, and key-forced merges are batched per round with compatibility and
-  explicit-difference re-checks, and fail on incompatible/different values;
+  (object/data), data `hasValue`, `hasSelf`, minimum cardinality (≥2 requires
+  forced-distinct qualifying targets, never raw target counts), and sound
+  exact cardinality only when a known upper bound (functional/max property or
+  class cardinality constraint) meets the forced-distinct lower bound — a
+  bare `cardinality` equivalence does not impose a global maximum on
+  unrelated individuals under open-world semantics; class-level
+  satisfiability lowers `oneOf` subset subsumption/equivalence and checks
+  enumeration compatibility under no-unique-name semantics (candidate choices
+  must satisfy explicit `differentFrom` and known class disjointness rather
+  than collapsing distinct individual ids); class-level `objectHasValue`
+  checks include qualified maximum cardinalities and declared, domain/range,
+  and full individual-inferred target types (including `oneOf` member typing
+  and reverse equivalences) in a post-reasoning refinement; functional,
+  inverse-functional, cardinality, `oneOf`, and key-forced merges are batched
+  per round with compatibility and explicit-difference re-checks, and fail on
+  incompatible/different values;
   min/max/exact and
   qualified cardinality bounds apply conservative forced-distinct checks
   (max-1 forced merging and compatible-witness typing) without assuming unique
@@ -620,7 +637,7 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_IMPORT_REF_INVALID` / `OWL_EXTERNAL_IMPORT_UNSUPPORTED` / `OWL_IMPORT_SUBJECT_UNSUPPORTED` | Malformed/non-local v3 import refs, HTTP/external import IRIs, or `owl:imports` outside the `owl:Ontology` header |
 | `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4+ named/malformed restriction subjects and predicates outside anonymous restrictions; in v4–v9 `owl:hasSelf`, cardinality predicates, and `owl:onClass`; `owl:hasValue`/`owl:onDataRange` in v1–v10; in v11 object-property `owl:hasValue` (individuals), data-property `owl:hasSelf`, and predicate/kind combinations outside the bounded object/data fragments; object-property `owl:hasValue` without a named individual target or with non-individual qualifiers in v12 |
 | `OWL_DATA_RANGE_UNSUPPORTED` | Unsupported datatype outside the four bounded XSD types (`xsd:string`/`xsd:boolean`/`xsd:integer`/`xsd:decimal`), datatype targets that are not declared datatype IRIs, or concept IRIs used as data-property ranges |
-| `OWL_DATA_VALUE_INVALID` | Malformed data literal lexical forms, language-tagged literals, or non-string literal values in `owl:hasValue`/legacy JSON data expressions |
+| `OWL_DATA_VALUE_INVALID` | Malformed data literal lexical forms, language-tagged literals, unpaired-surrogate literal values, or non-string literal values in `owl:hasValue`/legacy JSON data expressions |
 | `OWL_PROPERTY_KIND_MISMATCH` | Cross-kind property references (object/data property subproperty, equivalent/inverse/disjoint/chain target, restriction property kind, or imported property-kind conflict) |
 | `OWL_RESTRICTION_INVALID` | Malformed restriction (missing/duplicate `owl:onProperty`, missing/multiple restriction predicates, conflicting `some`/`all`/`hasValue`/cardinality/`hasSelf`, non-IRI property/target, `hasSelf` other than boolean `true`, negative/non-integer/unbounded cardinality, missing required `owl:onClass`/`owl:onDataRange` or qualifier on unqualified cardinality, wrong qualifier kind, non-named qualifier) |
 | `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4–v10 datatype/annotation property types and property characteristics before v8; in v4+ datatype/annotation properties and non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (plus `owl:equivalentProperty` in v6+, `owl:inverseOf`/characteristics in v8+, and `owl:propertyDisjointWith`/`owl:propertyChainAxiom` in v9+): `equivalentProperty` in v4/v5, `inverseOf`/characteristics before v8, `propertyDisjointWith`/`propertyChainAxiom` before v9, `hasKey` before v12, and in v11+ data properties with object-only axioms/characteristics or non-datatype property declarations |
@@ -628,7 +645,7 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_PROPERTY_INVERSE_CONFLICT` | Conflicting or ambiguous `owl:inverseOf` declarations (for example a symmetric property/equivalence group with a distinct inverse, multiple distinct inverse targets, or conflicting imported inverse groups) |
 | `OWL_PROPERTY_CHAIN_INVALID` | Empty/malformed `owl:propertyChainAxiom` RDF lists or non-property chain members in v9+ |
 | `ONTOLOGY_IMPORT_PROFILE_MISMATCH` | Any root importing a package with a higher reasoning profile (semantics would be narrowed) |
-| `ONTOLOGY_IMPORT_IRI_CONFLICT` / `OWL_IMPORT_IRI_CONFLICT` | Resolved import-closure IRIs mapping to conflicting concept/property/individual ids or multiple kinds (`ONTOLOGY_PACKAGE_INVALID` message) |
+| `ONTOLOGY_IMPORT_IRI_CONFLICT` / `OWL_IMPORT_IRI_CONFLICT` | Resolved import-closure IRIs mapping to conflicting concept/property/individual ids (both IRI→id and reverse id→IRI collisions across imported/local maps) or multiple kinds (`ONTOLOGY_PACKAGE_INVALID` message) |
 | `OWL_INDIVIDUAL_AXIOM_UNSUPPORTED` | `owl:NamedIndividual`, individual `sameAs`/`differentFrom`, `distinctMembers`, and individual fields before v12; in v12 malformed individual declarations/assertions, blank-node named individuals, and individual statements on unsupported predicates or object/data mismatches not covered by a more specific code |
 | `OWL_UNKNOWN_INDIVIDUAL` | Legacy JSON individual references (types, pairs, assertions, `oneOf`, `objectHasValue`) to undeclared individual ids |
 | `OWL_INDIVIDUAL_ID_INVALID` / `OWL_INDIVIDUAL_ID_AMBIGUOUS` | Invalid, non-string, empty, control-character, or colliding `urn:sg:property:individual-id` overrides / derived individual ids |
@@ -645,7 +662,7 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_ALL_DISJOINT_INVALID` / `OWL_ALL_DISJOINT_ARITY_INVALID` | Non-anonymous or malformed `owl:AllDisjointClasses`, or fewer than two members |
 | `OWL_LIST_INVALID` / `OWL_LIST_CYCLE` | Malformed or cyclic RDF lists |
 | `OWL_AXIOM_UNSUPPORTED` | Any other statement on concepts, headers, expressions, or lists |
-| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, 4096 derived property facts, property chain length 8, 256 property-chain axioms, 50,000 property-disjoint pairs, cardinality value 100, data literal length 1000 characters, 512 individuals, 8192 individual assertions, 8192 individual edges/pairs, 256 class keys, or 16 key properties (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/edge/round/reasoning budget overflow) |
+| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, 4096 derived property facts, property chain length 8, 256 property-chain axioms, 50,000 property-disjoint pairs, cardinality value 100, data literal length 1000 characters, 512 individuals, 8192 deduplicated individual assertions/edges/pairs, 256 deduplicated class keys or disjoint-union axioms, or 16 key properties (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/edge/round/reasoning budget overflow) |
 | `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds, 1024 individual closure/outer rounds, 2,000,000 reasoning steps, 8192 materialized data facts per class/individual, or 8192 individual edges |
 | `OWL_ONTOLOGY_UNSATISFIABLE` | Any declared class is unsatisfiable under normalized semantics (registration fail-closed) |
 

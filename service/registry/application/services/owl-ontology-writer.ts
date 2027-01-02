@@ -29,6 +29,7 @@ import {
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
 import { ontologyImportUrn } from './ontology-imports.js';
+import { isWellFormedUnicode } from './ontology-data.js';
 import {
   ontologyProfileRank,
   ontologyProfileSupportsSkosMapping,
@@ -64,6 +65,12 @@ export function owlIndividualIriForIndividualId(id: string): string {
 }
 
 function literal(value: string): string {
+  if (!isWellFormedUnicode(value)) {
+    throw new OwlOntologyError(
+      '[OWL_DATA_VALUE_INVALID] Authored-OWL literal contains an unpaired surrogate code point.',
+      'OWL_DATA_VALUE_INVALID',
+    );
+  }
   return JSON.stringify(value);
 }
 
