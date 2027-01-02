@@ -49,6 +49,7 @@ import {
   ontologyProfileSupportsDataProperties,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsHasSelf,
+  ontologyProfileSupportsIndividuals,
   ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectCardinality,
@@ -62,9 +63,13 @@ import {
 import {
   ONTOLOGY_PROPERTY_CHARACTERISTICS,
   type OntologyClassExpression,
+  type OntologyClassKey,
   type OntologyConcept,
+  type OntologyDataAssertion,
   type OntologyDocument,
   type OntologyEquivalence,
+  type OntologyIndividual,
+  type OntologyObjectAssertion,
   type OntologyPropertyCharacteristic,
   type OntologyPropertyDefinition,
   type OntologyPropertyKind,
@@ -84,6 +89,12 @@ export const ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS = 256;
 export const ONTOLOGY_MAX_PROPERTY_DISJOINT_PAIRS = 50_000;
 export const ONTOLOGY_MAX_OBJECT_CARDINALITY = 100;
 export const ONTOLOGY_MAX_DATA_FACTS_PER_CLASS = 8192;
+export const ONTOLOGY_MAX_INDIVIDUALS = 512;
+export const ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS = 8192;
+export const ONTOLOGY_MAX_INDIVIDUAL_EDGES = 8192;
+export const ONTOLOGY_MAX_CLASS_KEYS = 256;
+export const ONTOLOGY_MAX_KEY_PROPERTIES = 16;
+export const ONTOLOGY_MAX_INDIVIDUAL_ROUNDS = 64;
 export const ONTOLOGY_MAX_FIXPOINT_ROUNDS = 512;
 export const ONTOLOGY_MAX_REASONING_STEPS = 2_000_000;
 
@@ -95,6 +106,9 @@ export type NormalizedOntologyAxiomCounts = {
   subclass_expressions: number;
   properties?: number;
   property_restrictions?: number;
+  individuals?: number;
+  individual_assertions?: number;
+  class_keys?: number;
 };
 
 export type NormalizedOntologyProperty = {
@@ -121,6 +135,11 @@ export type OntologyIncompatibility = {
   via_union: boolean;
 };
 
+export type NormalizedOntologyIndividual = {
+  id: string;
+  types: string[];
+};
+
 export type NormalizedOntology = {
   reasoning_profile: OntologyReasoningProfile;
   kind: OntologyDocument['kind'];
@@ -128,6 +147,13 @@ export type NormalizedOntology = {
   equivalences: OntologyEquivalence[];
   subclass_expressions: OntologySubclassExpression[];
   properties: NormalizedOntologyProperty[];
+  /** Profile v12+: normalized named individuals and individual axioms. */
+  individuals?: NormalizedOntologyIndividual[];
+  individual_same_as?: Array<[string, string]>;
+  individual_different_from?: Array<[string, string]>;
+  object_property_assertions?: OntologyObjectAssertion[];
+  data_property_assertions?: OntologyDataAssertion[];
+  class_keys?: OntologyClassKey[];
   /** Direct local import refs (profile v3/v4), formatted deterministically. */
   imports: string[];
   equivalence_groups: string[][];
@@ -164,6 +190,16 @@ export function ontologyHasV2Axioms(document: OntologyDocument): boolean {
     (document.equivalences !== undefined && document.equivalences.length > 0) ||
     (document.subclass_expressions !== undefined && document.subclass_expressions.length > 0) ||
     (document.properties !== undefined && document.properties.length > 0) ||
+    (document.individuals !== undefined && document.individuals.length > 0) ||
+    (document.individual_same_as !== undefined && document.individual_same_as.length > 0) ||
+    (document.individual_different_from !== undefined &&
+      document.individual_different_from.length > 0) ||
+    (document.object_property_assertions !== undefined &&
+      document.object_property_assertions.length > 0) ||
+    (document.data_property_assertions !== undefined &&
+      document.data_property_assertions.length > 0) ||
+    (document.class_keys !== undefined && document.class_keys.length > 0) ||
+    (document.disjoint_unions !== undefined && document.disjoint_unions.length > 0) ||
     document.concepts.some(
       (concept) => (concept.aliases !== undefined && concept.aliases.length > 0),
     )
@@ -176,6 +212,8 @@ export type NormalizeClassExpressionOptions = {
   allowHasSelf?: boolean;
   allowDataProperties?: boolean;
   knownDataProperties?: ReadonlySet<string>;
+  allowIndividuals?: boolean;
+  knownIndividuals?: ReadonlySet<string>;
   depth?: number;
   nodeBudget?: { nodes: number };
 };
@@ -227,7 +265,9 @@ export function classExpressionNodeCount(expression: OntologyClassExpression): n
     if (
       current.type === 'dataRestriction' ||
       current.type === 'dataHasValue' ||
-      current.type === 'dataCardinality'
+      current.type === 'dataCardinality' ||
+      current.type === 'objectHasValue' ||
+      current.type === 'oneOf'
     ) {
       continue;
     }
@@ -260,7 +300,9 @@ export function classExpressionNestingDepth(expression: OntologyClassExpression)
       current.type === 'cardinality' ||
       current.type === 'dataRestriction' ||
       current.type === 'dataHasValue' ||
-      current.type === 'dataCardinality'
+      current.type === 'dataCardinality' ||
+      current.type === 'objectHasValue' ||
+      current.type === 'oneOf'
     ) {
       continue;
     }
@@ -278,11 +320,12 @@ export function classExpressionContainsRestriction(expression: OntologyClassExpr
     expression.type === 'cardinality' ||
     expression.type === 'dataRestriction' ||
     expression.type === 'dataHasValue' ||
-    expression.type === 'dataCardinality'
+    expression.type === 'dataCardinality' ||
+    expression.type === 'objectHasValue'
   ) {
     return true;
   }
-  if (expression.type === 'class') return false;
+  if (expression.type === 'class' || expression.type === 'oneOf') return false;
   if (expression.type === 'complement') {
     return !('id' in expression) && classExpressionContainsRestriction(expression.operand);
   }
@@ -299,11 +342,12 @@ export function classExpressionRestrictionCount(expression: OntologyClassExpress
     expression.type === 'cardinality' ||
     expression.type === 'dataRestriction' ||
     expression.type === 'dataHasValue' ||
-    expression.type === 'dataCardinality'
+    expression.type === 'dataCardinality' ||
+    expression.type === 'objectHasValue'
   ) {
     return 1;
   }
-  if (expression.type === 'class') return 0;
+  if (expression.type === 'class' || expression.type === 'oneOf') return 0;
   if (expression.type === 'complement') {
     return 'operand' in expression ? classExpressionRestrictionCount(expression.operand) : 0;
   }
@@ -327,7 +371,9 @@ export function classExpressionHasNestedForm(expression: OntologyClassExpression
     expression.type === 'cardinality' ||
     expression.type === 'dataRestriction' ||
     expression.type === 'dataHasValue' ||
-    expression.type === 'dataCardinality'
+    expression.type === 'dataCardinality' ||
+    expression.type === 'objectHasValue' ||
+    expression.type === 'oneOf'
   ) {
     return false;
   }
@@ -374,10 +420,13 @@ export function normalizeClassExpression(
     ...(options.knownDataProperties
       ? { knownDataProperties: options.knownDataProperties }
       : {}),
+    ...(options.allowIndividuals ? { allowIndividuals: true } : {}),
+    ...(options.knownIndividuals ? { knownIndividuals: options.knownIndividuals } : {}),
     depth: depth + 1,
     ...(options.nodeBudget ? { nodeBudget: options.nodeBudget } : {}),
   };
   const knownDataProperties = options.knownDataProperties ?? new Set<string>();
+  const knownIndividuals = options.knownIndividuals ?? new Set<string>();
   const requireObjectProperty = (property: unknown, label: string): string => {
     if (typeof property !== 'string' || !knownProperties.has(property)) {
       throw new OntologyNormalizationError(
@@ -561,6 +610,57 @@ export function normalizeClassExpression(
       kind: expression.kind,
       value: expression.value,
       ...(datatype !== undefined ? { datatype } : {}),
+    };
+  }
+  if (expression.type === 'objectHasValue' || expression.type === 'oneOf') {
+    if (options.allowIndividuals !== true) {
+      throw new OntologyNormalizationError(
+        expression.type === 'oneOf' ? 'OWL_ONE_OF_UNSUPPORTED' : 'OWL_RESTRICTION_UNSUPPORTED',
+        `${expression.type === 'oneOf' ? 'oneOf' : 'objectHasValue'} expressions require reasoning_profile "signet-owl-profile-v12" or later.`,
+      );
+    }
+    if (expression.type === 'objectHasValue') {
+      const property = requireObjectProperty(expression.property, 'Object hasValue restriction');
+      if (
+        typeof expression.individual !== 'string' ||
+        !knownIndividuals.has(expression.individual)
+      ) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `Object hasValue restriction references unknown individual: ${String(expression.individual)}`,
+        );
+      }
+      return {
+        type: 'objectHasValue',
+        property,
+        individual: expression.individual,
+      };
+    }
+    if (!Array.isArray(expression.individuals) || expression.individuals.length === 0) {
+      throw new OntologyNormalizationError(
+        'OWL_ONE_OF_UNSUPPORTED',
+        'oneOf class expression requires at least one individual.',
+      );
+    }
+    if (expression.individuals.length > ONTOLOGY_MAX_INDIVIDUALS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `oneOf class expression exceeds the individual limit of ${ONTOLOGY_MAX_INDIVIDUALS}.`,
+      );
+    }
+    const individuals: string[] = [];
+    for (const individual of expression.individuals) {
+      if (typeof individual !== 'string' || !knownIndividuals.has(individual)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `oneOf class expression references unknown individual: ${String(individual)}`,
+        );
+      }
+      individuals.push(individual);
+    }
+    return {
+      type: 'oneOf',
+      individuals: [...new Set(individuals)].sort(compareText),
     };
   }
   if (expression.type === 'complement') {
@@ -846,9 +946,11 @@ function compileNestedOntologyExpressions(input: {
   known: ReadonlySet<string>;
   knownProperties: ReadonlySet<string>;
   knownDataProperties: ReadonlySet<string>;
+  knownIndividuals: ReadonlySet<string>;
   allowCardinality: boolean;
   allowHasSelf: boolean;
   allowDataProperties: boolean;
+  allowIndividuals: boolean;
 }): CompiledNestedExpressions {
   const syntheticConcepts: OntologyConcept[] = [];
   const syntheticEquivalences: OntologyEquivalence[] = [];
@@ -892,6 +994,19 @@ function compileNestedOntologyExpressions(input: {
         kind: expression.kind,
         value: expression.value,
         ...(expression.datatype !== undefined ? { datatype: expression.datatype } : {}),
+      };
+    }
+    if (expression.type === 'objectHasValue') {
+      return {
+        type: 'objectHasValue',
+        property: expression.property,
+        individual: expression.individual,
+      };
+    }
+    if (expression.type === 'oneOf') {
+      return {
+        type: 'oneOf',
+        individuals: [...expression.individuals],
       };
     }
     if (expression.type === 'complement') {
@@ -967,6 +1082,8 @@ function compileNestedOntologyExpressions(input: {
         allowHasSelf: input.allowHasSelf,
         allowDataProperties: input.allowDataProperties,
         knownDataProperties: input.knownDataProperties,
+        allowIndividuals: input.allowIndividuals,
+        knownIndividuals: input.knownIndividuals,
         depth: 0,
         nodeBudget,
       },
@@ -991,6 +1108,8 @@ function compileNestedOntologyExpressions(input: {
         allowHasSelf: input.allowHasSelf,
         allowDataProperties: input.allowDataProperties,
         knownDataProperties: input.knownDataProperties,
+        allowIndividuals: input.allowIndividuals,
+        knownIndividuals: input.knownIndividuals,
         depth: 0,
         nodeBudget,
       },
@@ -1027,7 +1146,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       `Ontology exceeds the normalized concept limit of ${ONTOLOGY_MAX_CONCEPTS}.`,
     );
   }
-  const rawEquivalences = document.equivalences ?? [];
+  const rawEquivalences = [...(document.equivalences ?? [])];
   const rawSubclassExpressions = document.subclass_expressions ?? [];
   if (
     !Array.isArray(rawEquivalences) ||
@@ -1075,6 +1194,108 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       }
     }
   }
+  const loweredDisjointUnions: Array<[string, string]> = [];
+  if (document.disjoint_unions !== undefined) {
+    if (!ontologyProfileSupportsIndividuals(reasoningProfile)) {
+      throw new OntologyNormalizationError(
+        'OWL_DISJOINT_UNION_UNSUPPORTED',
+        'Ontology disjoint_unions requires reasoning_profile "signet-owl-profile-v12" or later.',
+      );
+    }
+    if (!Array.isArray(document.disjoint_unions)) {
+      throw new OntologyNormalizationError(
+        'OWL_DISJOINT_UNION_INVALID',
+        'Ontology disjoint_unions must be an array.',
+      );
+    }
+    if (document.disjoint_unions.length > ONTOLOGY_MAX_CLASS_KEYS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the class key/disjoint-union limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
+      );
+    }
+    for (const entry of document.disjoint_unions) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new OntologyNormalizationError(
+          'OWL_DISJOINT_UNION_INVALID',
+          'Disjoint union must be an object.',
+        );
+      }
+      for (const key of Object.keys(entry)) {
+        if (key !== 'class_id' && key !== 'members') {
+          throw new OntologyNormalizationError(
+            'OWL_DISJOINT_UNION_UNSUPPORTED',
+            `Disjoint union has unexpected field ${key}.`,
+          );
+        }
+      }
+      const classId = entry.class_id;
+      if (typeof classId !== 'string' || !realKnown.has(classId)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Disjoint union references unknown class: ${String(classId)}`,
+        );
+      }
+      const rawMembers = entry.members;
+      if (!Array.isArray(rawMembers) || rawMembers.length < 2) {
+        throw new OntologyNormalizationError(
+          'OWL_DISJOINT_UNION_INVALID',
+          `Disjoint union for ${classId} requires at least two member classes.`,
+        );
+      }
+      if (rawMembers.length > ONTOLOGY_MAX_CONCEPTS) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Disjoint union for ${classId} exceeds the member limit of ${ONTOLOGY_MAX_CONCEPTS}.`,
+        );
+      }
+      const members: string[] = [];
+      for (const member of rawMembers) {
+        if (typeof member !== 'string' || !realKnown.has(member)) {
+          throw new OntologyNormalizationError(
+            'OWL_UNKNOWN_CONCEPT',
+            `Disjoint union for ${classId} references unknown class: ${String(member)}`,
+          );
+        }
+        members.push(member);
+      }
+      const unique = [...new Set(members)].sort(compareText);
+      if (unique.length < 2 || unique.length !== members.length || unique.includes(classId)) {
+        throw new OntologyNormalizationError(
+          'OWL_DISJOINT_UNION_INVALID',
+          `Disjoint union for ${classId} requires at least two distinct member classes and cannot include itself.`,
+        );
+      }
+      if (rawEquivalences.length + 1 + rawSubclassExpressions.length > ONTOLOGY_MAX_EXPRESSIONS) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Ontology exceeds the normalized class-expression limit of ${ONTOLOGY_MAX_EXPRESSIONS}.`,
+        );
+      }
+      const pairCount = (unique.length * (unique.length - 1)) / 2;
+      if (loweredDisjointUnions.length + pairCount > ONTOLOGY_MAX_DISJOINT_PAIRS) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Ontology exceeds the disjoint-pair limit of ${ONTOLOGY_MAX_DISJOINT_PAIRS}.`,
+        );
+      }
+      rawEquivalences.push({
+        class_id: classId,
+        expression: { type: 'union', members: unique },
+      });
+      for (let leftIndex = 0; leftIndex < unique.length; leftIndex += 1) {
+        for (let rightIndex = leftIndex + 1; rightIndex < unique.length; rightIndex += 1) {
+          loweredDisjointUnions.push([unique[leftIndex]!, unique[rightIndex]!]);
+        }
+      }
+    }
+    if (rawEquivalences.length + rawSubclassExpressions.length > ONTOLOGY_MAX_EXPRESSIONS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the normalized class-expression limit of ${ONTOLOGY_MAX_EXPRESSIONS}.`,
+      );
+    }
+  }
   let ids = [...realIds];
   let known = new Set(realKnown);
   let reasoningSteps = 0;
@@ -1087,6 +1308,98 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       );
     }
   };
+  const supportsIndividuals = ontologyProfileSupportsIndividuals(reasoningProfile);
+  if (!supportsIndividuals) {
+    for (const [field, value] of [
+      ['individuals', document.individuals],
+      ['individual_same_as', document.individual_same_as],
+      ['individual_different_from', document.individual_different_from],
+      ['object_property_assertions', document.object_property_assertions],
+      ['data_property_assertions', document.data_property_assertions],
+      ['class_keys', document.class_keys],
+    ] as const) {
+      if (value !== undefined) {
+        throw new OntologyNormalizationError(
+          field === 'class_keys'
+            ? 'OWL_PROPERTY_AXIOM_UNSUPPORTED'
+            : 'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+          `Ontology ${field} requires reasoning_profile "signet-owl-profile-v12" or later.`,
+        );
+      }
+    }
+  }
+  const rawIndividuals = document.individuals ?? [];
+  if (!Array.isArray(rawIndividuals)) {
+    throw new OntologyNormalizationError(
+      'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+      'Ontology individuals must be an array.',
+    );
+  }
+  if (rawIndividuals.length > ONTOLOGY_MAX_INDIVIDUALS) {
+    throw new OntologyNormalizationError(
+      'OWL_LIMIT_EXCEEDED',
+      `Ontology exceeds the individual limit of ${ONTOLOGY_MAX_INDIVIDUALS}.`,
+    );
+  }
+  const individualById = new Map<string, { id: string; types: string[] }>();
+  for (const individual of rawIndividuals) {
+    if (
+      !individual ||
+      typeof individual.id !== 'string' ||
+      individual.id.length === 0 ||
+      /[\x00-\x1f\x7f]/.test(individual.id)
+    ) {
+      throw new OntologyNormalizationError(
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        'Individual requires a non-empty string id without control characters.',
+      );
+    }
+    if (individualById.has(individual.id)) {
+      throw new OntologyNormalizationError(
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        `Ontology contains duplicate individual id: ${individual.id}`,
+      );
+    }
+    const rawTypes = individual.types ?? [];
+    if (!Array.isArray(rawTypes)) {
+      throw new OntologyNormalizationError(
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        `Individual ${individual.id} types must be an array of class ids.`,
+      );
+    }
+    const types = [...new Set(rawTypes)].sort(compareText);
+    for (const type of types) {
+      if (typeof type !== 'string' || !realKnown.has(type)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Individual ${individual.id} type references unknown concept: ${String(type)}`,
+        );
+      }
+    }
+    individualById.set(individual.id, { id: individual.id, types });
+  }
+  const knownIndividuals = new Set(individualById.keys());
+  const rawIndividualSameAs = document.individual_same_as ?? [];
+  const rawIndividualDifferentFrom = document.individual_different_from ?? [];
+  const rawObjectAssertions = document.object_property_assertions ?? [];
+  const rawDataAssertions = document.data_property_assertions ?? [];
+  const rawClassKeys = document.class_keys ?? [];
+  if (supportsIndividuals) {
+    for (const [field, value] of [
+      ['individual_same_as', rawIndividualSameAs],
+      ['individual_different_from', rawIndividualDifferentFrom],
+      ['object_property_assertions', rawObjectAssertions],
+      ['data_property_assertions', rawDataAssertions],
+      ['class_keys', rawClassKeys],
+    ] as const) {
+      if (!Array.isArray(value)) {
+        throw new OntologyNormalizationError(
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+          `Ontology ${field} must be an array.`,
+        );
+      }
+    }
+  }
   const rawProperties = document.properties ?? [];
   if (rawProperties.length > 0 && !ontologyProfileSupportsObjectProperties(reasoningProfile)) {
     throw new OntologyNormalizationError(
@@ -1325,6 +1638,285 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     dataPropertyEffectiveDomains.set(id, [...domains].sort(compareText));
     dataPropertyEffectiveRangeConstraints.set(id, [...rangeConstraints].sort(compareText));
     dataPropertyEffectiveFunctional.set(id, functional);
+  }
+  const requireNormalizedIndividualPairList = (
+    raw: unknown,
+    field: string,
+  ): Array<[string, string]> => {
+    if (!Array.isArray(raw)) {
+      throw new OntologyNormalizationError(
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        `Ontology ${field} must be an array of individual pairs.`,
+      );
+    }
+    const byKey = new Map<string, [string, string]>();
+    for (const pair of raw) {
+      if (!Array.isArray(pair) || pair.length !== 2) {
+        throw new OntologyNormalizationError(
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+          `${field} entries must be pairs of individual ids.`,
+        );
+      }
+      const [left, right] = pair as [unknown, unknown];
+      if (typeof left !== 'string' || !knownIndividuals.has(left)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `${field} references unknown individual: ${String(left)}`,
+        );
+      }
+      if (typeof right !== 'string' || !knownIndividuals.has(right)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `${field} references unknown individual: ${String(right)}`,
+        );
+      }
+      if (field === 'individual_same_as' && left === right) continue;
+      const pairValue = canonicalPair(left, right);
+      byKey.set(`${pairValue[0]}\u0000${pairValue[1]}`, pairValue);
+    }
+    return [...byKey.entries()].sort(([a], [b]) => compareText(a, b)).map(([, pair]) => pair);
+  };
+  const normalizedIndividualSameAs = requireNormalizedIndividualPairList(
+    rawIndividualSameAs,
+    'individual_same_as',
+  );
+  const normalizedIndividualDifferentFrom = requireNormalizedIndividualPairList(
+    rawIndividualDifferentFrom,
+    'individual_different_from',
+  );
+  const classLevelIndividualSameAs = new UnionFind();
+  for (const [left, right] of normalizedIndividualSameAs) {
+    classLevelIndividualSameAs.union(left, right);
+  }
+  const classLevelIndividualRep = (id: string): string => classLevelIndividualSameAs.find(id);
+  const classLevelExplicitDifferent = new Set<string>();
+  for (const [left, right] of normalizedIndividualDifferentFrom) {
+    const leftGroup = classLevelIndividualRep(left);
+    const rightGroup = classLevelIndividualRep(right);
+    if (leftGroup === rightGroup) {
+      throw new OntologyNormalizationError(
+        'OWL_INDIVIDUAL_INCONSISTENT',
+        `Individual ${left} is both sameAs and differentFrom ${right}.`,
+      );
+    }
+    classLevelExplicitDifferent.add(pairKey(leftGroup, rightGroup));
+  }
+  const normalizedObjectAssertions: OntologyObjectAssertion[] = [];
+  const normalizedDataAssertions: OntologyDataAssertion[] = [];
+  if (supportsIndividuals) {
+    if (rawObjectAssertions.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology object_property_assertions exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      );
+    }
+    const objectAssertionMap = new Map<string, OntologyObjectAssertion>();
+    for (const raw of rawObjectAssertions) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new OntologyNormalizationError(
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+          'Object property assertion must be an object.',
+        );
+      }
+      const record = raw as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (key !== 'subject' && key !== 'property' && key !== 'object') {
+          throw new OntologyNormalizationError(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            `Object property assertion has unexpected field ${key}.`,
+          );
+        }
+      }
+      const subject = record['subject'];
+      const property = record['property'];
+      const object = record['object'];
+      if (typeof subject !== 'string' || !knownIndividuals.has(subject)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `Object property assertion references unknown subject individual: ${String(subject)}`,
+        );
+      }
+      if (typeof object !== 'string' || !knownIndividuals.has(object)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `Object property assertion references unknown object individual: ${String(object)}`,
+        );
+      }
+      if (typeof property !== 'string' || !propertyById.has(property)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Object property assertion references unknown property: ${String(property)}`,
+        );
+      }
+      if (dataPropertyIds.has(property)) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_KIND_MISMATCH',
+          `Object property assertion requires an object property: ${property}.`,
+        );
+      }
+      const assertion: OntologyObjectAssertion = { subject, property, object };
+      objectAssertionMap.set(`${subject}\u0000${property}\u0000${object}`, assertion);
+    }
+    normalizedObjectAssertions.push(
+      ...[...objectAssertionMap.entries()]
+        .sort(([a], [b]) => compareText(a, b))
+        .map(([, assertion]) => assertion),
+    );
+    if (rawDataAssertions.length > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology data_property_assertions exceeds the limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      );
+    }
+    const dataAssertionMap = new Map<string, OntologyDataAssertion>();
+    for (const raw of rawDataAssertions) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new OntologyNormalizationError(
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+          'Data property assertion must be an object.',
+        );
+      }
+      const record = raw as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (
+          key !== 'subject' &&
+          key !== 'property' &&
+          key !== 'value' &&
+          key !== 'datatype'
+        ) {
+          throw new OntologyNormalizationError(
+            key === 'language' ? 'OWL_DATA_VALUE_INVALID' : 'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            key === 'language'
+              ? 'Language-tagged data assertion literals are not supported.'
+              : `Data property assertion has unexpected field ${key}.`,
+          );
+        }
+      }
+      const subject = record['subject'];
+      const property = record['property'];
+      if (typeof subject !== 'string' || !knownIndividuals.has(subject)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_INDIVIDUAL',
+          `Data property assertion references unknown subject individual: ${String(subject)}`,
+        );
+      }
+      if (typeof property !== 'string' || !propertyById.has(property)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Data property assertion references unknown property: ${String(property)}`,
+        );
+      }
+      if (!dataPropertyIds.has(property)) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_KIND_MISMATCH',
+          `Data property assertion requires a data property: ${property}.`,
+        );
+      }
+      let literal: { value: string; datatype: string };
+      try {
+        literal = normalizeOntologyDataLiteral(
+          record['value'],
+          record['datatype'],
+          'Data property assertion',
+        );
+      } catch (err) {
+        if (err instanceof OntologyDataError) {
+          throw new OntologyNormalizationError(err.code, err.message);
+        }
+        throw err;
+      }
+      const assertion: OntologyDataAssertion = {
+        subject,
+        property,
+        value: literal.value,
+        datatype: literal.datatype,
+      };
+      dataAssertionMap.set(
+        `${subject}\u0000${property}\u0000${literal.datatype}\u0000${literal.value}`,
+        assertion,
+      );
+    }
+    normalizedDataAssertions.push(
+      ...[...dataAssertionMap.entries()]
+        .sort(([a], [b]) => compareText(a, b))
+        .map(([, assertion]) => assertion),
+    );
+    if (
+      normalizedObjectAssertions.length + normalizedDataAssertions.length >
+      ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS
+    ) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      );
+    }
+  }
+  const normalizedClassKeys: OntologyClassKey[] = [];
+  if (supportsIndividuals) {
+    if (rawClassKeys.length > ONTOLOGY_MAX_CLASS_KEYS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the class key limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
+      );
+    }
+    const keyMap = new Map<string, OntologyClassKey>();
+    for (const raw of rawClassKeys) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          'Class key must be an object.',
+        );
+      }
+      const record = raw as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (key !== 'class_id' && key !== 'properties') {
+          throw new OntologyNormalizationError(
+            'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+            `Class key has unexpected field ${key}.`,
+          );
+        }
+      }
+      const classId = record['class_id'];
+      if (typeof classId !== 'string' || !realKnown.has(classId)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Class key references unknown class: ${String(classId)}`,
+        );
+      }
+      const properties = record['properties'];
+      if (!Array.isArray(properties) || properties.length === 0) {
+        throw new OntologyNormalizationError(
+          'OWL_KEY_INVALID',
+          `Class key for ${classId} requires a non-empty properties array.`,
+        );
+      }
+      if (properties.length > ONTOLOGY_MAX_KEY_PROPERTIES) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Class key for ${classId} exceeds the limit of ${ONTOLOGY_MAX_KEY_PROPERTIES} properties.`,
+        );
+      }
+      const normalizedProperties: string[] = [];
+      for (const property of properties) {
+        if (typeof property !== 'string' || !propertyById.has(property)) {
+          throw new OntologyNormalizationError(
+            'OWL_UNKNOWN_PROPERTY',
+            `Class key for ${classId} references unknown property: ${String(property)}`,
+          );
+        }
+        normalizedProperties.push(property);
+      }
+      const key: OntologyClassKey = {
+        class_id: classId,
+        properties: [...new Set(normalizedProperties)].sort(compareText),
+      };
+      keyMap.set(`${classId}\u0000${key.properties.join('\u0000')}`, key);
+    }
+    normalizedClassKeys.push(
+      ...[...keyMap.entries()]
+        .sort(([a], [b]) => compareText(a, b))
+        .map(([, key]) => key),
+    );
   }
   const propertyEquivalence = new UnionFind();
   for (const id of propertyIds) {
@@ -1973,9 +2565,11 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       known: realKnown,
       knownProperties,
       knownDataProperties,
+      knownIndividuals,
       allowCardinality: supportsCardinality,
       allowHasSelf: supportsHasSelf,
       allowDataProperties: supportsDataProperties,
+      allowIndividuals: supportsIndividuals,
     });
     for (const syntheticConcept of compiledExpressions.syntheticConcepts) {
       conceptById.set(syntheticConcept.id, syntheticConcept);
@@ -2072,6 +2666,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       allowHasSelf: supportsHasSelf,
       allowDataProperties: supportsDataProperties,
       knownDataProperties,
+      allowIndividuals: supportsIndividuals,
+      knownIndividuals,
       depth: 0,
     });
     if (expression.type === 'class') {
@@ -2097,6 +2693,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       allowHasSelf: supportsHasSelf,
       allowDataProperties: supportsDataProperties,
       knownDataProperties,
+      allowIndividuals: supportsIndividuals,
+      knownIndividuals,
       depth: 0,
     });
     if (expression.type === 'class') {
@@ -2278,6 +2876,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         allowHasSelf: supportsHasSelf,
         allowDataProperties: supportsDataProperties,
         knownDataProperties,
+        allowIndividuals: supportsIndividuals,
+        knownIndividuals,
       });
       if (expression.type === 'class') continue;
       const owner = uf.find(entry.class_id);
@@ -2300,6 +2900,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         allowHasSelf: supportsHasSelf,
         allowDataProperties: supportsDataProperties,
         knownDataProperties,
+        allowIndividuals: supportsIndividuals,
+        knownIndividuals,
       });
       if (expression.type === 'class') continue;
       const owner = uf.find(entry.class_id);
@@ -2413,6 +3015,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   const cardinalityReverseEquivalences: CardinalityAxiomFact[] = [];
   const hasSelfAxioms: Array<{ owner: string; role: string }> = [];
   const hasSelfReverseEquivalences: Array<{ owner: string; role: string }> = [];
+  type ObjectHasValueAxiomFact = {
+    owner: string;
+    role: string;
+    individual: string;
+  };
+  const objectHasValueAxioms: ObjectHasValueAxiomFact[] = [];
+  const objectHasValueReverseEquivalences: ObjectHasValueAxiomFact[] = [];
   const collectExpressionFacts = (
     entries: Array<{ class_id: string; expression: OntologyClassExpression }>,
     includeReverse: boolean,
@@ -2433,6 +3042,14 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         const fact = { owner: entry.class_id, role: propertyRoleKeyOf(expression.property) };
         hasSelfAxioms.push(fact);
         if (includeReverse) hasSelfReverseEquivalences.push(fact);
+      } else if (expression.type === 'objectHasValue') {
+        const fact: ObjectHasValueAxiomFact = {
+          owner: entry.class_id,
+          role: propertyRoleKeyOf(expression.property),
+          individual: expression.individual,
+        };
+        objectHasValueAxioms.push(fact);
+        if (includeReverse) objectHasValueReverseEquivalences.push(fact);
       }
     }
   };
@@ -2525,6 +3142,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const universal = new Map<string, Array<{ property: string; target: string }>>();
     const selfRoles = new Map<string, Set<string>>();
     const cardinalityFacts = new Map<string, NormalizedCardinalityFact[]>();
+    const objectHasValues = new Map<string, Array<{ role: string; individual: string }>>();
     const addFact = (
       map: Map<string, Array<{ property: string; target: string }>>,
       id: string,
@@ -2590,6 +3208,28 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
         }
       }
+      if (objectHasValueAxioms.length > 0) {
+        const factsForClass: Array<{ role: string; individual: string }> = [];
+        const seenObjectHasValues = new Set<string>();
+        for (const axiom of objectHasValueAxioms) {
+          chargeStep();
+          if (!classAncestors.has(axiom.owner)) continue;
+          for (const propagated of roleSuperClosure.get(axiom.role) ?? [axiom.role]) {
+            const key = `${propagated}\u0000${axiom.individual}`;
+            if (seenObjectHasValues.has(key)) continue;
+            seenObjectHasValues.add(key);
+            factsForClass.push({ role: propagated, individual: axiom.individual });
+          }
+        }
+        if (factsForClass.length > 0) {
+          factsForClass.sort(
+            (left, right) =>
+              compareText(left.role, right.role) ||
+              compareText(left.individual, right.individual),
+          );
+          objectHasValues.set(id, factsForClass);
+        }
+      }
       if (cardinalityAxioms.length > 0) {
         const factsForClass: NormalizedCardinalityFact[] = [];
         const seenFacts = new Set<string>();
@@ -2634,7 +3274,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     for (const entries of universal.values()) {
       entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
     }
-    return { existential, universal, selfRoles, cardinalityFacts };
+    return { existential, universal, selfRoles, cardinalityFacts, objectHasValues };
   };
 
   type NormalizedDataRestrictionFact = {
@@ -2846,6 +3486,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     disjointPairs.push([left, right]);
   };
   for (const [left, right] of document.disjoint ?? []) pushDisjointPair(left, right);
+  for (const [left, right] of loweredDisjointUnions) pushDisjointPair(left, right);
   for (const [left, right] of complementDerivedDisjointPairs) pushDisjointPair(left, right);
   for (const [left, right] of complementSubclassPairs) pushDisjointPair(left, right);
 
@@ -2891,6 +3532,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     restrictionFacts.length > 0 ||
     cardinalityAxioms.length > 0 ||
     hasSelfAxioms.length > 0 ||
+    objectHasValueAxioms.length > 0 ||
     propertyChainReasoningAxioms.length > 0 ||
     hasDataFactReasoning;
   if (
@@ -2975,6 +3617,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
               changed = true;
             }
           }
+          for (const fact of facts.objectHasValues.get(id) ?? []) {
+            for (const domain of roleEffectiveDomains.get(fact.role) ?? []) {
+              if (id === domain || ancestors.has(domain)) continue;
+              addParent(directParents, id, domain);
+              changed = true;
+            }
+          }
           for (const role of facts.selfRoles.get(id) ?? []) {
             chargeStep();
             for (const domain of roleEffectiveDomains.get(role) ?? []) {
@@ -3054,6 +3703,24 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 addParent(directParents, id, equivalence.owner);
                 changed = true;
               }
+            }
+          }
+        }
+        if (!changed && objectHasValueReverseEquivalences.length > 0) {
+          for (const equivalence of objectHasValueReverseEquivalences) {
+            const equivalenceIndividual = classLevelIndividualRep(equivalence.individual);
+            for (const id of ids) {
+              chargeStep();
+              const ancestors = ancestorSets.get(id)!;
+              if (ancestors.has(equivalence.owner)) continue;
+              const matches = (facts.objectHasValues.get(id) ?? []).some(
+                (fact) =>
+                  fact.role === equivalence.role &&
+                  classLevelIndividualRep(fact.individual) === equivalenceIndividual,
+              );
+              if (!matches) continue;
+              addParent(directParents, id, equivalence.owner);
+              changed = true;
             }
           }
         }
@@ -3740,10 +4407,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         const existentialFacts = finalFacts.existential.get(id) ?? [];
         const selfRoles = finalFacts.selfRoles.get(id) ?? new Set<string>();
         const cardinalityFactsForClass = finalFacts.cardinalityFacts.get(id) ?? [];
+        const objectHasValueFacts = finalFacts.objectHasValues.get(id) ?? [];
         if (
           existentialFacts.length === 0 &&
           selfRoles.size === 0 &&
-          cardinalityFactsForClass.length === 0
+          cardinalityFactsForClass.length === 0 &&
+          objectHasValueFacts.length === 0
         ) {
           continue;
         }
@@ -3803,6 +4472,104 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                 }
               }
               if (reason) break;
+            }
+          }
+        }
+        if (!reason && objectHasValueFacts.length > 0) {
+          const byRole = new Map<string, Set<string>>();
+          const individualTypeClosure = (individualId: string): Set<string> => {
+            const closure = new Set<string>();
+            for (const type of individualById.get(individualId)?.types ?? []) {
+              chargeStep();
+              for (const ancestor of ancestorSets.get(type) ?? []) {
+                chargeStep();
+                closure.add(ancestor);
+              }
+            }
+            return closure;
+          };
+          for (const fact of objectHasValueFacts) {
+            chargeStep();
+            if (emptyRoles.has(fact.role)) {
+              reason = `class ${id} has owl:hasValue on empty property role ${roleDisplayName(fact.role)}`;
+              break;
+            }
+            const groups = byRole.get(fact.role) ?? new Set<string>();
+            groups.add(classLevelIndividualRep(fact.individual));
+            byRole.set(fact.role, groups);
+          }
+          if (!reason) {
+            for (const role of [...byRole.keys()].sort(compareText)) {
+              chargeStep();
+              const roleCards = cardinalityFactsForClass.filter((fact) => fact.role === role);
+              const constraints = [
+                ...new Set([
+                  ...(roleEffectiveRanges.get(role) ?? []),
+                  ...(universalByProperty.get(role) ?? []),
+                ]),
+              ].sort(compareText);
+              if (targetsConflict(constraints)) {
+                reason = `class ${id} has owl:hasValue on property ${role} with incompatible range/universal constraints (${constraints.join(', ')})`;
+                break;
+              }
+              let maxTotal = effectiveRoleCharacteristics.get(role)?.has('functional')
+                ? 1
+                : Number.POSITIVE_INFINITY;
+              for (const card of roleCards) {
+                if (
+                  (card.kind === 'max' || card.kind === 'exact') &&
+                  card.target === undefined
+                ) {
+                  maxTotal = Math.min(maxTotal, card.value);
+                }
+              }
+              const groupIds = [...(byRole.get(role) ?? new Set<string>())].sort(compareText);
+              const memberTypesByGroup = new Map<string, Set<string>>();
+              for (const groupId of groupIds) {
+                chargeStep();
+                const types = new Set<string>();
+                for (const memberId of individualById.keys()) {
+                  if (classLevelIndividualRep(memberId) !== groupId) continue;
+                  for (const type of individualTypeClosure(memberId)) {
+                    types.add(type);
+                    chargeStep();
+                    for (const constraint of constraints) {
+                      if (classesIncompatible(type, constraint)) {
+                        reason = `class ${id} has owl:hasValue on property ${role} targeting an individual whose declared class ${type} is incompatible with constraint ${constraint}`;
+                        break;
+                      }
+                    }
+                    if (reason) break;
+                  }
+                  if (reason) break;
+                }
+                if (reason) break;
+                memberTypesByGroup.set(groupId, types);
+              }
+              if (reason) break;
+              const canEqual = (left: string, right: string): boolean => {
+                if (classLevelExplicitDifferent.has(pairKey(left, right))) return false;
+                const leftTypes = memberTypesByGroup.get(left) ?? new Set<string>();
+                const rightTypes = memberTypesByGroup.get(right) ?? new Set<string>();
+                for (const leftType of leftTypes) {
+                  for (const rightType of rightTypes) {
+                    chargeStep();
+                    if (classesIncompatible(leftType, rightType)) return false;
+                  }
+                }
+                return true;
+              };
+              const selected: string[] = [];
+              for (const groupId of groupIds) {
+                chargeStep();
+                if (selected.every((other) => !canEqual(groupId, other))) {
+                  selected.push(groupId);
+                }
+              }
+              if (selected.length > maxTotal) {
+                reason = `class ${id} violates owl:hasValue cardinality for property ${role}: requires at least ${selected.length} distinct values but allows at most ${maxTotal}`;
+                break;
+              }
             }
           }
         }
@@ -3984,6 +4751,1311 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     return unionConflict(left, right, new Set<string>(), new Map<string, boolean>());
   };
 
+  if (supportsIndividuals && individualById.size > 0) {
+    const failIndividual = (message: string): never => {
+      throw new OntologyNormalizationError('OWL_INDIVIDUAL_INCONSISTENT', message);
+    };
+    const individualIdsList = [...individualById.keys()].sort(compareText);
+    const individualFind = new UnionFind();
+    for (const [left, right] of normalizedIndividualSameAs) individualFind.union(left, right);
+    const differentAdjacency = new Map<string, Set<string>>();
+    for (const [left, right] of normalizedIndividualDifferentFrom) {
+      const leftSet = differentAdjacency.get(left) ?? new Set<string>();
+      leftSet.add(right);
+      differentAdjacency.set(left, leftSet);
+      const rightSet = differentAdjacency.get(right) ?? new Set<string>();
+      rightSet.add(left);
+      differentAdjacency.set(right, rightSet);
+    }
+    const assertIndividualFindConsistent = (): void => {
+      for (const [left, right] of normalizedIndividualDifferentFrom) {
+        chargeStep();
+        if (individualFind.find(left) === individualFind.find(right)) {
+          failIndividual(`Individual ${left} is both sameAs and differentFrom ${right}.`);
+        }
+      }
+    };
+    assertIndividualFindConsistent();
+    const membersByRep = new Map<string, string[]>();
+    const rebuildMembers = (): void => {
+      membersByRep.clear();
+      for (const id of individualIdsList) {
+        chargeStep();
+        const rep = individualFind.find(id);
+        const members = membersByRep.get(rep) ?? [];
+        members.push(id);
+        membersByRep.set(rep, members);
+      }
+    };
+    rebuildMembers();
+    const groupsExplicitlyDifferent = (left: string, right: string): boolean => {
+      if (left === right) return false;
+      const leftMembers = membersByRep.get(left) ?? [left];
+      const rightMembers = membersByRep.get(right) ?? [right];
+      for (const leftMember of leftMembers) {
+        const neighbors = differentAdjacency.get(leftMember);
+        if (!neighbors) continue;
+        for (const rightMember of rightMembers) {
+          chargeStep();
+          if (neighbors.has(rightMember)) return true;
+        }
+      }
+      return false;
+    };
+    const mergeIndividualGroups = (left: string, right: string): boolean => {
+      const leftRep = individualFind.find(left);
+      const rightRep = individualFind.find(right);
+      if (leftRep === rightRep) return false;
+      if (groupsExplicitlyDifferent(leftRep, rightRep)) {
+        failIndividual(`Key/cardinality axioms require merging individuals that are declared different (${leftRep}, ${rightRep}).`);
+      }
+      individualFind.union(leftRep, rightRep);
+      const mergedRep = individualFind.find(leftRep);
+      const mergedMembers = [
+        ...(membersByRep.get(leftRep) ?? [leftRep]),
+        ...(membersByRep.get(rightRep) ?? [rightRep]),
+      ];
+      membersByRep.delete(leftRep);
+      membersByRep.delete(rightRep);
+      membersByRep.set(mergedRep, mergedRep === leftRep || mergedRep === rightRep
+        ? mergedMembers
+        : mergedMembers);
+      // Rebuild for deterministic grouping after any union.
+      rebuildMembers();
+      assertIndividualFindConsistent();
+      return true;
+    };
+    const baseAssertedTypes = new Map<string, Set<string>>();
+    for (const id of individualIdsList) {
+      baseAssertedTypes.set(id, new Set(individualById.get(id)!.types));
+    }
+    const baseObjectAssertionsByRole = normalizedObjectAssertions.map((assertion) => ({
+      subject: assertion.subject,
+      role: propertyGroupKeyOf.get(assertion.property)!,
+      object: assertion.object,
+    }));
+    if (baseObjectAssertionsByRole.some((assertion) => assertion.role === undefined)) {
+      failIndividual('Object assertion references an unmapped object property role.');
+    }
+    const baseDataAssertionsTyped = normalizedDataAssertions.map((assertion) => ({
+      subject: assertion.subject,
+      property: assertion.property,
+      literal: {
+        value: assertion.value,
+        datatype: assertion.datatype as OntologyDataDatatype,
+      } satisfies OntologyDataLiteral,
+    }));
+    const objectUniversalByOwner = new Map<string, Array<{ role: string; target: string }>>();
+    for (const fact of restrictionFacts) {
+      if (fact.quantifier !== 'all') continue;
+      const entries = objectUniversalByOwner.get(fact.owner) ?? [];
+      entries.push({ role: fact.property, target: fact.target });
+      objectUniversalByOwner.set(fact.owner, entries);
+    }
+    const hasSelfByOwner = new Map<string, string[]>();
+    for (const fact of hasSelfAxioms) {
+      const entries = hasSelfByOwner.get(fact.owner) ?? [];
+      entries.push(fact.role);
+      hasSelfByOwner.set(fact.owner, entries);
+    }
+    const objectHasValueByOwner = new Map<
+      string,
+      Array<{ role: string; individual: string }>
+    >();
+    for (const fact of objectHasValueAxioms) {
+      const entries = objectHasValueByOwner.get(fact.owner) ?? [];
+      entries.push({ role: fact.role, individual: fact.individual });
+      objectHasValueByOwner.set(fact.owner, entries);
+    }
+    const objectCardinalityByOwner = new Map<
+      string,
+      Array<{ role: string; kind: 'min' | 'max' | 'exact'; value: number; target?: string }>
+    >();
+    for (const fact of cardinalityAxioms) {
+      const entries = objectCardinalityByOwner.get(fact.owner) ?? [];
+      entries.push({
+        role: fact.role,
+        kind: fact.kind,
+        value: fact.value,
+        ...(fact.target !== undefined ? { target: fact.target } : {}),
+      });
+      objectCardinalityByOwner.set(fact.owner, entries);
+    }
+    const objectExistentialByOwner = new Map<
+      string,
+      Array<{ role: string; target: string }>
+    >();
+    const pushObjectExistential = (
+      owner: string,
+      role: string,
+      target: string,
+    ): void => {
+      const entries = objectExistentialByOwner.get(owner) ?? [];
+      if (!entries.some((entry) => entry.role === role && entry.target === target)) {
+        entries.push({ role, target });
+      }
+      objectExistentialByOwner.set(owner, entries);
+    };
+    for (const fact of restrictionFacts) {
+      if (fact.quantifier !== 'some') continue;
+      pushObjectExistential(fact.owner, fact.property, fact.target);
+    }
+    for (const fact of cardinalityAxioms) {
+      if (
+        (fact.kind === 'min' || fact.kind === 'exact') &&
+        fact.value > 0 &&
+        fact.target !== undefined
+      ) {
+        pushObjectExistential(fact.owner, fact.role, fact.target);
+      }
+    }
+    const dataExistentialByOwner = new Map<
+      string,
+      Array<{ property: string; datatype: OntologyDataDatatype; minCount: number }>
+    >();
+    const pushDataExistential = (
+      owner: string,
+      property: string,
+      datatype: OntologyDataDatatype,
+      minCount: number,
+    ): void => {
+      const entries = dataExistentialByOwner.get(owner) ?? [];
+      const existing = entries.find(
+        (entry) => entry.property === property && entry.datatype === datatype,
+      );
+      if (existing) {
+        existing.minCount = Math.max(existing.minCount, minCount);
+      } else {
+        entries.push({ property, datatype, minCount });
+      }
+      dataExistentialByOwner.set(owner, entries);
+    };
+    for (const fact of dataRestrictionFacts) {
+      if (fact.quantifier !== 'some') continue;
+      pushDataExistential(fact.owner, fact.property, fact.datatype, 1);
+    }
+    for (const fact of dataCardinalityAxioms) {
+      if (
+        (fact.kind === 'min' || fact.kind === 'exact') &&
+        fact.value > 0 &&
+        fact.datatype !== undefined
+      ) {
+        pushDataExistential(fact.owner, fact.property, fact.datatype, fact.value);
+      }
+    }
+    const dataUniversalByOwner = new Map<
+      string,
+      Array<{ property: string; datatype: OntologyDataDatatype }>
+    >();
+    for (const fact of dataRestrictionFacts) {
+      if (fact.quantifier !== 'all') continue;
+      const entries = dataUniversalByOwner.get(fact.owner) ?? [];
+      entries.push({ property: fact.property, datatype: fact.datatype });
+      dataUniversalByOwner.set(fact.owner, entries);
+    }
+    const dataHasValueByOwner = new Map<
+      string,
+      Array<{ property: string; literal: OntologyDataLiteral }>
+    >();
+    for (const fact of dataHasValueAxioms) {
+      const entries = dataHasValueByOwner.get(fact.owner) ?? [];
+      entries.push({ property: fact.property, literal: fact.literal });
+      dataHasValueByOwner.set(fact.owner, entries);
+    }
+    const dataCardinalityByOwner = new Map<
+      string,
+      Array<{
+        property: string;
+        kind: 'min' | 'max' | 'exact';
+        value: number;
+        datatype?: OntologyDataDatatype;
+      }>
+    >();
+    for (const fact of dataCardinalityAxioms) {
+      const entries = dataCardinalityByOwner.get(fact.owner) ?? [];
+      entries.push({
+        property: fact.property,
+        kind: fact.kind,
+        value: fact.value,
+        ...(fact.datatype !== undefined ? { datatype: fact.datatype } : {}),
+      });
+      dataCardinalityByOwner.set(fact.owner, entries);
+    }
+    const oneOfEquivalenceByOwner = new Map<string, string[][]>();
+    const oneOfConstraintByOwner = new Map<string, string[][]>();
+    const pushOneOf = (
+      map: Map<string, string[][]>,
+      owner: string,
+      individuals: string[],
+    ): void => {
+      const entries = map.get(owner) ?? [];
+      const canonical = [...new Set(individuals)].sort(compareText);
+      const key = canonical.join('\u0000');
+      if (!entries.some((entry) => entry.join('\u0000') === key)) entries.push(canonical);
+      map.set(owner, entries);
+    };
+    for (const entry of normalizedExpressionEquivalences) {
+      if (entry.expression.type !== 'oneOf') continue;
+      pushOneOf(oneOfEquivalenceByOwner, entry.class_id, entry.expression.individuals);
+      pushOneOf(oneOfConstraintByOwner, entry.class_id, entry.expression.individuals);
+    }
+    for (const entry of normalizedSubclassExpressions) {
+      if (entry.expression.type !== 'oneOf') continue;
+      pushOneOf(oneOfConstraintByOwner, entry.class_id, entry.expression.individuals);
+    }
+    let outerRounds = 0;
+    while (true) {
+      outerRounds += 1;
+      if (outerRounds > ONTOLOGY_MAX_INDIVIDUAL_ROUNDS) {
+        throw new OntologyNormalizationError(
+          'OWL_REASONING_BUDGET_EXCEEDED',
+          `Ontology individual reasoning exceeded ${ONTOLOGY_MAX_INDIVIDUAL_ROUNDS} rounds.`,
+        );
+      }
+      rebuildMembers();
+      const groupReps = [...membersByRep.keys()].sort(compareText);
+      const groupIndexByRep = new Map<string, number>(
+        groupReps.map((rep, index) => [rep, index]),
+      );
+      const assertedTypesByGroup = new Map<string, Set<string>>();
+      const typeClosureByGroup = new Map<string, Set<string>>();
+      const edgeMap = new Map<string, { src: string; role: string; dst: string }>([
+      ]);
+      const edgeKey = (src: string, role: string, dst: string): string =>
+        JSON.stringify([src, role, dst]);
+      for (const rep of groupReps) {
+        const types = new Set<string>();
+        for (const member of membersByRep.get(rep) ?? [rep]) {
+          for (const type of baseAssertedTypes.get(member) ?? []) types.add(type);
+        }
+        assertedTypesByGroup.set(rep, types);
+        typeClosureByGroup.set(rep, new Set<string>());
+      }
+      const addGroupType = (rep: string, type: string): boolean => {
+        chargeStep();
+        const types = assertedTypesByGroup.get(rep);
+        if (!types || types.has(type)) return false;
+        types.add(type);
+        return true;
+      };
+      const addGroupEdge = (src: string, role: string, dst: string): boolean => {
+        const key = edgeKey(src, role, dst);
+        if (edgeMap.has(key)) return false;
+        if (edgeMap.size >= ONTOLOGY_MAX_INDIVIDUAL_EDGES) {
+          throw new OntologyNormalizationError(
+            'OWL_REASONING_BUDGET_EXCEEDED',
+            `Ontology individual reasoning exceeded ${ONTOLOGY_MAX_INDIVIDUAL_EDGES} materialized edges.`,
+          );
+        }
+        chargeStep();
+        edgeMap.set(key, { src, role, dst });
+        return true;
+      };
+      const dataFacts = new Map<
+        string,
+        Map<string, Map<string, OntologyDataLiteral>>
+      >();
+      const dataFactCounts = new Map<string, number>();
+      const addGroupDataFact = (rep: string, property: string, literal: OntologyDataLiteral): boolean => {
+        let byProperty = dataFacts.get(rep);
+        if (!byProperty) {
+          byProperty = new Map();
+          dataFacts.set(rep, byProperty);
+        }
+        let byEntry = byProperty.get(property);
+        if (!byEntry) {
+          byEntry = new Map();
+          byProperty.set(property, byEntry);
+        }
+        const entryKey = `${ontologyDataLiteralValueKey(literal)}\u0000${literal.datatype}`;
+        if (byEntry.has(entryKey)) return false;
+        const count = (dataFactCounts.get(rep) ?? 0) + 1;
+        if (count > ONTOLOGY_MAX_DATA_FACTS_PER_CLASS) {
+          throw new OntologyNormalizationError(
+            'OWL_REASONING_BUDGET_EXCEEDED',
+            `Ontology individual reasoning exceeded ${ONTOLOGY_MAX_DATA_FACTS_PER_CLASS} materialized data facts for individual ${rep}.`,
+          );
+        }
+        dataFactCounts.set(rep, count);
+        chargeStep();
+        byEntry.set(entryKey, literal);
+        return true;
+      };
+      for (const axiom of oneOfEquivalenceByOwner) {
+        const [owner, constraints] = axiom;
+        for (const individuals of constraints) {
+          for (const individual of individuals) {
+            addGroupType(individualFind.find(individual), owner);
+          }
+        }
+      }
+      for (const assertion of baseObjectAssertionsByRole) {
+        const src = individualFind.find(assertion.subject);
+        const dst = individualFind.find(assertion.object);
+        addGroupEdge(src, assertion.role, dst);
+      }
+      for (const assertion of baseDataAssertionsTyped) {
+        addGroupDataFact(
+          individualFind.find(assertion.subject),
+          assertion.property,
+          assertion.literal,
+        );
+      }
+      const objectCardinalityBoundsFor = (
+        closure: Set<string>,
+        role: string,
+      ): {
+        minTotalNumeric: number;
+        maxTotal: number;
+        qualifiedMax: Map<string, number>;
+        qualifiedMin: Map<string, number>;
+      } => {
+        let minTotalNumeric = 0;
+        let maxTotal = effectiveRoleCharacteristics.get(role)?.has('functional')
+          ? 1
+          : Number.POSITIVE_INFINITY;
+        const qualifiedMax = new Map<string, number>();
+        const qualifiedMin = new Map<string, number>();
+        for (const type of closure) {
+          for (const card of objectCardinalityByOwner.get(type) ?? []) {
+            if (card.role !== role) continue;
+            chargeStep();
+            if (card.kind === 'min' || card.kind === 'exact') {
+              minTotalNumeric = Math.max(minTotalNumeric, card.value);
+              if (card.target !== undefined && card.value > 0) {
+                qualifiedMin.set(
+                  card.target,
+                  Math.max(qualifiedMin.get(card.target) ?? 0, card.value),
+                );
+              }
+            }
+            if (card.kind === 'max' || card.kind === 'exact') {
+              if (card.target === undefined) {
+                maxTotal = Math.min(maxTotal, card.value);
+              } else {
+                qualifiedMax.set(
+                  card.target,
+                  Math.min(
+                    qualifiedMax.get(card.target) ?? Number.POSITIVE_INFINITY,
+                    card.value,
+                  ),
+                );
+              }
+            }
+          }
+        }
+        return { minTotalNumeric, maxTotal, qualifiedMax, qualifiedMin };
+      };
+      let universalTargetsByGroup = new Map<string, Map<string, string[]>>();
+      let innerRounds = 0;
+      let innerChanged = true;
+      while (innerChanged) {
+        innerChanged = false;
+        innerRounds += 1;
+        if (innerRounds > ONTOLOGY_MAX_INDIVIDUAL_ROUNDS) {
+          throw new OntologyNormalizationError(
+            'OWL_REASONING_BUDGET_EXCEEDED',
+            'Ontology individual closure exceeded the bounded round limit.',
+          );
+        }
+        for (const rep of groupReps) {
+          chargeStep();
+          const closure = new Set<string>();
+          for (const type of assertedTypesByGroup.get(rep) ?? []) {
+            const typeAncestors = ancestorSets.get(type);
+            if (!typeAncestors) {
+              throw new OntologyNormalizationError(
+                'OWL_INDIVIDUAL_INCONSISTENT',
+                `Individual ${rep} references an internal class not in the normalized graph: ${type}.`,
+              );
+            }
+            for (const ancestor of typeAncestors) {
+              chargeStep();
+              closure.add(ancestor);
+            }
+          }
+          typeClosureByGroup.set(rep, closure);
+        }
+        universalTargetsByGroup = new Map<string, Map<string, string[]>>();
+        for (const rep of groupReps) {
+          const closure = typeClosureByGroup.get(rep)!;
+          const byRole = new Map<string, Set<string>>();
+          for (const type of closure) {
+            for (const universal of objectUniversalByOwner.get(type) ?? []) {
+              for (const role of roleSubRolesOf.get(universal.role) ?? [universal.role]) {
+                const targets = byRole.get(role) ?? new Set<string>();
+                targets.add(universal.target);
+                byRole.set(role, targets);
+              }
+            }
+          }
+          universalTargetsByGroup.set(
+            rep,
+            new Map(
+              [...byRole.entries()].map(([role, targets]) => [
+                role,
+                [...targets].sort(compareText),
+              ]),
+            ),
+          );
+        }
+        for (const rep of groupReps) {
+          for (const role of allRoles) {
+            if (effectiveRoleCharacteristics.get(role)?.has('reflexive') !== true) continue;
+            chargeStep();
+            if (addGroupEdge(rep, role, rep)) innerChanged = true;
+          }
+        }
+        const edgesSnapshot = [...edgeMap.values()];
+        for (const edge of edgesSnapshot) {
+          chargeStep();
+          for (const superRole of roleSuperClosure.get(edge.role) ?? [edge.role]) {
+            chargeStep();
+            if (addGroupEdge(edge.src, superRole, edge.dst)) innerChanged = true;
+          }
+          const inverse = invRole.get(edge.role)!;
+          if (addGroupEdge(edge.dst, inverse, edge.src)) innerChanged = true;
+          for (const domain of roleEffectiveDomains.get(edge.role) ?? []) {
+            chargeStep();
+            if (addGroupType(edge.src, domain)) innerChanged = true;
+          }
+          for (const range of roleEffectiveRanges.get(edge.role) ?? []) {
+            chargeStep();
+            if (addGroupType(edge.dst, range)) innerChanged = true;
+          }
+          for (const universalTarget of universalTargetsByGroup.get(edge.src)?.get(edge.role) ?? []) {
+            chargeStep();
+            if (addGroupType(edge.dst, universalTarget)) innerChanged = true;
+          }
+          if (effectiveRoleCharacteristics.get(edge.role)?.has('transitive')) {
+            for (const second of edgesSnapshot) {
+              chargeStep();
+              if (second.src !== edge.dst || second.role !== edge.role) continue;
+              if (addGroupEdge(edge.src, edge.role, second.dst)) innerChanged = true;
+            }
+          }
+        }
+        for (const chain of propertyChainReasoningAxioms) {
+          for (const source of groupReps) {
+            chargeStep();
+            let frontier = new Set<string>([source]);
+            let possible = true;
+            for (const role of chain.roles) {
+              chargeStep();
+              const next = new Set<string>();
+              for (const current of frontier) {
+                for (const edge of edgesSnapshot) {
+                  chargeStep();
+                  if (edge.src === current && edge.role === role) next.add(edge.dst);
+                }
+              }
+              frontier = next;
+              if (frontier.size === 0) {
+                possible = false;
+                break;
+              }
+            }
+            if (!possible) continue;
+            for (const target of [...frontier].sort(compareText)) {
+              chargeStep();
+              if (addGroupEdge(source, chain.subjectRole, target)) innerChanged = true;
+            }
+          }
+        }
+        for (const rep of groupReps) {
+          const closure = typeClosureByGroup.get(rep)!;
+          const repOutgoing = new Map<string, Set<string>>();
+          for (const edge of edgesSnapshot) {
+            if (edge.src !== rep) continue;
+            const targets = repOutgoing.get(edge.role) ?? new Set<string>();
+            targets.add(edge.dst);
+            repOutgoing.set(edge.role, targets);
+          }
+          for (const type of closure) {
+            for (const role of hasSelfByOwner.get(type) ?? []) {
+              chargeStep();
+              if (addGroupEdge(rep, role, rep)) innerChanged = true;
+            }
+            for (const fact of objectHasValueByOwner.get(type) ?? []) {
+              chargeStep();
+              const targetRep = individualFind.find(fact.individual);
+              if (addGroupEdge(rep, fact.role, targetRep)) innerChanged = true;
+            }
+            for (const fact of dataHasValueByOwner.get(type) ?? []) {
+              chargeStep();
+              for (const property of dataPropertySuperClosure.get(fact.property) ?? [
+                fact.property,
+              ]) {
+                if (addGroupDataFact(rep, property, fact.literal)) innerChanged = true;
+                for (const domain of dataPropertyEffectiveDomains.get(property) ?? []) {
+                  if (addGroupType(rep, domain)) innerChanged = true;
+                }
+              }
+            }
+          }
+          for (const fact of objectHasValueReverseEquivalences) {
+            chargeStep();
+            const targetRep = individualFind.find(fact.individual);
+            if (repOutgoing.get(fact.role)?.has(targetRep) === true) {
+              if (addGroupType(rep, fact.owner)) innerChanged = true;
+            }
+          }
+          for (const type of closure) {
+            for (const existential of objectExistentialByOwner.get(type) ?? []) {
+              chargeStep();
+              const bounds = objectCardinalityBoundsFor(closure, existential.role);
+              if (bounds.maxTotal !== 1) continue;
+              const targetGroups = [...(repOutgoing.get(existential.role) ?? new Set<string>())];
+              if (targetGroups.length !== 1) continue;
+              if (addGroupType(targetGroups[0]!, existential.target)) innerChanged = true;
+            }
+          }
+          for (const [property, entries] of dataFacts.get(rep) ?? []) {
+            for (const literal of entries.values()) {
+              chargeStep();
+              for (const superProperty of dataPropertySuperClosure.get(property) ?? [
+                property,
+              ]) {
+                if (addGroupDataFact(rep, superProperty, literal)) innerChanged = true;
+              }
+              for (const domain of dataPropertyEffectiveDomains.get(property) ?? []) {
+                if (addGroupType(rep, domain)) innerChanged = true;
+              }
+            }
+          }
+        }
+      }
+      // Recompute final closures after inner closure stabilizes.
+      for (const rep of groupReps) {
+        chargeStep();
+        const closure = new Set<string>();
+        for (const type of assertedTypesByGroup.get(rep) ?? []) {
+          for (const ancestor of ancestorSets.get(type) ?? []) {
+            chargeStep();
+            closure.add(ancestor);
+          }
+        }
+        typeClosureByGroup.set(rep, closure);
+      }
+      const edges = [...edgeMap.values()];
+      const outgoingByGroup = new Map<string, Map<string, Set<string>>>();
+      for (const rep of groupReps) outgoingByGroup.set(rep, new Map());
+      for (const edge of edges) {
+        chargeStep();
+        const byRole = outgoingByGroup.get(edge.src) ?? new Map<string, Set<string>>();
+        const targets = byRole.get(edge.role) ?? new Set<string>();
+        targets.add(edge.dst);
+        byRole.set(edge.role, targets);
+        outgoingByGroup.set(edge.src, byRole);
+      }
+      const groupCanMerge = (left: string, right: string): boolean => {
+        if (left === right) return true;
+        if (groupsExplicitlyDifferent(left, right)) return false;
+        const leftTypes = assertedTypesByGroup.get(left) ?? new Set<string>();
+        const rightTypes = assertedTypesByGroup.get(right) ?? new Set<string>();
+        for (const type of [...leftTypes, ...rightTypes]) {
+          chargeStep();
+          if (unsatisfiableReasons.has(type) || incompatibility(type, type).conflict) {
+            return false;
+          }
+        }
+        for (const leftType of leftTypes) {
+          for (const rightType of rightTypes) {
+            chargeStep();
+            if (incompatibility(leftType, rightType).conflict) return false;
+          }
+        }
+        return true;
+      };
+      const forcedDistinctCount = (targets: string[]): number => {
+        const selected: string[] = [];
+        for (const target of [...new Set(targets)].sort(compareText)) {
+          chargeStep();
+          if (selected.every((other) => !groupCanMerge(target, other))) {
+            selected.push(target);
+          }
+        }
+        return selected.length;
+      };
+      // Type compatibility per individual group.
+      for (const rep of groupReps) {
+        const types = [...(assertedTypesByGroup.get(rep) ?? new Set<string>())].sort(compareText);
+        for (let index = 0; index < types.length; index += 1) {
+          chargeStep();
+          if (
+            unsatisfiableReasons.has(types[index]!) ||
+            incompatibility(types[index]!, types[index]!).conflict
+          ) {
+            failIndividual(
+              `Individual ${rep} is typed with an unsatisfiable class: ${types[index]}`,
+            );
+          }
+          for (let other = index + 1; other < types.length; other += 1) {
+            chargeStep();
+            if (incompatibility(types[index]!, types[other]!).conflict) {
+              failIndividual(
+                `Individual ${rep} is typed with incompatible classes ${types[index]} and ${types[other]}.`,
+              );
+            }
+          }
+        }
+      }
+      // Object edge consistency and forced merges.
+      for (const edge of edges) {
+        chargeStep();
+        if (emptyRoles.has(edge.role)) {
+          failIndividual(
+            `Individual assertion uses empty property role ${roleDisplayName(edge.role)}.`,
+          );
+        }
+        const chars = effectiveRoleCharacteristics.get(edge.role);
+        if (edge.src === edge.dst && (chars?.has('irreflexive') || chars?.has('asymmetric'))) {
+          failIndividual(
+            `Individual ${edge.src} has a self-edge on asymmetric/irreflexive role ${roleDisplayName(edge.role)}.`,
+          );
+        }
+        for (const neighbor of [...(disjointAdjacency.get(edge.role) ?? [])].sort(compareText)) {
+          chargeStep();
+          if (edgeMap.has(edgeKey(edge.src, neighbor, edge.dst))) {
+            failIndividual(
+              `Individual assertion has a pair in disjoint property roles ${roleDisplayName(edge.role)} and ${roleDisplayName(neighbor)}.`,
+            );
+          }
+        }
+      }
+      // Functional/inverse-functional edge merging.
+      let mergedThisRound = false;
+      for (const edge of edges) {
+        chargeStep();
+        const chars = effectiveRoleCharacteristics.get(edge.role);
+        if (chars?.has('functional')) {
+          const targets = [...(outgoingByGroup.get(edge.src)?.get(edge.role) ?? new Set<string>())].sort(compareText);
+          for (let index = 1; index < targets.length; index += 1) {
+            if (!outgoingByGroup.get(edge.src)?.get(edge.role)?.has(targets[index]!)) continue;
+            const baseTarget = individualFind.find(targets[0]!);
+            const otherTarget = individualFind.find(targets[index]!);
+            if (baseTarget === otherTarget) continue;
+            if (!groupCanMerge(baseTarget, otherTarget)) {
+              failIndividual(
+                `Functional property ${roleDisplayName(edge.role)} connects individual ${edge.src} to distinct/incompatible values.`,
+              );
+            }
+            mergeIndividualGroups(baseTarget, otherTarget);
+            mergedThisRound = true;
+            break;
+          }
+          if (mergedThisRound) break;
+        }
+        if (chars?.has('inverse_functional')) {
+          const sameTarget: typeof edges = [];
+          for (const candidate of edges) {
+            chargeStep();
+            if (candidate.role === edge.role && candidate.dst === edge.dst) {
+              sameTarget.push(candidate);
+            }
+          }
+          const sources = [...new Set(sameTarget.map((candidate) => candidate.src))].sort(compareText);
+          for (let index = 1; index < sources.length; index += 1) {
+            const baseSource = individualFind.find(sources[0]!);
+            const otherSource = individualFind.find(sources[index]!);
+            if (baseSource === otherSource) continue;
+            if (!groupCanMerge(baseSource, otherSource)) {
+              failIndividual(
+                `Inverse-functional property ${roleDisplayName(edge.role)} links distinct/incompatible subjects to one value.`,
+              );
+            }
+            mergeIndividualGroups(baseSource, otherSource);
+            mergedThisRound = true;
+            break;
+          }
+          if (mergedThisRound) break;
+        }
+      }
+      if (mergedThisRound) continue;
+      const groupCompatibleWithClass = (rep: string, targetClass: string): boolean => {
+        if (unsatisfiableReasons.has(targetClass)) return false;
+        if (incompatibility(targetClass, targetClass).conflict) return false;
+        if (typeClosureByGroup.get(rep)?.has(targetClass) === true) return true;
+        for (const type of assertedTypesByGroup.get(rep) ?? []) {
+          chargeStep();
+          if (incompatibility(type, targetClass).conflict) return false;
+        }
+        return true;
+      };
+      // Object/property class cardinality constraints per individual group.
+      for (const rep of groupReps) {
+        if (mergedThisRound) break;
+        const closure = typeClosureByGroup.get(rep)!;
+        const outgoing = outgoingByGroup.get(rep) ?? new Map<string, Set<string>>();
+        const roles = new Set<string>(outgoing.keys());
+        for (const type of closure) {
+          for (const card of objectCardinalityByOwner.get(type) ?? []) {
+            roles.add(card.role);
+          }
+        }
+        for (const role of [...roles].sort(compareText)) {
+          chargeStep();
+          const targets = [...(outgoing.get(role) ?? new Set<string>())].sort(compareText);
+          const bounds = objectCardinalityBoundsFor(closure, role);
+          const { minTotalNumeric, maxTotal, qualifiedMax, qualifiedMin } = bounds;
+          if (minTotalNumeric > maxTotal) {
+            failIndividual(
+              `Individual ${rep} violates cardinality bounds on role ${roleDisplayName(role)}: requires at least ${minTotalNumeric} but allows at most ${maxTotal}.`,
+            );
+          }
+          if (targets.length === 0) {
+            if (minTotalNumeric > 0 && emptyRoles.has(role)) {
+              failIndividual(
+                `Individual ${rep} requires a value on empty property role ${roleDisplayName(role)}.`,
+              );
+            }
+            continue;
+          }
+          if (emptyRoles.has(role)) {
+            failIndividual(
+              `Individual ${rep} has ${roleDisplayName(role)} values on an empty property role.`,
+            );
+          }
+          if (maxTotal === 0) {
+            failIndividual(
+              `Individual ${rep} has ${roleDisplayName(role)} values but is restricted to max cardinality 0.`,
+            );
+          }
+          if (maxTotal === 1 && targets.length > 1) {
+            for (let index = 1; index < targets.length; index += 1) {
+              const baseTarget = individualFind.find(targets[0]!);
+              const otherTarget = individualFind.find(targets[index]!);
+              if (baseTarget === otherTarget) continue;
+              if (!groupCanMerge(baseTarget, otherTarget)) {
+                failIndividual(
+                  `Individual ${rep} has distinct/incompatible ${roleDisplayName(role)} values under max cardinality 1.`,
+                );
+              }
+              mergeIndividualGroups(baseTarget, otherTarget);
+              mergedThisRound = true;
+              break;
+            }
+            if (mergedThisRound) break;
+          }
+          if (Number.isFinite(maxTotal) && maxTotal > 1) {
+            const selected: string[] = [];
+            for (const target of targets) {
+              chargeStep();
+              if (selected.every((other) => !groupCanMerge(target, other))) {
+                selected.push(target);
+              }
+            }
+            if (selected.length > maxTotal) {
+              failIndividual(
+                `Individual ${rep} violates max cardinality ${maxTotal} on role ${roleDisplayName(role)} with at least ${selected.length} distinct values.`,
+              );
+            }
+          }
+          for (const [targetClass, maxValue] of [...qualifiedMax.entries()].sort((a, b) =>
+            compareText(a[0], b[0]),
+          )) {
+            const inTarget = targets.filter((target) =>
+              typeClosureByGroup.get(target)?.has(targetClass),
+            );
+            if (inTarget.length === 0) continue;
+            if (maxValue === 0) {
+              failIndividual(
+                `Individual ${rep} violates qualified max cardinality 0 on role ${roleDisplayName(role)} and class ${targetClass}.`,
+              );
+            }
+            if (maxValue === 1 && inTarget.length > 1) {
+              const baseTarget = individualFind.find(inTarget[0]!);
+              const otherTarget = individualFind.find(inTarget[1]!);
+              if (baseTarget !== otherTarget) {
+                if (!groupCanMerge(baseTarget, otherTarget)) {
+                  failIndividual(
+                    `Individual ${rep} violates qualified max cardinality 1 on role ${roleDisplayName(role)} and class ${targetClass}.`,
+                  );
+                }
+                mergeIndividualGroups(baseTarget, otherTarget);
+                mergedThisRound = true;
+                break;
+              }
+            }
+            if (mergedThisRound) break;
+            if (maxValue > 1) {
+              const selected: string[] = [];
+              for (const target of inTarget) {
+                chargeStep();
+                if (selected.every((other) => !groupCanMerge(target, other))) {
+                  selected.push(target);
+                }
+              }
+              if (selected.length > maxValue) {
+                failIndividual(
+                  `Individual ${rep} violates qualified max cardinality ${maxValue} on role ${roleDisplayName(role)} and class ${targetClass}.`,
+                );
+              }
+            }
+          }
+          if (mergedThisRound) break;
+          for (const [targetClass, minValue] of [...qualifiedMin.entries()].sort((a, b) =>
+            compareText(a[0], b[0]),
+          )) {
+            if (minValue <= 0) continue;
+            if (Number.isFinite(maxTotal)) {
+              const compatibleCount = targets.filter((target) =>
+                groupCompatibleWithClass(target, targetClass),
+              ).length;
+              const newNeeded = Math.max(0, minValue - compatibleCount);
+              const freeOptimistic = Math.max(0, maxTotal - forcedDistinctCount(targets));
+              if (newNeeded > freeOptimistic) {
+                failIndividual(
+                  `Individual ${rep} violates qualified min cardinality ${minValue} on role ${roleDisplayName(role)} and class ${targetClass}: cardinality bound leaves no room for enough compatible values.`,
+                );
+              }
+            }
+          }
+          if (mergedThisRound) break;
+        }
+      }
+      if (mergedThisRound) continue;
+      // Object existential restriction consistency per individual group.
+      for (const rep of groupReps) {
+        const closure = typeClosureByGroup.get(rep)!;
+        const outgoing = outgoingByGroup.get(rep) ?? new Map<string, Set<string>>();
+        for (const type of closure) {
+          for (const existential of objectExistentialByOwner.get(type) ?? []) {
+            chargeStep();
+            const role = existential.role;
+            const target = existential.target;
+            if (emptyRoles.has(role)) {
+              failIndividual(
+                `Individual ${rep} has an existential restriction on empty property role ${roleDisplayName(role)}.`,
+              );
+            }
+            if (
+              unsatisfiableReasons.has(target) ||
+              incompatibility(target, target).conflict
+            ) {
+              failIndividual(
+                `Individual ${rep} has an existential restriction targeting an unsatisfiable class ${target}.`,
+              );
+            }
+            const constraints = [
+              ...new Set([
+                ...(roleEffectiveRanges.get(role) ?? []),
+                ...(universalTargetsByGroup.get(rep)?.get(role) ?? []),
+              ]),
+            ].sort(compareText);
+            for (const constraint of constraints) {
+              chargeStep();
+              if (
+                unsatisfiableReasons.has(constraint) ||
+                incompatibility(constraint, constraint).conflict ||
+                incompatibility(target, constraint).conflict
+              ) {
+                failIndividual(
+                  `Individual ${rep} has an existential restriction on ${roleDisplayName(role)} incompatible with role constraint ${constraint}.`,
+                );
+              }
+            }
+            for (let leftIndex = 0; leftIndex < constraints.length; leftIndex += 1) {
+              for (
+                let rightIndex = leftIndex + 1;
+                rightIndex < constraints.length;
+                rightIndex += 1
+              ) {
+                chargeStep();
+                if (
+                  incompatibility(constraints[leftIndex]!, constraints[rightIndex]!).conflict
+                ) {
+                  failIndividual(
+                    `Individual ${rep} has incompatible role constraints ${constraints[leftIndex]} and ${constraints[rightIndex]} on ${roleDisplayName(role)}.`,
+                  );
+                }
+              }
+            }
+            const bounds = objectCardinalityBoundsFor(closure, role);
+            if (bounds.maxTotal === 0) {
+              failIndividual(
+                `Individual ${rep} has an existential restriction on ${roleDisplayName(role)} but max cardinality is 0.`,
+              );
+            }
+            for (const [targetClass, maxValue] of bounds.qualifiedMax) {
+              if (
+                maxValue === 0 &&
+                (ancestorSets.get(target)?.has(targetClass) ?? false)
+              ) {
+                failIndividual(
+                  `Individual ${rep} has an existential restriction on ${roleDisplayName(role)} targeting ${target}, which is within qualified max cardinality 0 for ${targetClass}.`,
+                );
+              }
+            }
+            const targets = [...(outgoing.get(role) ?? new Set<string>())].sort(compareText);
+            if (
+              Number.isFinite(bounds.maxTotal) &&
+              forcedDistinctCount(targets) >= bounds.maxTotal &&
+              !targets.some((value) => groupCompatibleWithClass(value, target))
+            ) {
+              failIndividual(
+                `Individual ${rep} has an existential restriction on ${roleDisplayName(role)} targeting ${target}, but its existing values are incompatible and cardinality leaves no room for another value.`,
+              );
+            }
+          }
+        }
+      }
+      // Data fact range/universal/cardinality consistency per individual group.
+      for (const rep of groupReps) {
+        const closure = typeClosureByGroup.get(rep)!;
+        const dataByProperty = dataFacts.get(rep) ?? new Map<string, Map<string, OntologyDataLiteral>>();
+        const properties = new Set<string>(dataByProperty.keys());
+        for (const type of closure) {
+          for (const card of dataCardinalityByOwner.get(type) ?? []) {
+            properties.add(card.property);
+          }
+          for (const existential of dataExistentialByOwner.get(type) ?? []) {
+            properties.add(existential.property);
+          }
+        }
+        for (const property of [...properties].sort(compareText)) {
+          chargeStep();
+          const entries = dataByProperty.get(property) ?? new Map<string, OntologyDataLiteral>();
+          const literals = [...entries.values()];
+          const universalConstraints = new Set<OntologyDataDatatype>();
+          for (const type of closure) {
+            for (const universal of dataUniversalByOwner.get(type) ?? []) {
+              chargeStep();
+              if (
+                (dataPropertySuperClosure.get(property) ?? new Set([property])).has(
+                  universal.property,
+                )
+              ) {
+                universalConstraints.add(universal.datatype);
+              }
+            }
+          }
+          const propertyConstraints = [
+            ...new Set([
+              ...(dataPropertyEffectiveRangeConstraints.get(property) ?? []),
+              ...universalConstraints,
+            ]),
+          ].sort(compareText);
+          for (const literal of literals) {
+            chargeStep();
+            for (const datatype of dataPropertyEffectiveRangeConstraints.get(property) ?? []) {
+              chargeStep();
+              if (!ontologyLiteralSatisfiesDatatype(literal, datatype)) {
+                failIndividual(
+                  `Individual ${rep} has data property ${property} value incompatible with its effective range (${datatype}).`,
+                );
+              }
+            }
+            for (const type of closure) {
+              for (const universal of dataUniversalByOwner.get(type) ?? []) {
+                chargeStep();
+                if (
+                  !(dataPropertySuperClosure.get(property) ?? new Set([property])).has(
+                    universal.property,
+                  )
+                ) {
+                  continue;
+                }
+                if (!ontologyLiteralSatisfiesDatatype(literal, universal.datatype)) {
+                  failIndividual(
+                    `Individual ${rep} has data property ${property} value incompatible with universal datatype ${universal.datatype}.`,
+                  );
+                }
+              }
+            }
+          }
+          let minTotalNumeric = 0;
+          let maxTotal = dataPropertyEffectiveFunctional.get(property) === true
+            ? 1
+            : Number.POSITIVE_INFINITY;
+          const qualifiedMax = new Map<OntologyDataDatatype, number>();
+          const qualifiedMin = new Map<OntologyDataDatatype, number>();
+          for (const type of closure) {
+            for (const card of dataCardinalityByOwner.get(type) ?? []) {
+              if (card.property !== property) continue;
+              if (card.kind === 'min' || card.kind === 'exact') {
+                minTotalNumeric = Math.max(minTotalNumeric, card.value);
+                if (card.datatype !== undefined && card.value > 0) {
+                  qualifiedMin.set(
+                    card.datatype,
+                    Math.max(qualifiedMin.get(card.datatype) ?? 0, card.value),
+                  );
+                }
+              }
+              if (card.kind !== 'max' && card.kind !== 'exact') continue;
+              if (card.datatype === undefined) maxTotal = Math.min(maxTotal, card.value);
+              else {
+                qualifiedMax.set(
+                  card.datatype,
+                  Math.min(
+                    qualifiedMax.get(card.datatype) ?? Number.POSITIVE_INFINITY,
+                    card.value,
+                  ),
+                );
+              }
+            }
+          }
+          if (minTotalNumeric > maxTotal) {
+            failIndividual(
+              `Individual ${rep} violates data cardinality bounds on property ${property}: requires at least ${minTotalNumeric} but allows at most ${maxTotal}.`,
+            );
+          }
+          if (literals.length > 0 && maxTotal === 0) {
+            failIndividual(
+              `Individual ${rep} has data property ${property} values but max cardinality is 0.`,
+            );
+          }
+          const distinctValueKeys = new Set(
+            literals.map((literal) => ontologyDataLiteralValueKey(literal)),
+          );
+          if (distinctValueKeys.size > maxTotal) {
+            failIndividual(
+              `Individual ${rep} violates max data cardinality ${maxTotal} for property ${property} with ${distinctValueKeys.size} distinct values.`,
+            );
+          }
+          for (const [datatype, maxValue] of [...qualifiedMax.entries()].sort((a, b) =>
+            compareText(a[0], b[0]),
+          )) {
+            const inType = new Map<string, OntologyDataLiteral>();
+            for (const literal of literals) {
+              chargeStep();
+              if (!ontologyLiteralSatisfiesDatatype(literal, datatype)) continue;
+              inType.set(ontologyDataLiteralValueKey(literal), literal);
+            }
+            if (inType.size > maxValue) {
+              failIndividual(
+                `Individual ${rep} violates qualified max data cardinality ${maxValue} for property ${property} and datatype ${datatype}.`,
+              );
+            }
+          }
+          const requiredMinimums = new Map<OntologyDataDatatype, number>(qualifiedMin);
+          for (const type of closure) {
+            for (const existential of dataExistentialByOwner.get(type) ?? []) {
+              if (existential.property !== property) continue;
+              chargeStep();
+              requiredMinimums.set(
+                existential.datatype,
+                Math.max(
+                  requiredMinimums.get(existential.datatype) ?? 0,
+                  existential.minCount,
+                ),
+              );
+            }
+          }
+          if (Number.isFinite(maxTotal) && requiredMinimums.size > 0) {
+            const literalsByValue = new Map<string, OntologyDataLiteral[]>();
+            for (const literal of literals) {
+              chargeStep();
+              const key = ontologyDataLiteralValueKey(literal);
+              const existing = literalsByValue.get(key) ?? [];
+              existing.push(literal);
+              literalsByValue.set(key, existing);
+            }
+            const countSatisfying = (datatype: OntologyDataDatatype): number => {
+              let count = 0;
+              for (const values of literalsByValue.values()) {
+                chargeStep();
+                if (values.some((literal) => ontologyLiteralSatisfiesDatatype(literal, datatype))) {
+                  count += 1;
+                }
+              }
+              return count;
+            };
+            const requiredFor = (datatype: OntologyDataDatatype): number =>
+              requiredMinimums.get(datatype) ?? 0;
+            const newString = Math.max(
+              0,
+              requiredFor(XSD_STRING_DATATYPE) - countSatisfying(XSD_STRING_DATATYPE),
+            );
+            const newBoolean = Math.max(
+              0,
+              requiredFor(XSD_BOOLEAN_DATATYPE) - countSatisfying(XSD_BOOLEAN_DATATYPE),
+            );
+            const newInteger = Math.max(
+              0,
+              requiredFor(XSD_INTEGER_DATATYPE) - countSatisfying(XSD_INTEGER_DATATYPE),
+            );
+            const newDecimal = Math.max(
+              0,
+              requiredFor(XSD_DECIMAL_DATATYPE) - countSatisfying(XSD_DECIMAL_DATATYPE),
+            );
+            const newValuesNeeded =
+              newString + newBoolean + Math.max(newInteger, newDecimal);
+            const freeSlots = Math.max(0, maxTotal - distinctValueKeys.size);
+            if (newValuesNeeded > freeSlots) {
+              failIndividual(
+                `Individual ${rep} requires at least ${newValuesNeeded} additional distinct data values for property ${property} across disjoint datatype families, but only ${freeSlots} cardinality slot(s) remain.`,
+              );
+            }
+          }
+          for (const [datatype, minCount] of [...requiredMinimums.entries()].sort((a, b) =>
+            compareText(a[0], b[0]),
+          )) {
+            chargeStep();
+            if (minCount <= 0) continue;
+            if (
+              ontologyDatatypeIntersection([datatype, ...propertyConstraints]) === null
+            ) {
+              failIndividual(
+                `Individual ${rep} requires a ${datatype} value for data property ${property} incompatible with its effective range/universal constraints.`,
+              );
+            }
+            const existingSatisfying = new Set<string>();
+            for (const literal of literals) {
+              chargeStep();
+              if (ontologyLiteralSatisfiesDatatype(literal, datatype)) {
+                existingSatisfying.add(ontologyDataLiteralValueKey(literal));
+              }
+            }
+            if (Number.isFinite(maxTotal)) {
+              const available =
+                existingSatisfying.size +
+                Math.max(0, maxTotal - distinctValueKeys.size);
+              if (available < minCount) {
+                failIndividual(
+                  `Individual ${rep} requires at least ${minCount} distinct ${datatype} values for data property ${property} but its cardinality/values allow at most ${available}.`,
+                );
+              }
+            }
+          }
+        }
+      }
+      // OneOf membership constraints and forced merges/inconsistencies.
+      for (const rep of groupReps) {
+        const closure = typeClosureByGroup.get(rep)!;
+        for (const type of closure) {
+          for (const members of oneOfConstraintByOwner.get(type) ?? []) {
+            chargeStep();
+            const memberGroups = [...new Set(members.map((individual) => individualFind.find(individual)))].sort(compareText);
+            if (memberGroups.includes(rep)) continue;
+            const possible = memberGroups.filter((member) => groupCanMerge(rep, member));
+            if (possible.length === 0) {
+              failIndividual(
+                `Individual ${rep} is typed with ${type} but cannot equal any enumerated individual.`,
+              );
+            }
+            if (memberGroups.length === 1) {
+              mergeIndividualGroups(rep, memberGroups[0]!);
+              mergedThisRound = true;
+              break;
+            }
+          }
+          if (mergedThisRound) break;
+        }
+        if (mergedThisRound) break;
+      }
+      if (mergedThisRound) continue;
+      // Class key inference/consistency.
+      const dataEntriesForProperty = (
+        map: Map<string, Map<string, OntologyDataLiteral>> | undefined,
+        property: string,
+      ): Array<[string, OntologyDataLiteral]> =>
+        [...(map?.get(property) ?? new Map<string, OntologyDataLiteral>()).entries()];
+      for (const keyAxiom of normalizedClassKeys) {
+        const members = groupReps.filter((rep) =>
+          typeClosureByGroup.get(rep)?.has(keyAxiom.class_id),
+        );
+        if (members.length < 2) continue;
+        const valuesByGroup = new Map<
+          string,
+          Map<string, { objectGroups: Set<string>; dataValues: Set<string> }>
+        >();
+        for (const rep of members) {
+          chargeStep();
+          const perProperty = new Map<
+            string,
+            { objectGroups: Set<string>; dataValues: Set<string> }
+          >();
+          for (const property of keyAxiom.properties) {
+            if (dataPropertyIds.has(property)) {
+              const dataValues = new Set<string>();
+              for (const [, literal] of dataEntriesForProperty(dataFacts.get(rep), property)) {
+                chargeStep();
+                dataValues.add(ontologyDataLiteralValueKey(literal));
+              }
+              perProperty.set(property, { objectGroups: new Set(), dataValues });
+            } else {
+              const role = propertyGroupKeyOf.get(property);
+              if (!role) continue;
+              const objectGroups = new Set<string>();
+              for (const target of outgoingByGroup.get(rep)?.get(role) ?? []) {
+                chargeStep();
+                objectGroups.add(individualFind.find(target));
+              }
+              perProperty.set(property, { objectGroups, dataValues: new Set() });
+            }
+          }
+          valuesByGroup.set(rep, perProperty);
+        }
+        for (let leftIndex = 0; leftIndex < members.length; leftIndex += 1) {
+          for (let rightIndex = leftIndex + 1; rightIndex < members.length; rightIndex += 1) {
+            chargeStep();
+            const left = members[leftIndex]!;
+            const right = members[rightIndex]!;
+            if (left === right) continue;
+            let matches = true;
+            for (const property of keyAxiom.properties) {
+              const leftValues = valuesByGroup.get(left)?.get(property);
+              const rightValues = valuesByGroup.get(right)?.get(property);
+              if (!leftValues || !rightValues) {
+                matches = false;
+                break;
+              }
+              if (dataPropertyIds.has(property)) {
+                if (leftValues.dataValues.size === 0 || rightValues.dataValues.size === 0) {
+                  matches = false;
+                  break;
+                }
+                let common = false;
+                for (const value of leftValues.dataValues) {
+                  chargeStep();
+                  if (rightValues.dataValues.has(value)) {
+                    common = true;
+                    break;
+                  }
+                }
+                if (!common) {
+                  matches = false;
+                  break;
+                }
+              } else {
+                if (leftValues.objectGroups.size === 0 || rightValues.objectGroups.size === 0) {
+                  matches = false;
+                  break;
+                }
+                let common = false;
+                for (const value of leftValues.objectGroups) {
+                  chargeStep();
+                  if (rightValues.objectGroups.has(value)) {
+                    common = true;
+                    break;
+                  }
+                }
+                if (!common) {
+                  matches = false;
+                  break;
+                }
+              }
+            }
+            if (!matches) continue;
+            if (!groupCanMerge(left, right)) {
+              failIndividual(
+                `Class key on ${keyAxiom.class_id} forces distinct/incompatible individuals ${left} and ${right} to be equal.`,
+              );
+            }
+            mergeIndividualGroups(left, right);
+            mergedThisRound = true;
+            break;
+          }
+          if (mergedThisRound) break;
+        }
+        if (mergedThisRound) break;
+      }
+      if (mergedThisRound) continue;
+      break;
+    }
+  }
+
   let outputConcepts = normalizedConcepts;
   let outputDirectParentsRecord: Record<string, string[]> = Object.fromEntries(
     ids.map((id) => [id, [...(directParents.get(id) ?? [])]]),
@@ -4050,6 +6122,14 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         0,
       )
     : 0;
+  const normalizedIndividuals: NormalizedOntologyIndividual[] = supportsIndividuals
+    ? [...individualById.values()]
+        .map((individual) => ({
+          id: individual.id,
+          types: [...individual.types].sort(compareText),
+        }))
+        .sort((left, right) => compareText(left.id, right.id))
+    : [];
   return {
     reasoning_profile: reasoningProfile,
     kind: document.kind,
@@ -4057,6 +6137,16 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     equivalences: outputEquivalenceEntries,
     subclass_expressions: outputSubclassExpressions,
     properties: normalizedProperties,
+    ...(supportsIndividuals
+      ? {
+          individuals: normalizedIndividuals,
+          individual_same_as: normalizedIndividualSameAs,
+          individual_different_from: normalizedIndividualDifferentFrom,
+          object_property_assertions: normalizedObjectAssertions,
+          data_property_assertions: normalizedDataAssertions,
+          class_keys: normalizedClassKeys,
+        }
+      : {}),
     imports: [...new Set((document.imports ?? []).map(formatOntologyImportRef))].sort(compareText),
     equivalence_groups: publicEquivalenceGroups,
     direct_parents: outputDirectParentsRecord,
@@ -4077,6 +6167,14 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         ? {
             properties: normalizedProperties.length,
             property_restrictions: propertyRestrictionCount,
+          }
+        : {}),
+      ...(supportsIndividuals
+        ? {
+            individuals: normalizedIndividuals.length,
+            individual_assertions:
+              normalizedObjectAssertions.length + normalizedDataAssertions.length,
+            class_keys: normalizedClassKeys.length,
           }
         : {}),
     },
@@ -4132,6 +6230,16 @@ export function normalizedModelSemanticSignature(normalized: NormalizedOntology)
     subclass_expressions: normalized.subclass_expressions,
     ...(ontologyProfileSupportsObjectProperties(normalized.reasoning_profile)
       ? { properties: normalized.properties }
+      : {}),
+    ...(ontologyProfileSupportsIndividuals(normalized.reasoning_profile)
+      ? {
+          individuals: normalized.individuals ?? [],
+          individual_same_as: normalized.individual_same_as ?? [],
+          individual_different_from: normalized.individual_different_from ?? [],
+          object_property_assertions: normalized.object_property_assertions ?? [],
+          data_property_assertions: normalized.data_property_assertions ?? [],
+          class_keys: normalized.class_keys ?? [],
+        }
       : {}),
     imports: normalized.imports,
     equivalence_groups: normalized.equivalence_groups,

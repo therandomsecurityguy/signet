@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import type {
   OntologyDriftChangeCounts,
   OntologyDriftChanges,
+  OntologyDriftClassKey,
+  OntologyDriftDataAssertion,
+  OntologyDriftIndividualDefinition,
+  OntologyDriftObjectAssertion,
   OntologyDriftPackage,
   RegistryOntologyDriftReport,
 } from '../ports/registry-service.js';
@@ -193,6 +197,200 @@ export function diffOntologyDocuments(
     changes.changed_properties = changedProperties;
   }
 
+  const includeV12 =
+    ontologyProfileRank(reasoningProfileOf(base)) >= 12 ||
+    ontologyProfileRank(reasoningProfileOf(target)) >= 12 ||
+    (base.individuals?.length ?? 0) > 0 ||
+    (target.individuals?.length ?? 0) > 0 ||
+    (base.object_property_assertions?.length ?? 0) > 0 ||
+    (target.object_property_assertions?.length ?? 0) > 0 ||
+    (base.data_property_assertions?.length ?? 0) > 0 ||
+    (target.data_property_assertions?.length ?? 0) > 0 ||
+    (base.class_keys?.length ?? 0) > 0 ||
+    (target.class_keys?.length ?? 0) > 0;
+  if (includeV12) {
+    const baseNormalized = normalizeOntologyDocument(base);
+    const targetNormalized = normalizeOntologyDocument(target);
+    const individualView = (individual: { id: string; types?: string[] }): OntologyDriftIndividualDefinition => ({
+      id: individual.id,
+      types: [...(individual.types ?? [])].sort(compareText),
+    });
+    const baseIndividuals = new Map(
+      (baseNormalized.individuals ?? []).map((individual) => [
+        individual.id,
+        individualView(individual),
+      ]),
+    );
+    const targetIndividuals = new Map(
+      (targetNormalized.individuals ?? []).map((individual) => [
+        individual.id,
+        individualView(individual),
+      ]),
+    );
+    const addedIndividuals = [...targetIndividuals.values()]
+      .filter((individual) => !baseIndividuals.has(individual.id))
+      .sort((left, right) => compareText(left.id, right.id));
+    const removedIndividuals = [...baseIndividuals.values()]
+      .filter((individual) => !targetIndividuals.has(individual.id))
+      .sort((left, right) => compareText(left.id, right.id));
+    const changedIndividuals = [...baseIndividuals.values()]
+      .filter((individual) => targetIndividuals.has(individual.id))
+      .sort((left, right) => compareText(left.id, right.id))
+      .filter(
+        (individual) =>
+          canonicalJsonString(individual) !==
+          canonicalJsonString(targetIndividuals.get(individual.id)!),
+      )
+      .map((individual) => ({
+        individual_id: individual.id,
+        base: individual,
+        target: targetIndividuals.get(individual.id)!,
+      }));
+    const pairDiff = (
+      basePairs: Array<[string, string]>,
+      targetPairs: Array<[string, string]>,
+    ): { added: Array<[string, string]>; removed: Array<[string, string]> } => {
+      const normalizePairs = (pairs: Array<[string, string]>): Map<string, [string, string]> => {
+        const map = new Map<string, [string, string]>();
+        for (const [left, right] of pairs) {
+          const pair: [string, string] = left < right ? [left, right] : [right, left];
+          map.set(JSON.stringify(pair), pair);
+        }
+        return map;
+      };
+      const baseMap = normalizePairs(basePairs);
+      const targetMap = normalizePairs(targetPairs);
+      return {
+        added: [...targetMap.entries()]
+          .filter(([key]) => !baseMap.has(key))
+          .sort(([left], [right]) => compareText(left, right))
+          .map(([, pair]) => pair),
+        removed: [...baseMap.entries()]
+          .filter(([key]) => !targetMap.has(key))
+          .sort(([left], [right]) => compareText(left, right))
+          .map(([, pair]) => pair),
+      };
+    };
+    const sameAsDiff = pairDiff(
+      baseNormalized.individual_same_as ?? [],
+      targetNormalized.individual_same_as ?? [],
+    );
+    const differentFromDiff = pairDiff(
+      baseNormalized.individual_different_from ?? [],
+      targetNormalized.individual_different_from ?? [],
+    );
+    const objectAssertionView = (assertion: {
+      subject: string;
+      property: string;
+      object: string;
+    }): OntologyDriftObjectAssertion => ({
+      subject: assertion.subject,
+      property: assertion.property,
+      object: assertion.object,
+    });
+    const objectAssertionMap = (
+      assertions: Array<{ subject: string; property: string; object: string }>,
+    ): Map<string, OntologyDriftObjectAssertion> => {
+      const map = new Map<string, OntologyDriftObjectAssertion>();
+      for (const assertion of assertions) {
+        const view = objectAssertionView(assertion);
+        map.set(
+          `${view.subject}\u0000${view.property}\u0000${view.object}`,
+          view,
+        );
+      }
+      return map;
+    };
+    const baseObjectAssertions = objectAssertionMap(
+      baseNormalized.object_property_assertions ?? [],
+    );
+    const targetObjectAssertions = objectAssertionMap(
+      targetNormalized.object_property_assertions ?? [],
+    );
+    const dataAssertionView = (assertion: {
+      subject: string;
+      property: string;
+      value: string;
+      datatype: string;
+    }): OntologyDriftDataAssertion => ({
+      subject: assertion.subject,
+      property: assertion.property,
+      value: assertion.value,
+      datatype: assertion.datatype,
+    });
+    const dataAssertionMap = (
+      assertions: Array<{
+        subject: string;
+        property: string;
+        value: string;
+        datatype: string;
+      }>,
+    ): Map<string, OntologyDriftDataAssertion> => {
+      const map = new Map<string, OntologyDriftDataAssertion>();
+      for (const assertion of assertions) {
+        const view = dataAssertionView(assertion);
+        map.set(
+          `${view.subject}\u0000${view.property}\u0000${view.datatype}\u0000${view.value}`,
+          view,
+        );
+      }
+      return map;
+    };
+    const baseDataAssertions = dataAssertionMap(
+      baseNormalized.data_property_assertions ?? [],
+    );
+    const targetDataAssertions = dataAssertionMap(
+      targetNormalized.data_property_assertions ?? [],
+    );
+    const classKeyView = (key: { class_id: string; properties: string[] }): OntologyDriftClassKey => ({
+      class_id: key.class_id,
+      properties: [...key.properties].sort(compareText),
+    });
+    const classKeyMap = (
+      keys: Array<{ class_id: string; properties: string[] }>,
+    ): Map<string, OntologyDriftClassKey> => {
+      const map = new Map<string, OntologyDriftClassKey>();
+      for (const key of keys) {
+        const view = classKeyView(key);
+        map.set(`${view.class_id}\u0000${view.properties.join('\u0000')}`, view);
+      }
+      return map;
+    };
+    const baseClassKeys = classKeyMap(baseNormalized.class_keys ?? []);
+    const targetClassKeys = classKeyMap(targetNormalized.class_keys ?? []);
+    changes.added_individuals = addedIndividuals;
+    changes.removed_individuals = removedIndividuals;
+    changes.changed_individuals = changedIndividuals;
+    changes.added_individual_same_as = sameAsDiff.added;
+    changes.removed_individual_same_as = sameAsDiff.removed;
+    changes.added_individual_different_from = differentFromDiff.added;
+    changes.removed_individual_different_from = differentFromDiff.removed;
+    changes.added_object_property_assertions = [...targetObjectAssertions.entries()]
+      .filter(([key]) => !baseObjectAssertions.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, assertion]) => assertion);
+    changes.removed_object_property_assertions = [...baseObjectAssertions.entries()]
+      .filter(([key]) => !targetObjectAssertions.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, assertion]) => assertion);
+    changes.added_data_property_assertions = [...targetDataAssertions.entries()]
+      .filter(([key]) => !baseDataAssertions.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, assertion]) => assertion);
+    changes.removed_data_property_assertions = [...baseDataAssertions.entries()]
+      .filter(([key]) => !targetDataAssertions.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, assertion]) => assertion);
+    changes.added_class_keys = [...targetClassKeys.entries()]
+      .filter(([key]) => !baseClassKeys.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, key]) => key);
+    changes.removed_class_keys = [...baseClassKeys.entries()]
+      .filter(([key]) => !targetClassKeys.has(key))
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, key]) => key);
+  }
+
   return changes;
 }
 
@@ -256,7 +454,20 @@ export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean 
     (changes.removed_subclass_expressions?.length ?? 0) > 0 ||
     (changes.added_properties?.length ?? 0) > 0 ||
     (changes.removed_properties?.length ?? 0) > 0 ||
-    (changes.changed_properties?.length ?? 0) > 0
+    (changes.changed_properties?.length ?? 0) > 0 ||
+    (changes.added_individuals?.length ?? 0) > 0 ||
+    (changes.removed_individuals?.length ?? 0) > 0 ||
+    (changes.changed_individuals?.length ?? 0) > 0 ||
+    (changes.added_individual_same_as?.length ?? 0) > 0 ||
+    (changes.removed_individual_same_as?.length ?? 0) > 0 ||
+    (changes.added_individual_different_from?.length ?? 0) > 0 ||
+    (changes.removed_individual_different_from?.length ?? 0) > 0 ||
+    (changes.added_object_property_assertions?.length ?? 0) > 0 ||
+    (changes.removed_object_property_assertions?.length ?? 0) > 0 ||
+    (changes.added_data_property_assertions?.length ?? 0) > 0 ||
+    (changes.removed_data_property_assertions?.length ?? 0) > 0 ||
+    (changes.added_class_keys?.length ?? 0) > 0 ||
+    (changes.removed_class_keys?.length ?? 0) > 0
   );
 }
 
@@ -359,6 +570,19 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
         kind: expression.kind,
         value: expression.value,
         ...(expression.datatype !== undefined ? { datatype: text(expression.datatype) } : {}),
+      };
+    }
+    if (expression.type === 'objectHasValue') {
+      return {
+        type: 'objectHasValue',
+        property: text(expression.property),
+        individual: text(expression.individual),
+      };
+    }
+    if (expression.type === 'oneOf') {
+      return {
+        type: 'oneOf',
+        individuals: slice(expression.individuals).map(text),
       };
     }
     if (expression.type === 'complement') {
@@ -484,6 +708,94 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
       target: boundProperty(change.target),
     }));
   }
+  const includeIndividuals =
+    changes.added_individuals !== undefined ||
+    changes.removed_individuals !== undefined ||
+    changes.changed_individuals !== undefined ||
+    changes.added_individual_same_as !== undefined ||
+    changes.removed_individual_same_as !== undefined ||
+    changes.added_individual_different_from !== undefined ||
+    changes.removed_individual_different_from !== undefined ||
+    changes.added_object_property_assertions !== undefined ||
+    changes.removed_object_property_assertions !== undefined ||
+    changes.added_data_property_assertions !== undefined ||
+    changes.removed_data_property_assertions !== undefined ||
+    changes.added_class_keys !== undefined ||
+    changes.removed_class_keys !== undefined;
+  const boundIndividual = (
+    individual: OntologyDriftIndividualDefinition,
+  ): OntologyDriftIndividualDefinition => ({
+    id: text(individual.id),
+    types: slice(individual.types).map(text),
+  });
+  const boundPair = ([left, right]: [string, string]): [string, string] => [
+    text(left),
+    text(right),
+  ];
+  const boundObjectAssertion = (
+    assertion: OntologyDriftObjectAssertion,
+  ): OntologyDriftObjectAssertion => ({
+    subject: text(assertion.subject),
+    property: text(assertion.property),
+    object: text(assertion.object),
+  });
+  const boundDataAssertion = (
+    assertion: OntologyDriftDataAssertion,
+  ): OntologyDriftDataAssertion => ({
+    subject: text(assertion.subject),
+    property: text(assertion.property),
+    value: text(assertion.value),
+    datatype: text(assertion.datatype),
+  });
+  const boundClassKey = (key: OntologyDriftClassKey): OntologyDriftClassKey => ({
+    class_id: text(key.class_id),
+    properties: slice(key.properties).map(text),
+  });
+  if (includeIndividuals) {
+    displayChanges.added_individuals = slice(changes.added_individuals ?? []).map(
+      boundIndividual,
+    );
+    displayChanges.removed_individuals = slice(changes.removed_individuals ?? []).map(
+      boundIndividual,
+    );
+    displayChanges.changed_individuals = slice(changes.changed_individuals ?? []).map(
+      (change) => ({
+        individual_id: text(change.individual_id),
+        base: boundIndividual(change.base),
+        target: boundIndividual(change.target),
+      }),
+    );
+    displayChanges.added_individual_same_as = slice(
+      changes.added_individual_same_as ?? [],
+    ).map(boundPair);
+    displayChanges.removed_individual_same_as = slice(
+      changes.removed_individual_same_as ?? [],
+    ).map(boundPair);
+    displayChanges.added_individual_different_from = slice(
+      changes.added_individual_different_from ?? [],
+    ).map(boundPair);
+    displayChanges.removed_individual_different_from = slice(
+      changes.removed_individual_different_from ?? [],
+    ).map(boundPair);
+    displayChanges.added_object_property_assertions = slice(
+      changes.added_object_property_assertions ?? [],
+    ).map(boundObjectAssertion);
+    displayChanges.removed_object_property_assertions = slice(
+      changes.removed_object_property_assertions ?? [],
+    ).map(boundObjectAssertion);
+    displayChanges.added_data_property_assertions = slice(
+      changes.added_data_property_assertions ?? [],
+    ).map(boundDataAssertion);
+    displayChanges.removed_data_property_assertions = slice(
+      changes.removed_data_property_assertions ?? [],
+    ).map(boundDataAssertion);
+    displayChanges.added_class_keys = slice(changes.added_class_keys ?? []).map(
+      boundClassKey,
+    );
+    displayChanges.removed_class_keys = slice(changes.removed_class_keys ?? []).map(
+      boundClassKey,
+    );
+  }
 
   const changeCounts: OntologyDriftChangeCounts = {
     added_concepts: changes.added_concepts.length,
@@ -507,6 +819,27 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
           added_properties: changes.added_properties?.length ?? 0,
           removed_properties: changes.removed_properties?.length ?? 0,
           changed_properties: changes.changed_properties?.length ?? 0,
+        }
+      : {}),
+    ...(includeIndividuals
+      ? {
+          added_individuals: changes.added_individuals?.length ?? 0,
+          removed_individuals: changes.removed_individuals?.length ?? 0,
+          changed_individuals: changes.changed_individuals?.length ?? 0,
+          added_individual_same_as: changes.added_individual_same_as?.length ?? 0,
+          removed_individual_same_as: changes.removed_individual_same_as?.length ?? 0,
+          added_individual_different_from: changes.added_individual_different_from?.length ?? 0,
+          removed_individual_different_from: changes.removed_individual_different_from?.length ?? 0,
+          added_object_property_assertions:
+            changes.added_object_property_assertions?.length ?? 0,
+          removed_object_property_assertions:
+            changes.removed_object_property_assertions?.length ?? 0,
+          added_data_property_assertions:
+            changes.added_data_property_assertions?.length ?? 0,
+          removed_data_property_assertions:
+            changes.removed_data_property_assertions?.length ?? 0,
+          added_class_keys: changes.added_class_keys?.length ?? 0,
+          removed_class_keys: changes.removed_class_keys?.length ?? 0,
         }
       : {}),
   };

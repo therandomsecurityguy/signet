@@ -1385,6 +1385,19 @@ const DRIFT_CHANGE_COUNT_ROWS: Array<[keyof OntologyDriftChangeCounts, string]> 
   ['added_properties', 'added_properties'],
   ['removed_properties', 'removed_properties'],
   ['changed_properties', 'changed_properties'],
+  ['added_individuals', 'added_individuals'],
+  ['removed_individuals', 'removed_individuals'],
+  ['changed_individuals', 'changed_individuals'],
+  ['added_individual_same_as', 'added_individual_same_as'],
+  ['removed_individual_same_as', 'removed_individual_same_as'],
+  ['added_individual_different_from', 'added_individual_different_from'],
+  ['removed_individual_different_from', 'removed_individual_different_from'],
+  ['added_object_property_assertions', 'added_object_property_assertions'],
+  ['removed_object_property_assertions', 'removed_object_property_assertions'],
+  ['added_data_property_assertions', 'added_data_property_assertions'],
+  ['removed_data_property_assertions', 'removed_data_property_assertions'],
+  ['added_class_keys', 'added_class_keys'],
+  ['removed_class_keys', 'removed_class_keys'],
 ];
 
 const IMPACT_COUNT_ROWS: Array<[keyof OntologyRecertificationImpact['counts'], string]> = [
@@ -1479,6 +1492,12 @@ function renderDriftExpression(expression: OntologyDriftClassExpression): string
   }
   if (expression.type === 'dataCardinality') {
     return `${expression.kind}(${expression.property}, ${expression.value}${expression.datatype ? `, ${expression.datatype}` : ''})`;
+  }
+  if (expression.type === 'objectHasValue') {
+    return `hasValue(${expression.property}, ${expression.individual})`;
+  }
+  if (expression.type === 'oneOf') {
+    return `oneOf(${expression.individuals.join(', ')})`;
   }
   if (expression.type === 'union' || expression.type === 'intersection') {
     const parts = 'members' in expression
@@ -1646,6 +1665,109 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
           )
           .sort(),
       ),
+    );
+  }
+  if (
+    changes.added_individuals !== undefined ||
+    changes.removed_individuals !== undefined ||
+    changes.changed_individuals !== undefined ||
+    changes.added_individual_same_as !== undefined ||
+    changes.removed_individual_same_as !== undefined ||
+    changes.added_individual_different_from !== undefined ||
+    changes.removed_individual_different_from !== undefined ||
+    changes.added_object_property_assertions !== undefined ||
+    changes.removed_object_property_assertions !== undefined ||
+    changes.added_data_property_assertions !== undefined ||
+    changes.removed_data_property_assertions !== undefined ||
+    changes.added_class_keys !== undefined ||
+    changes.removed_class_keys !== undefined
+  ) {
+    const individualItems = (
+      entries: NonNullable<OntologyDriftChanges['added_individuals']> | undefined,
+    ): string[] =>
+      [...(entries ?? [])]
+        .map(
+          (individual) =>
+            `${escapeHtml(individual.id)}${individual.types.length > 0 ? ` : ${individual.types.map(escapeHtml).join(', ')}` : ''}`,
+        )
+        .sort();
+    const pairItems = (entries: Array<[string, string]> | undefined): string[] =>
+      [...(entries ?? [])]
+        .map(([left, right]) => `${escapeHtml(left)} ~ ${escapeHtml(right)}`)
+        .sort();
+    const objectAssertionItems = (
+      entries: NonNullable<OntologyDriftChanges['added_object_property_assertions']> | undefined,
+    ): string[] =>
+      [...(entries ?? [])]
+        .map(
+          (assertion) =>
+            `${escapeHtml(assertion.subject)} ${escapeHtml(assertion.property)} ${escapeHtml(assertion.object)}`,
+        )
+        .sort();
+    const dataAssertionItems = (
+      entries: NonNullable<OntologyDriftChanges['added_data_property_assertions']> | undefined,
+    ): string[] =>
+      [...(entries ?? [])]
+        .map(
+          (assertion) =>
+            `${escapeHtml(assertion.subject)} ${escapeHtml(assertion.property)} ${escapeHtml(assertion.value)}^^${escapeHtml(assertion.datatype)}`,
+        )
+        .sort();
+    const classKeyItems = (
+      entries: NonNullable<OntologyDriftChanges['added_class_keys']> | undefined,
+    ): string[] =>
+      [...(entries ?? [])]
+        .map(
+          (key) =>
+            `${escapeHtml(key.class_id)} key(${key.properties.map(escapeHtml).join(', ')})`,
+        )
+        .sort();
+    groups.push(
+      renderChangeGroupDetails('Added individuals', individualItems(changes.added_individuals)),
+      renderChangeGroupDetails('Removed individuals', individualItems(changes.removed_individuals)),
+      renderChangeGroupDetails(
+        'Changed individuals',
+        [...(changes.changed_individuals ?? [])]
+          .map(
+            (change) =>
+              `${escapeHtml(change.individual_id)}: [${change.base.types.map(escapeHtml).join(', ')}] → [${change.target.types.map(escapeHtml).join(', ')}]`,
+          )
+          .sort(),
+      ),
+      renderChangeGroupDetails(
+        'Added sameAs pairs',
+        pairItems(changes.added_individual_same_as),
+      ),
+      renderChangeGroupDetails(
+        'Removed sameAs pairs',
+        pairItems(changes.removed_individual_same_as),
+      ),
+      renderChangeGroupDetails(
+        'Added differentFrom pairs',
+        pairItems(changes.added_individual_different_from),
+      ),
+      renderChangeGroupDetails(
+        'Removed differentFrom pairs',
+        pairItems(changes.removed_individual_different_from),
+      ),
+      renderChangeGroupDetails(
+        'Added object property assertions',
+        objectAssertionItems(changes.added_object_property_assertions),
+      ),
+      renderChangeGroupDetails(
+        'Removed object property assertions',
+        objectAssertionItems(changes.removed_object_property_assertions),
+      ),
+      renderChangeGroupDetails(
+        'Added data property assertions',
+        dataAssertionItems(changes.added_data_property_assertions),
+      ),
+      renderChangeGroupDetails(
+        'Removed data property assertions',
+        dataAssertionItems(changes.removed_data_property_assertions),
+      ),
+      renderChangeGroupDetails('Added class keys', classKeyItems(changes.added_class_keys)),
+      renderChangeGroupDetails('Removed class keys', classKeyItems(changes.removed_class_keys)),
     );
   }
   return groups.join('');

@@ -88,7 +88,9 @@ export type OntologyDriftClassExpression =
       kind: 'min' | 'max' | 'exact';
       value: number;
       datatype?: string | undefined;
-    };
+    }
+  | { type: 'objectHasValue'; property: string; individual: string }
+  | { type: 'oneOf'; individuals: string[] };
 
 export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExpression> =
   z.lazy(() =>
@@ -148,6 +150,15 @@ export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExp
         value: z.number().int().nonnegative(),
         datatype: z.string().optional(),
       }),
+      z.object({
+        type: z.literal('objectHasValue'),
+        property: z.string(),
+        individual: z.string(),
+      }),
+      z.object({
+        type: z.literal('oneOf'),
+        individuals: z.array(z.string()),
+      }),
     ]),
   );
 
@@ -173,6 +184,29 @@ export const OntologyDriftPropertyDefinitionSchema = z.object({
   property_chains: z.array(z.array(z.string())).optional(),
   domain: z.array(z.string()),
   range: z.array(z.string()),
+});
+
+export const OntologyDriftIndividualDefinitionSchema = z.object({
+  id: z.string(),
+  types: z.array(z.string()),
+});
+
+export const OntologyDriftObjectAssertionSchema = z.object({
+  subject: z.string(),
+  property: z.string(),
+  object: z.string(),
+});
+
+export const OntologyDriftDataAssertionSchema = z.object({
+  subject: z.string(),
+  property: z.string(),
+  value: z.string(),
+  datatype: z.string(),
+});
+
+export const OntologyDriftClassKeySchema = z.object({
+  class_id: z.string(),
+  properties: z.array(z.string()),
 });
 
 export const OntologyDriftEquivalenceSchema = z.object({
@@ -233,6 +267,27 @@ export const OntologyDriftChangesSchema = z.object({
       }),
     )
     .optional(),
+  added_individuals: z.array(OntologyDriftIndividualDefinitionSchema).optional(),
+  removed_individuals: z.array(OntologyDriftIndividualDefinitionSchema).optional(),
+  changed_individuals: z
+    .array(
+      z.object({
+        individual_id: z.string(),
+        base: OntologyDriftIndividualDefinitionSchema,
+        target: OntologyDriftIndividualDefinitionSchema,
+      }),
+    )
+    .optional(),
+  added_individual_same_as: z.array(z.tuple([z.string(), z.string()])).optional(),
+  removed_individual_same_as: z.array(z.tuple([z.string(), z.string()])).optional(),
+  added_individual_different_from: z.array(z.tuple([z.string(), z.string()])).optional(),
+  removed_individual_different_from: z.array(z.tuple([z.string(), z.string()])).optional(),
+  added_object_property_assertions: z.array(OntologyDriftObjectAssertionSchema).optional(),
+  removed_object_property_assertions: z.array(OntologyDriftObjectAssertionSchema).optional(),
+  added_data_property_assertions: z.array(OntologyDriftDataAssertionSchema).optional(),
+  removed_data_property_assertions: z.array(OntologyDriftDataAssertionSchema).optional(),
+  added_class_keys: z.array(OntologyDriftClassKeySchema).optional(),
+  removed_class_keys: z.array(OntologyDriftClassKeySchema).optional(),
 });
 
 export const OntologyDriftChangeCountsSchema = z.object({
@@ -251,6 +306,19 @@ export const OntologyDriftChangeCountsSchema = z.object({
   added_properties: z.number().int().nonnegative().optional(),
   removed_properties: z.number().int().nonnegative().optional(),
   changed_properties: z.number().int().nonnegative().optional(),
+  added_individuals: z.number().int().nonnegative().optional(),
+  removed_individuals: z.number().int().nonnegative().optional(),
+  changed_individuals: z.number().int().nonnegative().optional(),
+  added_individual_same_as: z.number().int().nonnegative().optional(),
+  removed_individual_same_as: z.number().int().nonnegative().optional(),
+  added_individual_different_from: z.number().int().nonnegative().optional(),
+  removed_individual_different_from: z.number().int().nonnegative().optional(),
+  added_object_property_assertions: z.number().int().nonnegative().optional(),
+  removed_object_property_assertions: z.number().int().nonnegative().optional(),
+  added_data_property_assertions: z.number().int().nonnegative().optional(),
+  removed_data_property_assertions: z.number().int().nonnegative().optional(),
+  added_class_keys: z.number().int().nonnegative().optional(),
+  removed_class_keys: z.number().int().nonnegative().optional(),
 });
 
 export const OntologyDriftReportSchema = z.object({

@@ -39,6 +39,7 @@ import type { OntologyClassExpression, OntologyDocument } from './ontology-valid
 const OWL_NS = 'http://www.w3.org/2002/07/owl#';
 const CONCEPT_ID_PREDICATE = 'urn:sg:property:concept-id';
 const PROPERTY_ID_PREDICATE = 'urn:sg:property:property-id';
+const INDIVIDUAL_ID_PREDICATE = 'urn:sg:property:individual-id';
 const SG_ONTOLOGY_IRI = 'urn:sg:ontology';
 const PROPERTY_CHARACTERISTIC_CLASSES: Record<string, string> = {
   functional: 'owl:FunctionalProperty',
@@ -58,6 +59,10 @@ export function owlPropertyIriForPropertyId(id: string): string {
   return `urn:sg:property-definition:${encodeURIComponent(id)}`;
 }
 
+export function owlIndividualIriForIndividualId(id: string): string {
+  return `urn:sg:individual:${encodeURIComponent(id)}`;
+}
+
 function literal(value: string): string {
   return JSON.stringify(value);
 }
@@ -66,8 +71,15 @@ function expressionTurtle(
   expression: OntologyClassExpression,
   iriFor: (id: string) => string,
   propertyIriFor: (id: string) => string,
+  individualIriFor: (id: string) => string,
 ): string {
   if (expression.type === 'class') return `<${iriFor(expression.id)}>`;
+  if (expression.type === 'objectHasValue') {
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; owl:hasValue <${individualIriFor(expression.individual)}> ]`;
+  }
+  if (expression.type === 'oneOf') {
+    return `[ owl:oneOf ( ${expression.individuals.map((individual) => `<${individualIriFor(individual)}>`).join(' ')} ) ]`;
+  }
   if (expression.type === 'hasSelf') {
     return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; owl:hasSelf true ]`;
   }
@@ -116,22 +128,23 @@ function expressionTurtle(
   if (expression.type === 'complement') {
     return 'id' in expression
       ? `[ owl:complementOf <${iriFor(expression.id)}> ]`
-      : `[ owl:complementOf ${expressionTurtle(expression.operand, iriFor, propertyIriFor)} ]`;
+      : `[ owl:complementOf ${expressionTurtle(expression.operand, iriFor, propertyIriFor, individualIriFor)} ]`;
   }
   if (expression.type === 'restriction') {
     const predicate = expression.quantifier === 'some' ? 'owl:someValuesFrom' : 'owl:allValuesFrom';
     const target =
       'target' in expression
         ? `<${iriFor(expression.target)}>`
-        : expressionTurtle(expression.operand, iriFor, propertyIriFor);
+        : expressionTurtle(expression.operand, iriFor, propertyIriFor, individualIriFor);
     return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} ${target} ]`;
   }
+  if (expression.type !== 'union' && expression.type !== 'intersection') return '';
   const predicate = expression.type === 'union' ? 'owl:unionOf' : 'owl:intersectionOf';
   const members =
     'members' in expression
       ? expression.members.map((member) => `<${iriFor(member)}>`).join(' ')
       : expression.operands
-          .map((operand) => expressionTurtle(operand, iriFor, propertyIriFor))
+          .map((operand) => expressionTurtle(operand, iriFor, propertyIriFor, individualIriFor))
           .join(' ');
   return `[ ${predicate} ( ${members} ) ]`;
 }
@@ -144,11 +157,14 @@ export function serializeOwlOntologyTurtle(
   document: OntologyDocument,
   iriById: Record<string, string> = {},
   propertyIriById: Record<string, string> = {},
+  individualIriById: Record<string, string> = {},
 ): string {
   const iriFor = (id: string): string =>
     ownRecordValue(iriById, id) ?? owlClassIriForConceptId(id);
   const propertyIriFor = (id: string): string =>
     ownRecordValue(propertyIriById, id) ?? owlPropertyIriForPropertyId(id);
+  const individualIriFor = (id: string): string =>
+    ownRecordValue(individualIriById, id) ?? owlIndividualIriForIndividualId(id);
 
   if (ontologyHasV2Axioms(document)) {
     let normalized;
@@ -276,6 +292,7 @@ export function serializeOwlOntologyTurtle(
           equivalence.expression,
           iriFor,
           propertyIriFor,
+          individualIriFor,
         )} .`,
       );
     }
@@ -285,6 +302,7 @@ export function serializeOwlOntologyTurtle(
           subclassExpression.expression,
           iriFor,
           propertyIriFor,
+          individualIriFor,
         )} .`,
       );
     }
@@ -296,6 +314,50 @@ export function serializeOwlOntologyTurtle(
     for (const key of [...disjointKeys].sort()) {
       const [left, right] = JSON.parse(key) as [string, string];
       lines.push(`<${iriFor(left)}> owl:disjointWith <${iriFor(right)}> .`);
+    }
+    for (const individual of normalized.individuals ?? []) {
+      const iri = individualIriFor(individual.id);
+      const types = ['owl:NamedIndividual', ...individual.types.map((type) => `<${iriFor(type)}>`)];
+      const statements = [`a ${types.join(', ')}`];
+      if (owlConceptLocalName(iri) !== individual.id) {
+        statements.push(`<${INDIVIDUAL_ID_PREDICATE}> ${literal(individual.id)}`);
+      }
+      lines.push(`<${iri}> ${statements.join(' ; ')} .`);
+    }
+    const emitIndividualPairs = (
+      pairs: Array<[string, string]>,
+      predicate: string,
+    ): void => {
+      const keys = new Set<string>();
+      for (const [left, right] of pairs) {
+        const pair: [string, string] = left < right ? [left, right] : [right, left];
+        keys.add(JSON.stringify(pair));
+      }
+      for (const key of [...keys].sort()) {
+        const [left, right] = JSON.parse(key) as [string, string];
+        lines.push(
+          `<${individualIriFor(left)}> ${predicate} <${individualIriFor(right)}> .`,
+        );
+      }
+    };
+    emitIndividualPairs(normalized.individual_same_as ?? [], 'owl:sameAs');
+    emitIndividualPairs(normalized.individual_different_from ?? [], 'owl:differentFrom');
+    for (const assertion of normalized.object_property_assertions ?? []) {
+      lines.push(
+        `<${individualIriFor(assertion.subject)}> <${propertyIriFor(assertion.property)}> <${individualIriFor(assertion.object)}> .`,
+      );
+    }
+    for (const assertion of normalized.data_property_assertions ?? []) {
+      lines.push(
+        `<${individualIriFor(assertion.subject)}> <${propertyIriFor(assertion.property)}> ${literal(assertion.value)}^^<${assertion.datatype}> .`,
+      );
+    }
+    for (const key of normalized.class_keys ?? []) {
+      lines.push(
+        `<${iriFor(key.class_id)}> owl:hasKey ( ${key.properties
+          .map((property) => `<${propertyIriFor(property)}>`)
+          .join(' ')} ) .`,
+      );
     }
     const turtle = lines.join('\n') + '\n';
     let reparsed: ProjectedOwlOntology;
@@ -346,6 +408,20 @@ export function serializeOwlOntologyTurtle(
         throw new OwlOntologyError(
           `property id "${property.id}" cannot round-trip through an authored property IRI (got ${
             reparsedPropertyIri ?? 'none'
+          }); use an IRI-safe id.`,
+        );
+      }
+    }
+    for (const individual of document.individuals ?? []) {
+      const iri = individualIriFor(individual.id);
+      const reparsedIndividualIri = ownRecordValue(
+        reparsed.individual_iri_by_id ?? {},
+        individual.id,
+      );
+      if (reparsedIndividualIri !== iri) {
+        throw new OwlOntologyError(
+          `individual id "${individual.id}" cannot round-trip through an authored individual IRI (got ${
+            reparsedIndividualIri ?? 'none'
           }); use an IRI-safe id.`,
         );
       }

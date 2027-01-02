@@ -4164,7 +4164,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11" | "signet-owl-profile-v12";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4173,6 +4173,9 @@ export interface paths {
                                     subclass_expressions: number;
                                     properties?: number;
                                     property_restrictions?: number;
+                                    individuals?: number;
+                                    individual_assertions?: number;
+                                    class_keys?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4221,7 +4224,7 @@ export interface paths {
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
                         /** @enum {string} */
-                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11";
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11" | "signet-owl-profile-v12";
                         description?: string;
                     };
                 };
@@ -4245,7 +4248,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11" | "signet-owl-profile-v12";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4254,6 +4257,9 @@ export interface paths {
                                     subclass_expressions: number;
                                     properties?: number;
                                     property_restrictions?: number;
+                                    individuals?: number;
+                                    individual_assertions?: number;
+                                    class_keys?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4285,7 +4291,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11" | "signet-owl-profile-v12";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4294,6 +4300,9 @@ export interface paths {
                                     subclass_expressions: number;
                                     properties?: number;
                                     property_restrictions?: number;
+                                    individuals?: number;
+                                    individual_assertions?: number;
+                                    class_keys?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4406,7 +4415,7 @@ export interface paths {
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
                             /** @enum {string} */
-                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11";
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8" | "signet-owl-profile-v9" | "signet-owl-profile-v10" | "signet-owl-profile-v11" | "signet-owl-profile-v12";
                             normalized_axiom_counts: {
                                 concepts: number;
                                 subclass_relationships: number;
@@ -4415,6 +4424,9 @@ export interface paths {
                                 subclass_expressions: number;
                                 properties?: number;
                                 property_restrictions?: number;
+                                individuals?: number;
+                                individual_assertions?: number;
+                                class_keys?: number;
                             };
                             imports: string[];
                             canonical_rdf_sha256: string;
@@ -5068,6 +5080,15 @@ export interface paths {
                                         kind: "min" | "max" | "exact";
                                         value: number;
                                         datatype?: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "objectHasValue";
+                                        property: string;
+                                        individual: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "oneOf";
+                                        individuals: string[];
                                     };
                                 }[];
                                 removed_equivalences?: {
@@ -5147,6 +5168,15 @@ export interface paths {
                                         kind: "min" | "max" | "exact";
                                         value: number;
                                         datatype?: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "objectHasValue";
+                                        property: string;
+                                        individual: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "oneOf";
+                                        individuals: string[];
                                     };
                                 }[];
                                 added_subclass_expressions?: {
@@ -5226,6 +5256,15 @@ export interface paths {
                                         kind: "min" | "max" | "exact";
                                         value: number;
                                         datatype?: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "objectHasValue";
+                                        property: string;
+                                        individual: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "oneOf";
+                                        individuals: string[];
                                     };
                                 }[];
                                 removed_subclass_expressions?: {
@@ -5305,6 +5344,15 @@ export interface paths {
                                         kind: "min" | "max" | "exact";
                                         value: number;
                                         datatype?: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "objectHasValue";
+                                        property: string;
+                                        individual: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "oneOf";
+                                        individuals: string[];
                                     };
                                 }[];
                                 added_properties?: {
@@ -5366,6 +5414,59 @@ export interface paths {
                                         range: string[];
                                     };
                                 }[];
+                                added_individuals?: {
+                                    id: string;
+                                    types: string[];
+                                }[];
+                                removed_individuals?: {
+                                    id: string;
+                                    types: string[];
+                                }[];
+                                changed_individuals?: {
+                                    individual_id: string;
+                                    base: {
+                                        id: string;
+                                        types: string[];
+                                    };
+                                    target: {
+                                        id: string;
+                                        types: string[];
+                                    };
+                                }[];
+                                added_individual_same_as?: string[][];
+                                removed_individual_same_as?: string[][];
+                                added_individual_different_from?: string[][];
+                                removed_individual_different_from?: string[][];
+                                added_object_property_assertions?: {
+                                    subject: string;
+                                    property: string;
+                                    object: string;
+                                }[];
+                                removed_object_property_assertions?: {
+                                    subject: string;
+                                    property: string;
+                                    object: string;
+                                }[];
+                                added_data_property_assertions?: {
+                                    subject: string;
+                                    property: string;
+                                    value: string;
+                                    datatype: string;
+                                }[];
+                                removed_data_property_assertions?: {
+                                    subject: string;
+                                    property: string;
+                                    value: string;
+                                    datatype: string;
+                                }[];
+                                added_class_keys?: {
+                                    class_id: string;
+                                    properties: string[];
+                                }[];
+                                removed_class_keys?: {
+                                    class_id: string;
+                                    properties: string[];
+                                }[];
                             } | null;
                             changes_truncated: boolean;
                             change_counts: {
@@ -5384,6 +5485,19 @@ export interface paths {
                                 added_properties?: number;
                                 removed_properties?: number;
                                 changed_properties?: number;
+                                added_individuals?: number;
+                                removed_individuals?: number;
+                                changed_individuals?: number;
+                                added_individual_same_as?: number;
+                                removed_individual_same_as?: number;
+                                added_individual_different_from?: number;
+                                removed_individual_different_from?: number;
+                                added_object_property_assertions?: number;
+                                removed_object_property_assertions?: number;
+                                added_data_property_assertions?: number;
+                                removed_data_property_assertions?: number;
+                                added_class_keys?: number;
+                                removed_class_keys?: number;
                             } | null;
                             changes_sha256: string | null;
                             reason?: string;
@@ -25059,6 +25173,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -25138,6 +25261,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -25217,6 +25349,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -25296,6 +25437,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         added_properties?: {
@@ -25357,6 +25507,59 @@ export interface paths {
                                                 range: string[];
                                             };
                                         }[];
+                                        added_individuals?: {
+                                            id: string;
+                                            types: string[];
+                                        }[];
+                                        removed_individuals?: {
+                                            id: string;
+                                            types: string[];
+                                        }[];
+                                        changed_individuals?: {
+                                            individual_id: string;
+                                            base: {
+                                                id: string;
+                                                types: string[];
+                                            };
+                                            target: {
+                                                id: string;
+                                                types: string[];
+                                            };
+                                        }[];
+                                        added_individual_same_as?: string[][];
+                                        removed_individual_same_as?: string[][];
+                                        added_individual_different_from?: string[][];
+                                        removed_individual_different_from?: string[][];
+                                        added_object_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            object: string;
+                                        }[];
+                                        removed_object_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            object: string;
+                                        }[];
+                                        added_data_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            value: string;
+                                            datatype: string;
+                                        }[];
+                                        removed_data_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            value: string;
+                                            datatype: string;
+                                        }[];
+                                        added_class_keys?: {
+                                            class_id: string;
+                                            properties: string[];
+                                        }[];
+                                        removed_class_keys?: {
+                                            class_id: string;
+                                            properties: string[];
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -25375,6 +25578,19 @@ export interface paths {
                                         added_properties?: number;
                                         removed_properties?: number;
                                         changed_properties?: number;
+                                        added_individuals?: number;
+                                        removed_individuals?: number;
+                                        changed_individuals?: number;
+                                        added_individual_same_as?: number;
+                                        removed_individual_same_as?: number;
+                                        added_individual_different_from?: number;
+                                        removed_individual_different_from?: number;
+                                        added_object_property_assertions?: number;
+                                        removed_object_property_assertions?: number;
+                                        added_data_property_assertions?: number;
+                                        removed_data_property_assertions?: number;
+                                        added_class_keys?: number;
+                                        removed_class_keys?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;
@@ -25692,6 +25908,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -25771,6 +25996,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -25850,6 +26084,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -25929,6 +26172,15 @@ export interface paths {
                                                 kind: "min" | "max" | "exact";
                                                 value: number;
                                                 datatype?: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "objectHasValue";
+                                                property: string;
+                                                individual: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "oneOf";
+                                                individuals: string[];
                                             };
                                         }[];
                                         added_properties?: {
@@ -25990,6 +26242,59 @@ export interface paths {
                                                 range: string[];
                                             };
                                         }[];
+                                        added_individuals?: {
+                                            id: string;
+                                            types: string[];
+                                        }[];
+                                        removed_individuals?: {
+                                            id: string;
+                                            types: string[];
+                                        }[];
+                                        changed_individuals?: {
+                                            individual_id: string;
+                                            base: {
+                                                id: string;
+                                                types: string[];
+                                            };
+                                            target: {
+                                                id: string;
+                                                types: string[];
+                                            };
+                                        }[];
+                                        added_individual_same_as?: string[][];
+                                        removed_individual_same_as?: string[][];
+                                        added_individual_different_from?: string[][];
+                                        removed_individual_different_from?: string[][];
+                                        added_object_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            object: string;
+                                        }[];
+                                        removed_object_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            object: string;
+                                        }[];
+                                        added_data_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            value: string;
+                                            datatype: string;
+                                        }[];
+                                        removed_data_property_assertions?: {
+                                            subject: string;
+                                            property: string;
+                                            value: string;
+                                            datatype: string;
+                                        }[];
+                                        added_class_keys?: {
+                                            class_id: string;
+                                            properties: string[];
+                                        }[];
+                                        removed_class_keys?: {
+                                            class_id: string;
+                                            properties: string[];
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -26008,6 +26313,19 @@ export interface paths {
                                         added_properties?: number;
                                         removed_properties?: number;
                                         changed_properties?: number;
+                                        added_individuals?: number;
+                                        removed_individuals?: number;
+                                        changed_individuals?: number;
+                                        added_individual_same_as?: number;
+                                        removed_individual_same_as?: number;
+                                        added_individual_different_from?: number;
+                                        removed_individual_different_from?: number;
+                                        added_object_property_assertions?: number;
+                                        removed_object_property_assertions?: number;
+                                        added_data_property_assertions?: number;
+                                        removed_data_property_assertions?: number;
+                                        added_class_keys?: number;
+                                        removed_class_keys?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;

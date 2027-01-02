@@ -311,8 +311,10 @@ type LoadedOntologyImportPackage = {
   document: OntologyDocument;
   localClassIdByIri: Map<string, string>;
   localPropertyIdByIri: Map<string, string>;
+  localIndividualIdByIri: Map<string, string>;
   classIdByIri: Map<string, string>;
   propertyIdByIri: Map<string, string>;
+  individualIdByIri: Map<string, string>;
   dataPropertyIris: Set<string>;
 };
 
@@ -2078,35 +2080,38 @@ export class DefaultRegistryService implements RegistryService {
   private mergeOntologyIriMaps(
     targetClassIdByIri: Map<string, string>,
     targetPropertyIdByIri: Map<string, string>,
+    targetIndividualIdByIri: Map<string, string>,
     sourceClassIdByIri: ReadonlyMap<string, string>,
     sourcePropertyIdByIri: ReadonlyMap<string, string>,
+    sourceIndividualIdByIri: ReadonlyMap<string, string>,
     label: string,
   ): void {
-    const mergeOne = (
-      kind: 'class' | 'property',
-      target: Map<string, string>,
-      source: ReadonlyMap<string, string>,
-      other: Map<string, string>,
-    ): void => {
+    const targetKinds = [
+      { kind: 'class' as const, map: targetClassIdByIri, source: sourceClassIdByIri },
+      { kind: 'property' as const, map: targetPropertyIdByIri, source: sourcePropertyIdByIri },
+      { kind: 'individual' as const, map: targetIndividualIdByIri, source: sourceIndividualIdByIri },
+    ];
+    for (const { kind, map, source } of targetKinds) {
       for (const [iri, id] of source) {
-        if (other.has(iri)) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} resolves IRI ${iri} as both a concept and a property.`,
-          );
+        for (const other of targetKinds) {
+          if (other.kind === kind) continue;
+          if (other.map.has(iri)) {
+            throw new RegistryCoreError(
+              'ONTOLOGY_PACKAGE_INVALID',
+              `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} resolves IRI ${iri} as both a ${kind} and a ${other.kind}.`,
+            );
+          }
         }
-        const existing = target.get(iri);
+        const existing = map.get(iri);
         if (existing !== undefined && existing !== id) {
           throw new RegistryCoreError(
             'ONTOLOGY_PACKAGE_INVALID',
             `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} IRI ${iri} to conflicting ids ${existing} and ${id}.`,
           );
         }
-        target.set(iri, id);
+        map.set(iri, id);
       }
-    };
-    mergeOne('class', targetClassIdByIri, sourceClassIdByIri, targetPropertyIdByIri);
-    mergeOne('property', targetPropertyIdByIri, sourcePropertyIdByIri, targetClassIdByIri);
+    }
   }
 
   private ontologyImportParseError(version: string, err: unknown): RegistryCoreError {
@@ -2126,6 +2131,7 @@ export class DefaultRegistryService implements RegistryService {
   ): Promise<{
     classIdByIri: Map<string, string>;
     propertyIdByIri: Map<string, string>;
+    individualIdByIri: Map<string, string>;
     dataPropertyIris: Set<string>;
   }> {
     if (refs.length > ONTOLOGY_MAX_DIRECT_IMPORTS) {
@@ -2136,6 +2142,7 @@ export class DefaultRegistryService implements RegistryService {
     }
     const classIdByIri = new Map<string, string>();
     const propertyIdByIri = new Map<string, string>();
+    const individualIdByIri = new Map<string, string>();
     const dataPropertyIris = new Set<string>();
     for (const ref of refs) {
       if (context.visiting.has(ref.ontology_version)) {
@@ -2148,13 +2155,15 @@ export class DefaultRegistryService implements RegistryService {
       this.mergeOntologyIriMaps(
         classIdByIri,
         propertyIdByIri,
+        individualIdByIri,
         loaded.classIdByIri,
         loaded.propertyIdByIri,
+        loaded.individualIdByIri,
         `ontology import ${ref.ontology_version}`,
       );
       for (const iri of loaded.dataPropertyIris) dataPropertyIris.add(iri);
     }
-    return { classIdByIri, propertyIdByIri, dataPropertyIris };
+    return { classIdByIri, propertyIdByIri, individualIdByIri, dataPropertyIris };
   }
 
   private async loadOntologyImportPackage(
@@ -2254,6 +2263,7 @@ export class DefaultRegistryService implements RegistryService {
             imported_class_iris: importedMaps.classIdByIri,
             imported_property_iris: importedMaps.propertyIdByIri,
             imported_data_property_iris: importedMaps.dataPropertyIris,
+            imported_individual_iris: importedMaps.individualIdByIri,
           });
         } catch (err) {
           throw this.ontologyImportParseError(ref.ontology_version, err);
@@ -2267,6 +2277,10 @@ export class DefaultRegistryService implements RegistryService {
         for (const [id, iri] of Object.entries(projected.property_iri_by_id ?? {})) {
           localPropertyIdByIri.set(iri, id);
         }
+        const localIndividualIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.local_individual_iri_by_id ?? {})) {
+          localIndividualIdByIri.set(iri, id);
+        }
         const dataPropertyIris = new Set(importedMaps.dataPropertyIris);
         for (const property of projected.properties ?? []) {
           if (property.kind !== 'data') continue;
@@ -2275,11 +2289,14 @@ export class DefaultRegistryService implements RegistryService {
         }
         const classIdByIri = new Map(importedMaps.classIdByIri);
         const propertyIdByIri = new Map(importedMaps.propertyIdByIri);
+        const individualIdByIri = new Map(importedMaps.individualIdByIri);
         this.mergeOntologyIriMaps(
           classIdByIri,
           propertyIdByIri,
+          individualIdByIri,
           localClassIdByIri,
           localPropertyIdByIri,
+          localIndividualIdByIri,
           `ontology import ${ref.ontology_version}`,
         );
         const loaded: LoadedOntologyImportPackage = {
@@ -2287,8 +2304,10 @@ export class DefaultRegistryService implements RegistryService {
           document,
           localClassIdByIri,
           localPropertyIdByIri,
+          localIndividualIdByIri,
           classIdByIri,
           propertyIdByIri,
+          individualIdByIri,
           dataPropertyIris,
         };
         context.cache.set(ref.ontology_version, loaded);
@@ -2328,8 +2347,10 @@ export class DefaultRegistryService implements RegistryService {
         document: parsed.document,
         localClassIdByIri: new Map(),
         localPropertyIdByIri: new Map(),
+        localIndividualIdByIri: new Map(),
         classIdByIri: new Map(importedMaps.classIdByIri),
         propertyIdByIri: new Map(importedMaps.propertyIdByIri),
+        individualIdByIri: new Map(importedMaps.individualIdByIri),
         dataPropertyIris: new Set(importedMaps.dataPropertyIris),
       };
       context.cache.set(ref.ontology_version, loaded);
@@ -2429,6 +2450,7 @@ export class DefaultRegistryService implements RegistryService {
           imported_class_iris: importedMaps.classIdByIri,
           imported_property_iris: importedMaps.propertyIdByIri,
           imported_data_property_iris: importedMaps.dataPropertyIris,
+          imported_individual_iris: importedMaps.individualIdByIri,
         });
         const localClassIdByIri = new Map<string, string>();
         for (const [id, iri] of Object.entries(projected.iri_by_id)) {
@@ -2438,11 +2460,17 @@ export class DefaultRegistryService implements RegistryService {
         for (const [id, iri] of Object.entries(projected.property_iri_by_id ?? {})) {
           localPropertyIdByIri.set(iri, id);
         }
+        const localIndividualIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.local_individual_iri_by_id ?? {})) {
+          localIndividualIdByIri.set(iri, id);
+        }
         this.mergeOntologyIriMaps(
           importedMaps.classIdByIri,
           importedMaps.propertyIdByIri,
+          importedMaps.individualIdByIri,
           localClassIdByIri,
           localPropertyIdByIri,
+          localIndividualIdByIri,
           `ontology package ${input.selfVersion ?? '<input>'}`,
         );
         const document = ontologyDocumentFromProjected(projected, envelopeKind);
@@ -15135,6 +15163,7 @@ export class DefaultRegistryService implements RegistryService {
       const document = parsedSourceEnvelope.document;
       let iriById: Record<string, string> = {};
       let propertyIriById: Record<string, string> = {};
+      let individualIriById: Record<string, string> = {};
       if (sourceFormat === 'owl-turtle') {
         const projected =
           resolvedSource.projected ??
@@ -15143,6 +15172,7 @@ export class DefaultRegistryService implements RegistryService {
           });
         iriById = projected.iri_by_id;
         propertyIriById = projected.property_iri_by_id ?? {};
+        individualIriById = projected.individual_iri_by_id ?? {};
       }
       const effectiveSourceDocument = resolvedSource.effectiveDocument;
       if (effectiveSourceDocument.concepts.some((concept) => concept.id === input.term)) {
@@ -15160,6 +15190,7 @@ export class DefaultRegistryService implements RegistryService {
             { ...document, concepts: [...document.concepts, { id: input.term }] },
             iriById,
             propertyIriById,
+            individualIriById,
           );
         } catch (err) {
           throw new RegistryCoreError(

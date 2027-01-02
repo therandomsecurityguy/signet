@@ -55,9 +55,13 @@ import {
   classExpressionNestingDepth,
   classExpressionNodeCount,
   ONTOLOGY_MAX_ALIASES,
+  ONTOLOGY_MAX_CLASS_KEYS,
   ONTOLOGY_MAX_CONCEPTS,
   ONTOLOGY_MAX_DISJOINT_PAIRS,
   ONTOLOGY_MAX_EXPRESSIONS,
+  ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS,
+  ONTOLOGY_MAX_INDIVIDUALS,
+  ONTOLOGY_MAX_KEY_PROPERTIES,
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
   ONTOLOGY_MAX_OBJECT_CARDINALITY,
@@ -67,12 +71,14 @@ import {
 } from './normalized-ontology.js';
 import {
   ONTOLOGY_REASONING_PROFILES,
+  ontologyProfileRank,
   ontologyProfileSupportsClassExpressions,
   ontologyProfileSupportsDataProperties,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsHasSelf,
   ontologyProfileSupportsImportedIriResolution,
   ontologyProfileSupportsImports,
+  ontologyProfileSupportsIndividuals,
   ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsObjectCardinality,
   ontologyProfileSupportsNestedExpressions,
@@ -81,7 +87,6 @@ import {
   ontologyProfileSupportsPropertyCharacteristics,
   ontologyProfileSupportsPropertyDisjointWith,
   ontologyProfileSupportsSkosMapping,
-  ontologyProfileRank,
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
 import {
@@ -99,10 +104,14 @@ import {
 import {
   parseOntologyDocument,
   type OntologyClassExpression,
+  type OntologyClassKey,
   type OntologyConcept,
+  type OntologyDataAssertion,
   type OntologyDocument,
   type OntologyEquivalence,
+  type OntologyIndividual,
   type OntologyKind,
+  type OntologyObjectAssertion,
   type OntologyPropertyCharacteristic,
   type OntologyPropertyDefinition,
   type OntologySubclassExpression,
@@ -118,6 +127,7 @@ const RDF_REST = `${RDF_NS}rest`;
 const RDF_NIL = `${RDF_NS}nil`;
 const CONCEPT_ID = 'urn:sg:property:concept-id';
 const PROPERTY_ID = 'urn:sg:property:property-id';
+const INDIVIDUAL_ID = 'urn:sg:property:individual-id';
 const SKOS_CONCEPT = `${SKOS_NS}Concept`;
 const SKOS_PREF_LABEL = `${SKOS_NS}prefLabel`;
 const SKOS_ALT_LABEL = `${SKOS_NS}altLabel`;
@@ -134,6 +144,7 @@ const OWL_ONTOLOGY = `${OWL_NS}Ontology`;
 const OWL_CLASS = `${OWL_NS}Class`;
 const OWL_RESTRICTION = `${OWL_NS}Restriction`;
 const OWL_ALL_DISJOINT_CLASSES = `${OWL_NS}AllDisjointClasses`;
+const OWL_ALL_DIFFERENT = `${OWL_NS}AllDifferent`;
 const OWL_NAMED_INDIVIDUAL = `${OWL_NS}NamedIndividual`;
 const OWL_OBJECT_PROPERTY = `${OWL_NS}ObjectProperty`;
 const OWL_DATATYPE_PROPERTY = `${OWL_NS}DatatypeProperty`;
@@ -244,6 +255,10 @@ const OWL_ONE_OF = `${OWL_NS}oneOf`;
 const OWL_DISJOINT_UNION_OF = `${OWL_NS}disjointUnionOf`;
 const OWL_IMPORTS = `${OWL_NS}imports`;
 const OWL_EQUIVALENT_PROPERTY = `${OWL_NS}equivalentProperty`;
+const OWL_HAS_KEY = `${OWL_NS}hasKey`;
+const OWL_SAME_AS = `${OWL_NS}sameAs`;
+const OWL_DIFFERENT_FROM = `${OWL_NS}differentFrom`;
+const OWL_DISTINCT_MEMBERS = `${OWL_NS}distinctMembers`;
 
 export class OwlOntologyError extends Error {
   constructor(
@@ -280,6 +295,16 @@ export type ProjectedOwlOntology = {
   properties?: OntologyPropertyDefinition[];
   /** Property id -> authored property IRI (insertion deterministic by id). */
   property_iri_by_id?: Record<string, string>;
+  individuals?: OntologyIndividual[];
+  individual_same_as?: Array<[string, string]>;
+  individual_different_from?: Array<[string, string]>;
+  object_property_assertions?: OntologyObjectAssertion[];
+  data_property_assertions?: OntologyDataAssertion[];
+  class_keys?: OntologyClassKey[];
+  /** Individual id -> authored individual IRI (including referenced imported stubs). */
+  individual_iri_by_id?: Record<string, string>;
+  /** Individual id -> locally declared authored individual IRI. */
+  local_individual_iri_by_id?: Record<string, string>;
 };
 
 export function owlReasoningProfileFromValue(value: unknown): OntologyReasoningProfile {
@@ -326,7 +351,7 @@ export function ontologyDocumentFromProjected(
       imports: projected.imports ?? [],
     };
   }
-  return {
+  const base = {
     kind,
     concepts: projected.concepts,
     disjoint: projected.disjoint,
@@ -335,6 +360,16 @@ export function ontologyDocumentFromProjected(
     subclass_expressions: projected.subclass_expressions ?? [],
     imports: projected.imports ?? [],
     properties: projected.properties ?? [],
+  };
+  if (ontologyProfileRank(profile) < 12) return base;
+  return {
+    ...base,
+    individuals: projected.individuals ?? [],
+    individual_same_as: projected.individual_same_as ?? [],
+    individual_different_from: projected.individual_different_from ?? [],
+    object_property_assertions: projected.object_property_assertions ?? [],
+    data_property_assertions: projected.data_property_assertions ?? [],
+    class_keys: projected.class_keys ?? [],
   };
 }
 
@@ -360,6 +395,7 @@ export function parseOntologyEnvelopeDocument(
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
     imported_data_property_iris?: ReadonlySet<string>;
+    imported_individual_iris?: ReadonlyMap<string, string>;
   } = {},
 ): ParsedOntologyEnvelopeDocument {
   if (envelope.ontology_format === 'owl-turtle') {
@@ -382,6 +418,9 @@ export function parseOntologyEnvelopeDocument(
         : {}),
       ...(options.imported_data_property_iris
         ? { imported_data_property_iris: options.imported_data_property_iris }
+        : {}),
+      ...(options.imported_individual_iris
+        ? { imported_individual_iris: options.imported_individual_iris }
         : {}),
     });
     return {
@@ -495,6 +534,7 @@ export function parseOwlOntologyTurtle(
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
     imported_data_property_iris?: ReadonlySet<string>;
+    imported_individual_iris?: ReadonlyMap<string, string>;
   } = {},
 ): ProjectedOwlOntology {
   const profile = options.reasoning_profile ?? 'signet-owl-profile-v1';
@@ -697,15 +737,22 @@ class OwlV2ParserContext {
   readonly allowCardinalityRestrictions: boolean;
   readonly allowHasSelf: boolean;
   readonly allowDataProperties: boolean;
+  readonly allowIndividuals: boolean;
+  readonly individualIdByIri: Map<string, string>;
+  readonly importedIndividualIdByIri: ReadonlyMap<string, string>;
   readonly localConceptIds: Set<string>;
   readonly localPropertyIds: Set<string>;
+  readonly localIndividualIds: Set<string>;
   readonly referencedExternalConceptIds = new Set<string>();
   readonly referencedExternalPropertyIds = new Set<string>();
   readonly referencedExternalPropertyKinds = new Map<string, 'object' | 'data'>();
+  readonly referencedExternalIndividualIds = new Set<string>();
   private readonly expressionCache = new Map<string, OntologyClassExpression>();
   private readonly expressionListCache = new Map<string, OntologyClassExpression[]>();
   private readonly listCache = new Map<string, string[]>();
   private readonly propertyListCache = new Map<string, string[]>();
+  private readonly individualListCache = new Map<string, string[]>();
+  private readonly keyListCache = new Map<string, string[]>();
   private readonly expressionStack = new Set<string>();
 
   constructor(
@@ -724,6 +771,9 @@ class OwlV2ParserContext {
       allowCardinalityRestrictions?: boolean;
       allowHasSelf?: boolean;
       allowDataProperties?: boolean;
+      allowIndividuals?: boolean;
+      individualIdByIri?: Map<string, string>;
+      importedIndividualIdByIri?: ReadonlyMap<string, string> | undefined;
     } = {},
   ) {
     this.allQuads = store.getQuads(null, null, null, null);
@@ -746,8 +796,12 @@ class OwlV2ParserContext {
     this.allowCardinalityRestrictions = options.allowCardinalityRestrictions === true;
     this.allowHasSelf = options.allowHasSelf === true;
     this.allowDataProperties = options.allowDataProperties === true;
+    this.allowIndividuals = options.allowIndividuals === true;
+    this.individualIdByIri = options.individualIdByIri ?? new Map();
+    this.importedIndividualIdByIri = options.importedIndividualIdByIri ?? new Map();
     this.localConceptIds = new Set(idByIri.values());
     this.localPropertyIds = new Set(this.propertyIdByIri.values());
+    this.localIndividualIds = new Set(this.individualIdByIri.values());
     const recordKind = (id: string, kind: 'object' | 'data'): void => {
       const existing = this.propertyKindById.get(id);
       if (existing !== undefined && existing !== kind) {
@@ -771,6 +825,18 @@ class OwlV2ParserContext {
     if (this.allowExternalResolution) {
       for (const [iri, id] of this.importedPropertyIdByIri) {
         recordKind(id, this.importedDataPropertyIris.has(iri) ? 'data' : 'object');
+      }
+    }
+    if (this.allowIndividuals && this.allowExternalResolution) {
+      for (const [iri, id] of this.importedIndividualIdByIri) {
+        if (this.idByIri.has(iri) || this.propertyIdByIri.has(iri)) {
+          throw v2Error(
+            'OWL_AXIOM_UNSUPPORTED',
+            `Imported individual IRI ${iri} conflicts with a local class or property IRI.`,
+          );
+        }
+        if (this.individualIdByIri.has(iri)) continue;
+        void id;
       }
     }
   }
@@ -847,6 +913,33 @@ class OwlV2ParserContext {
       );
     }
     return resolvedId;
+  }
+
+  declaredIndividualId(term: Term, context: string): string | null {
+    if (term.termType === 'BlankNode') return null;
+    if (term.termType !== 'NamedNode') {
+      throw v2Error(
+        'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        `${context} must be a named owl:NamedIndividual IRI.`,
+      );
+    }
+    const localId = this.individualIdByIri.get(term.value);
+    if (localId) return localId;
+    if (this.allowIndividuals && this.allowExternalResolution) {
+      const importedId = this.importedIndividualIdByIri.get(term.value);
+      if (importedId) {
+        if (!this.localIndividualIds.has(importedId)) {
+          this.referencedExternalIndividualIds.add(importedId);
+        }
+        return importedId;
+      }
+    }
+    throw v2Error(
+      'OWL_EXTERNAL_IRI_UNSUPPORTED',
+      `${context} must be an owl:NamedIndividual declared in this document${
+        this.allowIndividuals && this.allowExternalResolution ? ' or its resolved import closure' : ''
+      }: ${term.value}`,
+    );
   }
 
   parseClassExpressionTerm(
@@ -1246,10 +1339,32 @@ class OwlV2ParserContext {
           return expression;
         }
         if (hasValueTerm) {
-          throw v2Error(
-            'OWL_RESTRICTION_UNSUPPORTED',
-            'owl:hasValue on object properties requires named individuals, which are not supported.',
-          );
+          if (!this.allowIndividuals) {
+            throw v2Error(
+              'OWL_RESTRICTION_UNSUPPORTED',
+              'owl:hasValue on object properties requires named individuals (signet-owl-profile-v12 or later).',
+            );
+          }
+          if (onDataRangeTerm || onClassTerm) {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'owl:hasValue restrictions must not declare owl:onClass or owl:onDataRange.',
+            );
+          }
+          if (hasValueTerm.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_RESTRICTION_INVALID',
+              'owl:hasValue on an object property requires a named individual IRI.',
+            );
+          }
+          const individual = this.declaredIndividualId(hasValueTerm, 'owl:hasValue')!;
+          const expression: OntologyClassExpression = {
+            type: 'objectHasValue',
+            property: propertyId,
+            individual,
+          };
+          this.expressionCache.set(cacheKey, expression);
+          return expression;
         }
         if (onDataRangeTerm) {
           throw v2Error(
@@ -1385,12 +1500,13 @@ class OwlV2ParserContext {
         if (
           predicate === OWL_UNION_OF ||
           predicate === OWL_INTERSECTION_OF ||
-          predicate === OWL_COMPLEMENT_OF
+          predicate === OWL_COMPLEMENT_OF ||
+          (predicate === OWL_ONE_OF && this.allowIndividuals)
         ) {
           if (expressionPredicate) {
             throw v2Error(
               'OWL_EXPRESSION_INVALID',
-              'Anonymous class expression must use exactly one of owl:unionOf, owl:intersectionOf, owl:complementOf.',
+              'Anonymous class expression must use exactly one of owl:unionOf, owl:intersectionOf, owl:complementOf, owl:oneOf.',
             );
           }
           expressionPredicate = predicate;
@@ -1422,11 +1538,27 @@ class OwlV2ParserContext {
       if (!expressionPredicate || !expressionObject) {
         throw v2Error(
           'OWL_EXPRESSION_INVALID',
-          'Anonymous class expression requires owl:unionOf, owl:intersectionOf, or owl:complementOf.',
+          'Anonymous class expression requires owl:unionOf, owl:intersectionOf, owl:complementOf, or owl:oneOf.',
         );
       }
       let expression: OntologyClassExpression;
-      if (expressionPredicate === OWL_COMPLEMENT_OF) {
+      if (expressionPredicate === OWL_ONE_OF) {
+        const individuals = this.parseRdfIndividualList(
+          expressionObject,
+          'owl:oneOf',
+          'OWL_ONE_OF_UNSUPPORTED',
+        );
+        if (individuals.length === 0) {
+          throw v2Error(
+            'OWL_ONE_OF_UNSUPPORTED',
+            'owl:oneOf requires at least one declared individual.',
+          );
+        }
+        expression = {
+          type: 'oneOf',
+          individuals: [...new Set(individuals)].sort(compareText),
+        };
+      } else if (expressionPredicate === OWL_COMPLEMENT_OF) {
         if (expressionObject.termType === 'BlankNode') {
           if (!this.allowNestedExpressions) {
             throw v2Error(
@@ -1738,6 +1870,160 @@ class OwlV2ParserContext {
     return ids;
   }
 
+  parseRdfIndividualList(
+    head: Term,
+    context: string,
+    errorCode = 'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+  ): string[] {
+    if (head.termType === 'NamedNode' && head.value === RDF_NIL) return [];
+    if (head.termType !== 'BlankNode') {
+      throw v2Error(
+        errorCode,
+        `${context.replace(OWL_NS, 'owl:')} must reference an RDF list of declared owl:NamedIndividual IRIs.`,
+      );
+    }
+    const cached = this.individualListCache.get(head.value);
+    if (cached) return cached;
+    const ids: string[] = [];
+    const visited = new Set<string>();
+    let current: Term = head;
+    for (;;) {
+      if (current.termType === 'NamedNode' && current.value === RDF_NIL) break;
+      if (current.termType !== 'BlankNode') {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node is malformed.');
+      }
+      if (visited.has(current.value)) {
+        throw v2Error('OWL_LIST_CYCLE', 'RDF list contains a cycle.');
+      }
+      visited.add(current.value);
+      const quads = this.subjectQuads(current);
+      if (quads.length === 0) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node has no statements.');
+      }
+      let first: Term | null = null;
+      let rest: Term | null = null;
+      for (const quad of quads) {
+        if (quad.predicate.value === RDF_FIRST) {
+          if (first) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:first values.');
+          first = quad.object;
+          this.consume(quad);
+        } else if (quad.predicate.value === RDF_REST) {
+          if (rest) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:rest values.');
+          rest = quad.object;
+          this.consume(quad);
+        } else if (
+          quad.predicate.value === RDFS_SUBCLASS_OF ||
+          quad.predicate.value === OWL_EQUIVALENT_CLASS ||
+          quad.predicate.value === OWL_DISJOINT_WITH
+        ) {
+          throw v2Error(
+            'OWL_EXPRESSION_SUBJECT_UNSUPPORTED',
+            `RDF list node must not be used as an axiom subject (found ${quad.predicate.value}).`,
+          );
+        } else {
+          throw v2Error(
+            'OWL_LIST_INVALID',
+            `Statement ${quad.predicate.value} on an RDF list node is not supported.`,
+          );
+        }
+      }
+      if (!first || !rest) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node requires exactly one rdf:first and one rdf:rest.');
+      }
+      if (first.termType !== 'NamedNode') {
+        throw v2Error(
+          errorCode,
+          `${context.replace(OWL_NS, 'owl:')} list members must be named owl:NamedIndividual IRIs.`,
+        );
+      }
+      if (ids.length >= ONTOLOGY_MAX_INDIVIDUALS) {
+        throw v2Error(
+          'OWL_LIMIT_EXCEEDED',
+          `Individual list exceeds the individual limit of ${ONTOLOGY_MAX_INDIVIDUALS}.`,
+        );
+      }
+      ids.push(this.declaredIndividualId(first, context)!);
+      current = rest;
+    }
+    this.individualListCache.set(head.value, ids);
+    return ids;
+  }
+
+  parseRdfKeyPropertyList(head: Term, context: string): string[] {
+    if (head.termType === 'NamedNode' && head.value === RDF_NIL) return [];
+    if (head.termType !== 'BlankNode') {
+      throw v2Error(
+        'OWL_KEY_INVALID',
+        `${context} must reference an RDF list of declared properties.`,
+      );
+    }
+    const cached = this.keyListCache.get(head.value);
+    if (cached) return cached;
+    const ids: string[] = [];
+    const visited = new Set<string>();
+    let current: Term = head;
+    for (;;) {
+      if (current.termType === 'NamedNode' && current.value === RDF_NIL) break;
+      if (current.termType !== 'BlankNode') {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node is malformed.');
+      }
+      if (visited.has(current.value)) {
+        throw v2Error('OWL_LIST_CYCLE', 'RDF list contains a cycle.');
+      }
+      visited.add(current.value);
+      const quads = this.subjectQuads(current);
+      if (quads.length === 0) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node has no statements.');
+      }
+      let first: Term | null = null;
+      let rest: Term | null = null;
+      for (const quad of quads) {
+        if (quad.predicate.value === RDF_FIRST) {
+          if (first) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:first values.');
+          first = quad.object;
+          this.consume(quad);
+        } else if (quad.predicate.value === RDF_REST) {
+          if (rest) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:rest values.');
+          rest = quad.object;
+          this.consume(quad);
+        } else if (
+          quad.predicate.value === RDFS_SUBCLASS_OF ||
+          quad.predicate.value === OWL_EQUIVALENT_CLASS ||
+          quad.predicate.value === OWL_DISJOINT_WITH
+        ) {
+          throw v2Error(
+            'OWL_EXPRESSION_SUBJECT_UNSUPPORTED',
+            `RDF list node must not be used as an axiom subject (found ${quad.predicate.value}).`,
+          );
+        } else {
+          throw v2Error(
+            'OWL_LIST_INVALID',
+            `Statement ${quad.predicate.value} on an RDF list node is not supported.`,
+          );
+        }
+      }
+      if (!first || !rest) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node requires exactly one rdf:first and one rdf:rest.');
+      }
+      if (first.termType !== 'NamedNode') {
+        throw v2Error(
+          'OWL_KEY_INVALID',
+          'Class key list members must be named property IRIs.',
+        );
+      }
+      if (ids.length >= ONTOLOGY_MAX_KEY_PROPERTIES) {
+        throw v2Error(
+          'OWL_LIMIT_EXCEEDED',
+          `Class key exceeds the property limit of ${ONTOLOGY_MAX_KEY_PROPERTIES}.`,
+        );
+      }
+      ids.push(this.declaredPropertyId(first, context)!);
+      current = rest;
+    }
+    this.keyListCache.set(head.value, ids);
+    return ids;
+  }
+
   assertAllConsumed(): void {
     for (const quad of this.allQuads) {
       if (this.consumed.has(quadKey(quad))) continue;
@@ -1772,6 +2058,7 @@ function parseOwlOntologyTurtleV2(
     imported_class_iris?: ReadonlyMap<string, string>;
     imported_property_iris?: ReadonlyMap<string, string>;
     imported_data_property_iris?: ReadonlySet<string>;
+    imported_individual_iris?: ReadonlyMap<string, string>;
   } = {},
 ): ProjectedOwlOntology {
   const allQuads = store.getQuads(null, null, null, null);
@@ -1787,6 +2074,7 @@ function parseOwlOntologyTurtleV2(
   const supportsObjectCardinality = ontologyProfileSupportsObjectCardinality(profile);
   const supportsHasSelf = ontologyProfileSupportsHasSelf(profile);
   const supportsDataProperties = ontologyProfileSupportsDataProperties(profile);
+  const supportsIndividuals = ontologyProfileSupportsIndividuals(profile);
   const isNestedExpressionsSupported = ontologyProfileSupportsNestedExpressions(profile);
   const importedClassIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_class_iris ?? new Map<string, string>())
@@ -1798,6 +2086,10 @@ function parseOwlOntologyTurtleV2(
     supportsExternalResolution && supportsDataProperties
       ? (options.imported_data_property_iris ?? new Set<string>())
       : new Set<string>();
+  const importedIndividualIriMap: ReadonlyMap<string, string> =
+    supportsExternalResolution && supportsIndividuals
+      ? (options.imported_individual_iris ?? new Map<string, string>())
+      : new Map<string, string>();
 
   // Global explicit refusal matrix (stable codes, never silently dropped).
   for (const quad of allQuads) {
@@ -1863,7 +2155,8 @@ function parseOwlOntologyTurtleV2(
         (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY) ||
         (supportsInverseOf && predicate === OWL_INVERSE_OF) ||
         (supportsPropertyDisjointWith && predicate === OWL_PROPERTY_DISJOINT_WITH) ||
-        (supportsPropertyChains && predicate === OWL_PROPERTY_CHAIN_AXIOM);
+        (supportsPropertyChains && predicate === OWL_PROPERTY_CHAIN_AXIOM) ||
+        (supportsIndividuals && predicate === OWL_HAS_KEY);
       if (!allowed) {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
@@ -1871,19 +2164,19 @@ function parseOwlOntologyTurtleV2(
         );
       }
     }
-    if (OWL_INDIVIDUAL_PREDICATES.has(predicate)) {
+    if (OWL_INDIVIDUAL_PREDICATES.has(predicate) && !supportsIndividuals) {
       throw v2Error(
         'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
         `Individual axioms (${predicate.replace(OWL_NS, 'owl:')}) are not supported in signet-owl-profile-v2.`,
       );
     }
-    if (predicate === OWL_ONE_OF) {
+    if (predicate === OWL_ONE_OF && !supportsIndividuals) {
       throw v2Error(
         'OWL_ONE_OF_UNSUPPORTED',
         'owl:oneOf enumerations are not supported in signet-owl-profile-v2.',
       );
     }
-    if (predicate === OWL_DISJOINT_UNION_OF) {
+    if (predicate === OWL_DISJOINT_UNION_OF && !supportsIndividuals) {
       throw v2Error(
         'OWL_DISJOINT_UNION_UNSUPPORTED',
         'owl:disjointUnionOf is not supported in signet-owl-profile-v2.',
@@ -1949,10 +2242,32 @@ function parseOwlOntologyTurtleV2(
         }
       }
       if (type === OWL_NAMED_INDIVIDUAL) {
-        throw v2Error(
-          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
-          'Named individuals are not supported in signet-owl-profile-v2.',
-        );
+        if (!supportsIndividuals) {
+          throw v2Error(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            'Named individuals are not supported in signet-owl-profile-v2.',
+          );
+        }
+        if (quad.subject.termType !== 'NamedNode') {
+          throw v2Error(
+            'OWL_BLANK_NODE_UNSUPPORTED',
+            'owl:NamedIndividual declarations must be named IRIs in signet-owl-profile-v12.',
+          );
+        }
+      }
+      if (type === OWL_ALL_DIFFERENT) {
+        if (!supportsIndividuals) {
+          throw v2Error(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            'owl:AllDifferent is not supported in signet-owl-profile-v2.',
+          );
+        }
+        if (quad.subject.termType !== 'BlankNode') {
+          throw v2Error(
+            'OWL_ALL_DIFFERENT_INVALID',
+            'owl:AllDifferent must be an anonymous blank-node axiom with owl:members or owl:distinctMembers.',
+          );
+        }
       }
     }
   }
@@ -1960,7 +2275,9 @@ function parseOwlOntologyTurtleV2(
   const conceptSubjects = new Set<string>();
   const headerSubjects = new Set<string>();
   const propertySubjects = new Set<string>();
+  const individualSubjects = new Set<string>();
   const allDisjointBlankSubjects = new Set<string>();
+  const allDifferentBlankSubjects = new Set<string>();
   for (const quad of allQuads) {
     if (quad.predicate.value !== RDF_TYPE || quad.object.termType !== 'NamedNode') continue;
     if (
@@ -1978,6 +2295,12 @@ function parseOwlOntologyTurtleV2(
       quad.subject.termType === 'NamedNode'
     ) {
       propertySubjects.add(quad.subject.value);
+    } else if (
+      supportsIndividuals &&
+      quad.object.value === OWL_NAMED_INDIVIDUAL &&
+      quad.subject.termType === 'NamedNode'
+    ) {
+      individualSubjects.add(quad.subject.value);
     } else if (quad.object.value === OWL_ALL_DISJOINT_CLASSES) {
       if (quad.subject.termType !== 'BlankNode') {
         throw v2Error(
@@ -1986,6 +2309,24 @@ function parseOwlOntologyTurtleV2(
         );
       }
       allDisjointBlankSubjects.add(quad.subject.value);
+    } else if (supportsIndividuals && quad.object.value === OWL_ALL_DIFFERENT) {
+      if (quad.subject.termType !== 'BlankNode') {
+        throw v2Error(
+          'OWL_ALL_DIFFERENT_INVALID',
+          'owl:AllDifferent must be an anonymous blank-node axiom with owl:members or owl:distinctMembers.',
+        );
+      }
+      allDifferentBlankSubjects.add(quad.subject.value);
+    }
+  }
+  if (supportsIndividuals) {
+    for (const iri of individualSubjects) {
+      if (conceptSubjects.has(iri) || propertySubjects.has(iri) || headerSubjects.has(iri)) {
+        throw v2Error(
+          'OWL_AXIOM_UNSUPPORTED',
+          `IRI ${iri} cannot be declared as both owl:NamedIndividual and a class, property, or ontology header.`,
+        );
+      }
     }
   }
   const localPropertyKindByIri = new Map<string, 'object' | 'data'>();
@@ -2050,7 +2391,9 @@ function parseOwlOntologyTurtleV2(
         predicate === RDFS_SUBCLASS_OF ||
         predicate === OWL_EQUIVALENT_CLASS ||
         predicate === OWL_DISJOINT_WITH ||
-        (supportsSkos && (predicate === SKOS_BROADER || predicate === SKOS_NARROWER));
+        (supportsSkos && (predicate === SKOS_BROADER || predicate === SKOS_NARROWER)) ||
+        (supportsIndividuals &&
+          (predicate === OWL_HAS_KEY || predicate === OWL_DISJOINT_UNION_OF));
       if (conceptAxiom) {
         const id = importedClassIriMap.get(iri);
         if (id) externalConceptSubjects.set(iri, id);
@@ -2153,6 +2496,59 @@ function parseOwlOntologyTurtleV2(
           'OWL_IMPORT_SUBJECT_UNSUPPORTED',
           'owl:imports is only allowed on an owl:Ontology header subject.',
         );
+      }
+    }
+  }
+  if (supportsIndividuals) {
+    for (const quad of allQuads) {
+      const predicate = quad.predicate.value;
+      if (predicate === OWL_HAS_KEY) {
+        if (quad.subject.termType !== 'NamedNode') {
+          throw v2Error(
+            'OWL_KEY_INVALID',
+            'owl:hasKey must be declared on a named owl:Class IRI.',
+          );
+        }
+        if (
+          !conceptSubjects.has(quad.subject.value) &&
+          !externalConceptSubjects.has(quad.subject.value)
+        ) {
+          throw v2Error(
+            'OWL_EXTERNAL_IRI_UNSUPPORTED',
+            `owl:hasKey subject must be a declared or resolved owl:Class: ${quad.subject.value}`,
+          );
+        }
+      } else if (predicate === OWL_ONE_OF) {
+        if (quad.subject.termType !== 'BlankNode') {
+          throw v2Error(
+            'OWL_EXPRESSION_FORM_UNSUPPORTED',
+            'owl:oneOf must be used in an anonymous class expression as the object of rdfs:subClassOf or owl:equivalentClass.',
+          );
+        }
+      } else if (predicate === OWL_DISJOINT_UNION_OF) {
+        if (quad.subject.termType !== 'NamedNode') {
+          throw v2Error(
+            'OWL_DISJOINT_UNION_UNSUPPORTED',
+            'owl:disjointUnionOf must be declared on a named owl:Class IRI.',
+          );
+        }
+      } else if (predicate === OWL_SAME_AS || predicate === OWL_DIFFERENT_FROM) {
+        if (quad.subject.termType !== 'NamedNode') {
+          throw v2Error(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            `${predicate.replace(OWL_NS, 'owl:')} must apply to a named owl:NamedIndividual IRI.`,
+          );
+        }
+      } else if (predicate === OWL_DISTINCT_MEMBERS) {
+        if (
+          quad.subject.termType !== 'BlankNode' ||
+          !allDifferentBlankSubjects.has(quad.subject.value)
+        ) {
+          throw v2Error(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            'owl:distinctMembers is only allowed on an owl:AllDifferent blank node.',
+          );
+        }
       }
     }
   }
@@ -2298,6 +2694,87 @@ function parseOwlOntologyTurtleV2(
     propertyIriById.set(id, iri);
   }
 
+  if (supportsIndividuals && individualSubjects.size > ONTOLOGY_MAX_INDIVIDUALS) {
+    throw v2Error(
+      'OWL_LIMIT_EXCEEDED',
+      `Ontology exceeds the individual limit of ${ONTOLOGY_MAX_INDIVIDUALS}.`,
+    );
+  }
+  const individualIdByIri = new Map<string, string>();
+  const individualIriById = new Map<string, string>();
+  if (supportsIndividuals) {
+    for (const iri of [...individualSubjects].sort(compareText)) {
+      const overrideQuads = store.getQuads(iri, INDIVIDUAL_ID, null, null);
+      if (overrideQuads.length > 1) {
+        throw v2Error(
+          'OWL_INDIVIDUAL_ID_AMBIGUOUS',
+          `Individual ${iri} declares multiple ${INDIVIDUAL_ID} overrides.`,
+        );
+      }
+      const overrideQuad = overrideQuads[0];
+      if (overrideQuad && !isStringLiteral(overrideQuad.object)) {
+        throw v2Error(
+          'OWL_INDIVIDUAL_ID_INVALID',
+          `${INDIVIDUAL_ID} on ${iri} must be a non-empty string literal.`,
+        );
+      }
+      const id =
+        overrideQuad && overrideQuad.object.termType === 'Literal'
+          ? overrideQuad.object.value
+          : owlConceptLocalName(iri);
+      if (!id || id.trim().length === 0 || /[\x00-\x1f\x7f]/.test(id)) {
+        throw v2Error(
+          'OWL_INDIVIDUAL_ID_INVALID',
+          `Cannot derive an individual id from ${iri}; add an explicit ${INDIVIDUAL_ID} literal.`,
+        );
+      }
+      const existingIri = individualIriById.get(id);
+      if (existingIri && existingIri !== iri) {
+        throw v2Error(
+          'OWL_INDIVIDUAL_ID_AMBIGUOUS',
+          `Individual id "${id}" is ambiguous: ${existingIri} and ${iri} both map to it; disambiguate with ${INDIVIDUAL_ID}.`,
+        );
+      }
+      individualIdByIri.set(iri, id);
+      individualIriById.set(id, iri);
+    }
+    if (supportsExternalResolution) {
+      for (const iri of importedIndividualIriMap.keys()) {
+        if (importedClassIriMap.has(iri) || importedPropertyIriMap.has(iri)) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Imported individual IRI ${iri} conflicts with an imported class or property IRI.`,
+          );
+        }
+      }
+      for (const iri of individualSubjects) {
+        if (importedClassIriMap.has(iri) || importedPropertyIriMap.has(iri)) {
+          throw v2Error(
+            'OWL_AXIOM_UNSUPPORTED',
+            `Local individual IRI ${iri} conflicts with an imported class or property IRI.`,
+          );
+        }
+      }
+      for (const [iri, importedId] of importedIndividualIriMap) {
+        const localId = individualIdByIri.get(iri);
+        if (localId !== undefined && localId !== importedId) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Individual IRI ${iri} maps to conflicting local and imported ids ${localId} and ${importedId}.`,
+          );
+        }
+      }
+      for (const iri of [...conceptSubjects, ...propertySubjects]) {
+        if (importedIndividualIriMap.has(iri)) {
+          throw v2Error(
+            'OWL_AXIOM_UNSUPPORTED',
+            `Local class/property IRI ${iri} conflicts with an imported individual IRI.`,
+          );
+        }
+      }
+    }
+  }
+
   const ctx = new OwlV2ParserContext(store, conceptSubjects, idByIri, {
     allowRestrictions: isV4,
     propertyIdByIri,
@@ -2312,6 +2789,11 @@ function parseOwlOntologyTurtleV2(
     allowCardinalityRestrictions: supportsObjectCardinality,
     allowHasSelf: supportsHasSelf,
     allowDataProperties: supportsDataProperties,
+    allowIndividuals: supportsIndividuals,
+    individualIdByIri,
+    importedIndividualIdByIri: supportsExternalResolution
+      ? importedIndividualIriMap
+      : undefined,
   });
 
   // owl:AllDisjointClasses axioms (lowered to pairwise disjointness).
@@ -2375,6 +2857,100 @@ function parseOwlOntologyTurtleV2(
     for (let leftIndex = 0; leftIndex < members.length; leftIndex += 1) {
       for (let rightIndex = leftIndex + 1; rightIndex < members.length; rightIndex += 1) {
         pushDisjointPairIds(members[leftIndex]!, members[rightIndex]!);
+      }
+    }
+  }
+
+  const individualTypesById = new Map<string, Set<string>>();
+  for (const id of individualIdByIri.values()) {
+    individualTypesById.set(id, new Set());
+  }
+  const individualSameAsByKey = new Map<string, [string, string]>();
+  const individualDifferentFromByKey = new Map<string, [string, string]>();
+  const pushIndividualPair = (
+    map: Map<string, [string, string]>,
+    left: string,
+    right: string,
+    label: string,
+  ): void => {
+    const pair: [string, string] = left < right ? [left, right] : [right, left];
+    const key = JSON.stringify(pair);
+    if (!map.has(key) && map.size >= ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+      throw v2Error(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS} (${label}).`,
+      );
+    }
+    map.set(key, pair);
+  };
+  const objectAssertionMap = new Map<string, OntologyObjectAssertion>();
+  const dataAssertionMap = new Map<string, OntologyDataAssertion>();
+  const classKeyMap = new Map<string, OntologyClassKey>();
+  for (const blank of [...allDifferentBlankSubjects].sort(compareText)) {
+    const quads = ctx.subjectQuads({ termType: 'BlankNode', value: blank });
+    let membersTerm: Term | null = null;
+    let sawType = false;
+    let sawList = false;
+    for (const quad of quads) {
+      if (quad.predicate.value === RDF_TYPE) {
+        if (quad.object.termType !== 'NamedNode' || quad.object.value !== OWL_ALL_DIFFERENT) {
+          throw v2Error('OWL_ALL_DIFFERENT_INVALID', 'owl:AllDifferent axiom has an invalid rdf:type.');
+        }
+        if (sawType) throw v2Error('OWL_ALL_DIFFERENT_INVALID', 'Duplicate owl:AllDifferent rdf:type.');
+        sawType = true;
+        ctx.consume(quad);
+      } else if (
+        quad.predicate.value === OWL_MEMBERS ||
+        quad.predicate.value === OWL_DISTINCT_MEMBERS
+      ) {
+        if (sawList) {
+          throw v2Error(
+            'OWL_ALL_DIFFERENT_INVALID',
+            'owl:AllDifferent axiom has multiple member list values.',
+          );
+        }
+        sawList = true;
+        membersTerm = quad.object;
+        ctx.consume(quad);
+      } else {
+        throw v2Error(
+          'OWL_AXIOM_UNSUPPORTED',
+          `Statement ${quad.predicate.value} on owl:AllDifferent is not supported in signet-owl-profile-v12.`,
+        );
+      }
+    }
+    if (!sawType || !membersTerm) {
+      throw v2Error(
+        'OWL_ALL_DIFFERENT_INVALID',
+        'owl:AllDifferent axiom requires rdf:type owl:AllDifferent and one owl:members or owl:distinctMembers list.',
+      );
+    }
+    const members = ctx.parseRdfIndividualList(
+      membersTerm,
+      OWL_MEMBERS,
+      'OWL_ALL_DIFFERENT_INVALID',
+    );
+    if (members.length < 2) {
+      throw v2Error(
+        'OWL_ALL_DIFFERENT_INVALID',
+        'owl:AllDifferent members must list at least two declared individuals.',
+      );
+    }
+    const pairCount = (members.length * (members.length - 1)) / 2;
+    if (individualDifferentFromByKey.size + pairCount > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+      throw v2Error(
+        'OWL_LIMIT_EXCEEDED',
+        `owl:AllDifferent expansion exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      );
+    }
+    for (let leftIndex = 0; leftIndex < members.length; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < members.length; rightIndex += 1) {
+        pushIndividualPair(
+          individualDifferentFromByKey,
+          members[leftIndex]!,
+          members[rightIndex]!,
+          'owl:differentFrom',
+        );
       }
     }
   }
@@ -2609,6 +3185,60 @@ function parseOwlOntologyTurtleV2(
           throw v2Error('OWL_CONCEPT_ID_AMBIGUOUS', `Concept ${iri} declares multiple ${CONCEPT_ID} overrides.`);
         }
         ctx.consume(quad);
+      } else if (predicate === OWL_HAS_KEY && supportsIndividuals) {
+        const rawProperties = ctx.parseRdfKeyPropertyList(quad.object, `owl:hasKey on ${iri}`);
+        const properties = [...new Set(rawProperties)].sort(compareText);
+        if (properties.length === 0) {
+          throw v2Error(
+            'OWL_KEY_INVALID',
+            `owl:hasKey on ${iri} requires at least one property.`,
+          );
+        }
+        if (classKeyMap.size >= ONTOLOGY_MAX_CLASS_KEYS) {
+          const key = `${id}\u0000${properties.join('\u0000')}`;
+          if (!classKeyMap.has(key)) {
+            throw v2Error(
+              'OWL_LIMIT_EXCEEDED',
+              `Ontology exceeds the class key limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
+            );
+          }
+        }
+        classKeyMap.set(`${id}\u0000${properties.join('\u0000')}`, {
+          class_id: id,
+          properties,
+        });
+        ctx.consume(quad);
+      } else if (predicate === OWL_DISJOINT_UNION_OF && supportsIndividuals) {
+        const members = ctx.parseRdfClassList(quad.object, OWL_DISJOINT_UNION_OF);
+        const unique = [...new Set(members)].sort(compareText);
+        if (
+          unique.length < 2 ||
+          unique.length !== members.length ||
+          unique.includes(id)
+        ) {
+          throw v2Error(
+            'OWL_DISJOINT_UNION_INVALID',
+            `owl:disjointUnionOf on ${iri} requires at least two distinct member classes and cannot include itself.`,
+          );
+        }
+        const pairCount = (unique.length * (unique.length - 1)) / 2;
+        if (disjointPairsByKey.size + pairCount > ONTOLOGY_MAX_DISJOINT_PAIRS) {
+          throw v2Error(
+            'OWL_LIMIT_EXCEEDED',
+            `owl:disjointUnionOf expansion exceeds the disjoint-pair limit of ${ONTOLOGY_MAX_DISJOINT_PAIRS}.`,
+          );
+        }
+        chargeExpressionCount();
+        equivalences.push({
+          class_id: id,
+          expression: { type: 'union', members: unique },
+        });
+        for (let leftIndex = 0; leftIndex < unique.length; leftIndex += 1) {
+          for (let rightIndex = leftIndex + 1; rightIndex < unique.length; rightIndex += 1) {
+            pushDisjointPairIds(unique[leftIndex]!, unique[rightIndex]!);
+          }
+        }
+        ctx.consume(quad);
       } else if (predicate === OWL_IMPORTS) {
         throw v2Error(
           'OWL_IMPORT_SUBJECT_UNSUPPORTED',
@@ -2622,7 +3252,8 @@ function parseOwlOntologyTurtleV2(
       } else if (
         predicate === OWL_UNION_OF ||
         predicate === OWL_INTERSECTION_OF ||
-        predicate === OWL_COMPLEMENT_OF
+        predicate === OWL_COMPLEMENT_OF ||
+        (predicate === OWL_ONE_OF && supportsIndividuals)
       ) {
         throw v2Error(
           'OWL_EXPRESSION_FORM_UNSUPPORTED',
@@ -3053,6 +3684,187 @@ function parseOwlOntologyTurtleV2(
     }
   }
 
+  if (supportsIndividuals) {
+    let individualAssertionCount = 0;
+    for (const iri of [...individualSubjects].sort(compareText)) {
+      const id = individualIdByIri.get(iri)!;
+      const types = individualTypesById.get(id)!;
+      let individualOverrideCount = 0;
+      for (const quad of ctx.subjectQuads({ termType: 'NamedNode', value: iri })) {
+        const predicate = quad.predicate.value;
+        if (predicate === RDF_TYPE) {
+          if (quad.object.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+              `Individual ${iri} rdf:type must reference owl:NamedIndividual or a declared class IRI.`,
+            );
+          }
+          if (quad.object.value === OWL_NAMED_INDIVIDUAL) {
+            ctx.consume(quad);
+            continue;
+          }
+          const typeId = ctx.declaredConceptId(quad.object, `owl:NamedIndividual type on ${iri}`);
+          types.add(typeId!);
+          ctx.consume(quad);
+          continue;
+        }
+        if (predicate === OWL_SAME_AS || predicate === OWL_DIFFERENT_FROM) {
+          const otherId = ctx.declaredIndividualId(quad.object, predicate);
+          if (otherId === null) {
+            throw v2Error(
+              'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+              `${predicate.replace(OWL_NS, 'owl:')} on ${iri} requires a named individual IRI.`,
+            );
+          }
+          pushIndividualPair(
+            predicate === OWL_SAME_AS ? individualSameAsByKey : individualDifferentFromByKey,
+            id,
+            otherId,
+            predicate.replace(OWL_NS, 'owl:'),
+          );
+          ctx.consume(quad);
+          continue;
+        }
+        if (predicate === INDIVIDUAL_ID) {
+          if (!isStringLiteral(quad.object) || quad.object.value.trim().length === 0) {
+            throw v2Error(
+              'OWL_INDIVIDUAL_ID_INVALID',
+              `${INDIVIDUAL_ID} on ${iri} must be a non-empty string literal.`,
+            );
+          }
+          individualOverrideCount += 1;
+          if (individualOverrideCount > 1) {
+            throw v2Error(
+              'OWL_INDIVIDUAL_ID_AMBIGUOUS',
+              `Individual ${iri} declares multiple ${INDIVIDUAL_ID} overrides.`,
+            );
+          }
+          ctx.consume(quad);
+          continue;
+        }
+        if (predicate === RDFS_LABEL) {
+          throw v2Error(
+            'OWL_AXIOM_UNSUPPORTED',
+            `rdfs:label on owl:NamedIndividual ${iri} is not supported in signet-owl-profile-v12.`,
+          );
+        }
+        if (predicate === OWL_DISTINCT_MEMBERS) {
+          throw v2Error(
+            'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+            'owl:distinctMembers is only allowed on an owl:AllDifferent blank node.',
+          );
+        }
+        const propertyKind = propertyKindForIri(predicate);
+        if (propertyKind !== undefined) {
+          if (propertyKind === 'object') {
+            if (quad.object.termType !== 'NamedNode') {
+              throw v2Error(
+                'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+                `Object property assertion ${predicate} on ${iri} requires a named individual object IRI.`,
+              );
+            }
+            const propertyId = ctx.declaredPropertyId(
+              quad.predicate,
+              `Object property assertion on ${iri}`,
+              'object',
+            )!;
+            const objectId = ctx.declaredIndividualId(quad.object, `Object property assertion on ${iri}`);
+            if (objectId === null) {
+              throw v2Error(
+                'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+                `Object property assertion ${predicate} on ${iri} requires a named individual object IRI.`,
+              );
+            }
+            individualAssertionCount += 1;
+            if (individualAssertionCount > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+              throw v2Error(
+                'OWL_LIMIT_EXCEEDED',
+                `Ontology exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+              );
+            }
+            objectAssertionMap.set(`${id}\u0000${propertyId}\u0000${objectId}`, {
+              subject: id,
+              property: propertyId,
+              object: objectId,
+            });
+          } else {
+            if (quad.object.termType !== 'Literal') {
+              throw v2Error(
+                'OWL_DATA_VALUE_INVALID',
+                `Data property assertion ${predicate} on ${iri} requires a literal value.`,
+              );
+            }
+            const language = (quad.object as { language?: string }).language;
+            if (language && language.length > 0) {
+              throw v2Error(
+                'OWL_DATA_VALUE_INVALID',
+                'Language-tagged literals are not supported for data property assertions.',
+              );
+            }
+            const propertyId = ctx.declaredPropertyId(
+              quad.predicate,
+              `Data property assertion on ${iri}`,
+              'data',
+            )!;
+            let literal: { value: string; datatype: string };
+            try {
+              literal = normalizeOntologyDataLiteral(
+                quad.object.value,
+                quad.object.datatype?.value ?? XSD_STRING,
+                'Individual data property assertion',
+              );
+            } catch (err) {
+              if (err instanceof OntologyDataError) {
+                throw v2Error(err.code, err.message);
+              }
+              throw err;
+            }
+            individualAssertionCount += 1;
+            if (individualAssertionCount > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+              throw v2Error(
+                'OWL_LIMIT_EXCEEDED',
+                `Ontology exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
+              );
+            }
+            dataAssertionMap.set(
+              `${id}\u0000${propertyId}\u0000${literal.datatype}\u0000${literal.value}`,
+              {
+                subject: id,
+                property: propertyId,
+                value: literal.value,
+                datatype: literal.datatype,
+              },
+            );
+          }
+          ctx.consume(quad);
+          continue;
+        }
+        if (predicate === OWL_ONE_OF) {
+          throw v2Error(
+            'OWL_EXPRESSION_FORM_UNSUPPORTED',
+            'owl:oneOf must be used in an anonymous class expression as the object of rdfs:subClassOf or owl:equivalentClass.',
+          );
+        }
+        if (OWL_RESTRICTION_PREDICATES.has(predicate)) {
+          throw v2Error(
+            'OWL_RESTRICTION_UNSUPPORTED',
+            `Property restriction predicate ${predicate} is only allowed on an anonymous owl:Restriction blank node.`,
+          );
+        }
+        if (predicate === OWL_IMPORTS) {
+          throw v2Error(
+            'OWL_IMPORT_SUBJECT_UNSUPPORTED',
+            'owl:imports is only allowed on an owl:Ontology header subject.',
+          );
+        }
+        throw v2Error(
+          'OWL_AXIOM_UNSUPPORTED',
+          `Statement ${predicate} on owl:NamedIndividual ${iri} is not supported in signet-owl-profile-v12.`,
+        );
+      }
+    }
+  }
+
   for (const externalId of [...ctx.referencedExternalConceptIds].sort(compareText)) {
     ensureConceptParents(externalId);
   }
@@ -3153,6 +3965,61 @@ function parseOwlOntologyTurtleV2(
       }
     }
   }
+  const sortPairs = (map: Map<string, [string, string]>): Array<[string, string]> =>
+    [...map.entries()]
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, pair]) => pair);
+  let individualOutput: Partial<ProjectedOwlOntology> = {};
+  if (supportsIndividuals) {
+    const individualTypes = new Map<string, string[]>();
+    for (const iri of [...individualSubjects].sort(compareText)) {
+      const id = individualIdByIri.get(iri)!;
+      individualTypes.set(id, [...(individualTypesById.get(id) ?? new Set<string>())].sort(compareText));
+    }
+    for (const externalId of [...ctx.referencedExternalIndividualIds].sort(compareText)) {
+      if (!individualTypes.has(externalId)) individualTypes.set(externalId, []);
+    }
+    const individuals: OntologyIndividual[] = [...individualTypes.entries()]
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([id, types]) => ({
+        id,
+        ...(types.length > 0 ? { types } : {}),
+      }));
+    const importedIdToIri = new Map<string, string>();
+    for (const [iri, id] of [...importedIndividualIriMap.entries()].sort(([left], [right]) =>
+      compareText(left, right),
+    )) {
+      if (!importedIdToIri.has(id)) importedIdToIri.set(id, iri);
+    }
+    const individualIriRecords: Record<string, string> = Object.fromEntries(
+      [...individualIriById.entries()].sort(([left], [right]) => compareText(left, right)),
+    );
+    for (const externalId of [...ctx.referencedExternalIndividualIds].sort(compareText)) {
+      const iri = importedIdToIri.get(externalId);
+      if (iri && !individualIriRecords[externalId]) individualIriRecords[externalId] = iri;
+    }
+    const classKeys = [...classKeyMap.entries()]
+      .sort(([left], [right]) => compareText(left, right))
+      .map(([, key]) => key);
+    individualOutput = {
+      individuals,
+      individual_same_as: sortPairs(individualSameAsByKey),
+      individual_different_from: sortPairs(individualDifferentFromByKey),
+      object_property_assertions: [...objectAssertionMap.entries()]
+        .sort(([left], [right]) => compareText(left, right))
+        .map(([, assertion]) => assertion),
+      data_property_assertions: [...dataAssertionMap.entries()]
+        .sort(([left], [right]) => compareText(left, right))
+        .map(([, assertion]) => assertion),
+      class_keys: classKeys,
+      individual_iri_by_id: Object.fromEntries(
+        Object.entries(individualIriRecords).sort(([left], [right]) => compareText(left, right)),
+      ),
+      local_individual_iri_by_id: Object.fromEntries(
+        [...individualIriById.entries()].sort(([left], [right]) => compareText(left, right)),
+      ),
+    };
+  }
   return {
     concepts,
     disjoint,
@@ -3169,5 +4036,6 @@ function parseOwlOntologyTurtleV2(
           ),
         }
       : {}),
+    ...individualOutput,
   };
 }

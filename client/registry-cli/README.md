@@ -1818,7 +1818,7 @@ The bootstrap manifest now supports:
 - item ids and dependency ordering
 - profile-based selection
 - skill refs by `skill_item_id`, `skill_key`, or `skill_urn`
-- `ontology_packages` registration (legacy JSON or `ontology_format: "owl-turtle"` with `ontology_kind`, optional `reasoning_profile` `signet-owl-profile-v1`–`signet-owl-profile-v11`, optional `supersedes_ontology_version`, author/description; paths relative to the manifest)
+- `ontology_packages` registration (legacy JSON or `ontology_format: "owl-turtle"` with `ontology_kind`, optional `reasoning_profile` `signet-owl-profile-v1`–`signet-owl-profile-v12`, optional `supersedes_ontology_version`, author/description; paths relative to the manifest)
 - `policy_packages` registration (legacy JSON or `shapes_format: "shacl-turtle"` with optional top-level lifecycle gates including `required_ontology_version`)
 - skill `governance` bindings (`policy_version`, `ontology_version`, publisher/approver/certification metadata) carried through draft → validate → publish → certify, and agent `governance` bindings supported by `POST /v1/agents` (`publisher`, `policy_version`, review/approval metadata)
 - packages are seeded before skills/agents; package `author` defaults to `registry-operator`; ontology packages superseding another package in the same manifest are seeded after their predecessor (cyclic lineage is rejected)
