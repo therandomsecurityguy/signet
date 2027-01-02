@@ -5516,6 +5516,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       }
       return id;
     };
+    const cachedSubjectPrefix = '__SUBJECT_CLASS__';
     const factResultCache = new Map<string, string | null>();
     let cachedUnsatSize = unsatisfiableReasons.size;
     let propertyChanged = true;
@@ -5546,7 +5547,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         if (factResultCache.has(factCacheKey)) {
           const cachedReason = factResultCache.get(factCacheKey)!;
           if (cachedReason === null) continue;
-          unsatisfiableReasons.set(id, cachedReason.split('__CLASS_ID__').join(id));
+          unsatisfiableReasons.set(
+            id,
+            cachedReason.startsWith(cachedSubjectPrefix)
+              ? `class ${id}${cachedReason.slice(cachedSubjectPrefix.length)}`
+              : cachedReason,
+          );
           propertyChanged = true;
           continue;
         }
@@ -5897,10 +5903,13 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         if (reason) {
           unsatisfiableReasons.set(id, reason);
           propertyChanged = true;
-          factResultCache.set(
-            factCacheKey,
-            reason.split(`class ${id}`).join('__CLASS_ID__'),
-          );
+          const subjectPrefix = `class ${id}`;
+          if (reason.startsWith(subjectPrefix)) {
+            factResultCache.set(
+              factCacheKey,
+              `${cachedSubjectPrefix}${reason.slice(subjectPrefix.length)}`,
+            );
+          }
         } else {
           factResultCache.set(factCacheKey, null);
         }

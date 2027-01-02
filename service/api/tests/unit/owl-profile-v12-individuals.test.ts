@@ -1764,6 +1764,21 @@ ex:A a owl:Class ;
       ),
     );
     expect(mergedHasValue.unsatisfiable_classes).toContain('A');
+    const cachedReasonDocument = normalizeOntologyDocument(
+      turtleDocument(
+        `ex:p a owl:ObjectProperty .
+ex:A a owl:Class ; rdfs:subClassOf ex:D .
+ex:B a owl:Class ; rdfs:subClassOf ex:D .
+ex:D a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:minQualifiedCardinality 2 ; owl:onClass ex:A ] ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxQualifiedCardinality 1 ; owl:onClass ex:A ] .`,
+      ),
+    );
+    expect(cachedReasonDocument.unsatisfiable_classes).toEqual(['A', 'B', 'D']);
+    expect(cachedReasonDocument.unsatisfiable_reasons.B).toContain('class B');
+    expect(cachedReasonDocument.unsatisfiable_reasons.B).toContain('and class A');
+    expect(cachedReasonDocument.unsatisfiable_reasons.D).toContain('class D');
+    expect(cachedReasonDocument.unsatisfiable_reasons.D).toContain('and class A');
 
     // Effective rdfs:range constraints also combine with qualified maxima and
     // propagate through subproperties/inverse roles for total upper bounds.
