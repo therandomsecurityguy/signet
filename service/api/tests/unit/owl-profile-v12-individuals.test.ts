@@ -1386,7 +1386,7 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
   });
 
   it('caches qualified-cardinality existential propagation across descendants', () => {
-    const superProperties = Array.from({ length: 300 }, (_, index) => `QS${index}`);
+    const superProperties = Array.from({ length: 450 }, (_, index) => `QS${index}`);
     const properties: Array<{ id: string; super_properties?: string[] }> = [
       { id: 'QP0', super_properties: superProperties },
       ...superProperties.map((id) => ({ id })),
@@ -1395,7 +1395,7 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
     const concepts: Array<{ id: string; parents?: string[] }> = [
       ...targets.map((id) => ({ id })),
       { id: 'QD' },
-      ...Array.from({ length: 60 }, (_, index) => ({
+      ...Array.from({ length: 80 }, (_, index) => ({
         id: `QC${index}`,
         parents: ['QD'],
       })),

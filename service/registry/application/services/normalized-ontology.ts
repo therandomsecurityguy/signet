@@ -3502,6 +3502,71 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     string,
     Array<{ property: string; target: string }>
   >();
+  const directObjectHasValueFactsByOwner = new Map<
+    string,
+    Array<{ role: string; individual: string }>
+  >();
+  {
+    const byOwner = new Map<
+      string,
+      Map<string, { role: string; individual: string }>
+    >();
+    for (const axiom of objectHasValueAxioms) {
+      chargeStep();
+      let ownerMap = byOwner.get(axiom.owner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        byOwner.set(axiom.owner, ownerMap);
+      }
+      for (const propagated of roleSuperClosure.get(axiom.role) ?? [axiom.role]) {
+        const key = JSON.stringify([propagated, axiom.individual]);
+        if (!ownerMap.has(key)) {
+          ownerMap.set(key, { role: propagated, individual: axiom.individual });
+        }
+      }
+    }
+    for (const [owner, factMap] of byOwner) {
+      directObjectHasValueFactsByOwner.set(
+        owner,
+        [...factMap.values()].sort(
+          (left, right) =>
+            compareText(left.role, right.role) ||
+            compareText(left.individual, right.individual),
+        ),
+      );
+    }
+  }
+  const objectHasValueOwnerList = [
+    ...directObjectHasValueFactsByOwner.keys(),
+  ].sort(compareText);
+  const inheritedObjectHasValueFactsCache = new Map<
+    string,
+    Array<{ role: string; individual: string }>
+  >();
+  const directSelfRolesByOwner = new Map<string, Set<string>>();
+  {
+    const byOwner = new Map<string, Set<string>>();
+    for (const axiom of hasSelfAxioms) {
+      chargeStep();
+      let roles = byOwner.get(axiom.owner);
+      if (!roles) {
+        roles = new Set();
+        byOwner.set(axiom.owner, roles);
+      }
+      for (const propagated of roleSuperClosure.get(axiom.role) ?? [axiom.role]) {
+        roles.add(propagated);
+      }
+      const inverse = invRole.get(axiom.role)!;
+      for (const propagated of roleSuperClosure.get(inverse) ?? [inverse]) {
+        roles.add(propagated);
+      }
+    }
+    for (const [owner, roles] of byOwner) {
+      directSelfRolesByOwner.set(owner, roles);
+    }
+  }
+  const selfRolesOwnerList = [...directSelfRolesByOwner.keys()].sort(compareText);
+  const inheritedSelfRolesCache = new Map<string, Set<string>>();
   const derivedExistentialFacts: DerivedExistentialFact[] = [];
   const derivedExistentialKeys = new Set<string>();
   const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
@@ -3511,6 +3576,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const cardinalityFacts = new Map<string, NormalizedCardinalityFact[]>();
     const objectHasValues = new Map<string, Array<{ role: string; individual: string }>>();
     const existentialKeysById = new Map<string, Set<string>>();
+    const sharedExistentialArrays = new WeakSet<object>();
     const addFact = (
       _map: Map<string, Array<{ property: string; target: string }>>,
       id: string,
@@ -3518,36 +3584,58 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       target: string,
     ): void => {
       chargeStep();
-      let keys = existentialKeysById.get(id);
-      if (!keys) {
-        keys = new Set<string>();
-        existentialKeysById.set(id, keys);
-      }
       const key = JSON.stringify([property, target]);
+      const existing = existential.get(id);
+      if (!existing) {
+        const keys = new Set<string>([key]);
+        existentialKeysById.set(id, keys);
+        existential.set(id, [{ property, target }]);
+        return;
+      }
+      let entries = existing;
+      let keys = existentialKeysById.get(id);
+      if (sharedExistentialArrays.has(entries) || !keys) {
+        keys = new Set<string>();
+        for (const fact of entries) keys.add(JSON.stringify([fact.property, fact.target]));
+        existentialKeysById.set(id, keys);
+        if (sharedExistentialArrays.has(entries)) {
+          entries = [...entries];
+          existential.set(id, entries);
+        }
+      }
       if (keys.has(key)) return;
       keys.add(key);
-      const entries = existential.get(id) ?? [];
       entries.push({ property, target });
-      existential.set(id, entries);
     };
     const seedExistentialFacts = (
       id: string,
       facts: ReadonlyArray<{ property: string; target: string }>,
     ): void => {
       if (facts.length === 0) return;
-      let keys = existentialKeysById.get(id);
-      if (!keys) {
-        keys = new Set<string>();
-        existentialKeysById.set(id, keys);
+      const existing = existential.get(id);
+      if (!existing) {
+        existential.set(id, facts as Array<{ property: string; target: string }>);
+        sharedExistentialArrays.add(facts);
+        return;
       }
-      const entries = existential.get(id) ?? [];
+      if (existing === facts) return;
+      let entries = existing;
+      let keys = existentialKeysById.get(id);
+      if (sharedExistentialArrays.has(entries) || !keys) {
+        keys = new Set<string>();
+        for (const fact of entries) keys.add(JSON.stringify([fact.property, fact.target]));
+        existentialKeysById.set(id, keys);
+        if (sharedExistentialArrays.has(entries)) {
+          entries = [...entries];
+          existential.set(id, entries);
+        }
+      }
       for (const fact of facts) {
         const key = JSON.stringify([fact.property, fact.target]);
         if (keys.has(key)) continue;
         keys.add(key);
         entries.push(fact);
       }
-      existential.set(id, entries);
     };
     const derivedByOwner = new Map<string, DerivedExistentialFact[]>();
     for (const fact of derivedExistentialFacts) {
@@ -3627,46 +3715,59 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
           }
         }
       }
-      if (hasSelfAxioms.length > 0) {
-        const roles = new Set<string>();
-        for (const axiom of hasSelfAxioms) {
+      if (directSelfRolesByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of selfRolesOwnerList) {
           chargeStep();
-          if (!classAncestors.has(axiom.owner)) continue;
-          for (const propagated of roleSuperClosure.get(axiom.role) ?? [axiom.role]) {
-            roles.add(propagated);
-          }
-          const inverse = invRole.get(axiom.role)!;
-          for (const propagated of roleSuperClosure.get(inverse) ?? [inverse]) {
-            roles.add(propagated);
-          }
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
         }
-        if (roles.size > 0) {
-          selfRoles.set(id, roles);
-          for (const role of roles) {
-            addFact(existential, id, role, id);
+        if (contributingOwners.length > 0) {
+          const signature = JSON.stringify(contributingOwners);
+          let roles = inheritedSelfRolesCache.get(signature);
+          if (!roles) {
+            roles = new Set<string>();
+            for (const owner of contributingOwners) {
+              for (const role of directSelfRolesByOwner.get(owner) ?? []) {
+                chargeStep();
+                roles.add(role);
+              }
+            }
+            inheritedSelfRolesCache.set(signature, roles);
+          }
+          if (roles.size > 0) {
+            selfRoles.set(id, roles);
+            for (const role of roles) {
+              addFact(existential, id, role, id);
+            }
           }
         }
       }
-      if (objectHasValueAxioms.length > 0) {
-        const factsForClass: Array<{ role: string; individual: string }> = [];
-        const seenObjectHasValues = new Set<string>();
-        for (const axiom of objectHasValueAxioms) {
+      if (directObjectHasValueFactsByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of objectHasValueOwnerList) {
           chargeStep();
-          if (!classAncestors.has(axiom.owner)) continue;
-          for (const propagated of roleSuperClosure.get(axiom.role) ?? [axiom.role]) {
-            const key = `${propagated}\u0000${axiom.individual}`;
-            if (seenObjectHasValues.has(key)) continue;
-            seenObjectHasValues.add(key);
-            factsForClass.push({ role: propagated, individual: axiom.individual });
-          }
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
         }
-        if (factsForClass.length > 0) {
-          factsForClass.sort(
-            (left, right) =>
-              compareText(left.role, right.role) ||
-              compareText(left.individual, right.individual),
-          );
-          objectHasValues.set(id, factsForClass);
+        if (contributingOwners.length > 0) {
+          const signature = JSON.stringify(contributingOwners);
+          let factsForClass = inheritedObjectHasValueFactsCache.get(signature);
+          if (!factsForClass) {
+            const merged = new Map<string, { role: string; individual: string }>();
+            for (const owner of contributingOwners) {
+              for (const fact of directObjectHasValueFactsByOwner.get(owner) ?? []) {
+                chargeStep();
+                const key = JSON.stringify([fact.role, fact.individual]);
+                if (!merged.has(key)) merged.set(key, fact);
+              }
+            }
+            factsForClass = [...merged.values()].sort(
+              (left, right) =>
+                compareText(left.role, right.role) ||
+                compareText(left.individual, right.individual),
+            );
+            inheritedObjectHasValueFactsCache.set(signature, factsForClass);
+          }
+          if (factsForClass.length > 0) objectHasValues.set(id, factsForClass);
         }
       }
       if (directCardinalityFactsByOwner.size > 0) {
@@ -3737,7 +3838,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       }
     }
     for (const entries of existential.values()) {
-      entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
+      if (sharedExistentialArrays.has(entries)) continue;
+      entries.sort(
+        (left, right) =>
+          compareText(left.property, right.property) ||
+          compareText(left.target, right.target),
+      );
     }
     return { existential, universal, selfRoles, cardinalityFacts, objectHasValues };
   };
@@ -5395,15 +5501,39 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   }
   if (hasFactReasoning) {
     const finalFacts = collectPropertyFacts(ancestorSets);
+    const emptyObjectFacts: Array<{ property: string; target: string }> = [];
+    const emptySelfRoles = new Set<string>();
+    const emptyCardFacts: NormalizedCardinalityFact[] = [];
+    const emptyHasValueFacts: Array<{ role: string; individual: string }> = [];
+    let nextFactCacheId = 1;
+    const factCacheIds = new WeakMap<object, number>();
+    const factIdentity = (value: object): number => {
+      let id = factCacheIds.get(value);
+      if (id === undefined) {
+        id = nextFactCacheId;
+        nextFactCacheId += 1;
+        factCacheIds.set(value, id);
+      }
+      return id;
+    };
+    const factResultCache = new Map<string, string | null>();
+    let cachedUnsatSize = unsatisfiableReasons.size;
     let propertyChanged = true;
     while (propertyChanged) {
       propertyChanged = false;
+      if (unsatisfiableReasons.size !== cachedUnsatSize) {
+        cachedUnsatSize = unsatisfiableReasons.size;
+        factResultCache.clear();
+      }
       for (const id of ids) {
         if (unsatisfiableReasons.has(id)) continue;
-        const existentialFacts = finalFacts.existential.get(id) ?? [];
-        const selfRoles = finalFacts.selfRoles.get(id) ?? new Set<string>();
-        const cardinalityFactsForClass = finalFacts.cardinalityFacts.get(id) ?? [];
-        const objectHasValueFacts = finalFacts.objectHasValues.get(id) ?? [];
+        const existentialFacts = finalFacts.existential.get(id) ?? emptyObjectFacts;
+        const selfRoles = finalFacts.selfRoles.get(id) ?? emptySelfRoles;
+        const cardinalityFactsForClass =
+          finalFacts.cardinalityFacts.get(id) ?? emptyCardFacts;
+        const objectHasValueFacts =
+          finalFacts.objectHasValues.get(id) ?? emptyHasValueFacts;
+        const universalFacts = finalFacts.universal.get(id) ?? emptyObjectFacts;
         if (
           existentialFacts.length === 0 &&
           selfRoles.size === 0 &&
@@ -5412,8 +5542,16 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         ) {
           continue;
         }
+        const factCacheKey = `${factIdentity(existentialFacts)}:${factIdentity(universalFacts)}:${factIdentity(cardinalityFactsForClass)}:${factIdentity(selfRoles)}:${factIdentity(objectHasValueFacts)}`;
+        if (factResultCache.has(factCacheKey)) {
+          const cachedReason = factResultCache.get(factCacheKey)!;
+          if (cachedReason === null) continue;
+          unsatisfiableReasons.set(id, cachedReason.split('__CLASS_ID__').join(id));
+          propertyChanged = true;
+          continue;
+        }
         const universalByProperty = new Map<string, string[]>();
-        for (const fact of finalFacts.universal.get(id) ?? []) {
+        for (const fact of universalFacts) {
           const targets = universalByProperty.get(fact.property) ?? [];
           if (!targets.includes(fact.target)) targets.push(fact.target);
           universalByProperty.set(fact.property, targets);
@@ -5759,6 +5897,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         if (reason) {
           unsatisfiableReasons.set(id, reason);
           propertyChanged = true;
+          factResultCache.set(
+            factCacheKey,
+            reason.split(`class ${id}`).join('__CLASS_ID__'),
+          );
+        } else {
+          factResultCache.set(factCacheKey, null);
         }
       }
     }
