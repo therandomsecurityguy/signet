@@ -932,6 +932,7 @@ describe('sidecar witness agent', () => {
       note_format: 'raw_signed_note',
     });
     expect(verified.checkpoint_history[0]).not.toHaveProperty('signed_note');
+    expect(verified.checkpoint_history[0]).not.toHaveProperty('signatures');
     const logDetails = await app.request('/v1/transparency-logs/policy-log');
     expect(logDetails.status).toBe(200);
     const logDetailsBody = (await logDetails.json()) as {
@@ -940,6 +941,7 @@ describe('sidecar witness agent', () => {
     };
     expect(logDetailsBody.current_checkpoint).toMatchObject({ signed_note: signedNote });
     expect(logDetailsBody.checkpoints[0]).not.toHaveProperty('signed_note');
+    expect(logDetailsBody.checkpoints[0]).not.toHaveProperty('signatures');
 
     const appFetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));

@@ -219,6 +219,27 @@ describe('transparency log routes', () => {
       }),
     });
     expect(createCheckpointTwo.status).toBe(200);
+    const checkpointTwoCreated = (await createCheckpointTwo.json()) as {
+      checkpoint_artifact_urn: string;
+    };
+    const replayCheckpointTwo = await app.request('/v1/transparency-logs/sg-main-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: checkpointBodyTwo,
+        checkpoint_signature: checkpointSigTwo,
+        consistency_proof: {
+          previous_tree_size: 1,
+          previous_root_hash: rootOne,
+          proof_hashes: [rootOne, `base64:${leafTwo.toString('base64')}`],
+        },
+        witness_attestations: [{ witness_id: 'witness-alpha', signature: witnessSigTwo }],
+      }),
+    });
+    expect(replayCheckpointTwo.status).toBe(200);
+    await expect(replayCheckpointTwo.json()).resolves.toMatchObject({
+      checkpoint_artifact_urn: checkpointTwoCreated.checkpoint_artifact_urn,
+    });
 
     const leafTwoAlt = leafHash('entry-2-alt');
     const rootTwoAlt = `base64:${nodeHash(leafOne, leafTwoAlt).toString('base64')}`;
@@ -242,7 +263,7 @@ describe('transparency log routes', () => {
       body: JSON.stringify({
         from_witness_id: 'witness-alpha',
         to_witness_id: 'witness-alpha',
-        checkpoint_artifact_urn: (await createCheckpointTwo.json() as { checkpoint_artifact_urn: string }).checkpoint_artifact_urn,
+        checkpoint_artifact_urn: checkpointTwoCreated.checkpoint_artifact_urn,
       }),
     });
     expect(gossip.status).toBe(200);
@@ -1929,6 +1950,28 @@ describe('transparency log routes', () => {
         expect.objectContaining({ witness_id: 'witness-mixed-a', note_cosignature_verified: true, verification_status: 'verified' }),
         expect.objectContaining({ witness_id: 'witness-mixed-b', signature_valid: true, verification_status: 'verified' }),
       ]),
+    });
+
+    // A raw same-body note containing only the primary line merges missing
+    // prior cosignature lines and returns the existing current checkpoint.
+    const primaryOnlyNote = signedCheckpointNote(body, [
+      {
+        signer: 'sg-mixed-mode-log',
+        detachedSignature: logSignature,
+        keyHintBytes: specKeyHint('sg-mixed-mode-log', checkpointKey),
+      },
+    ]);
+    const rawReplay = await app.request('/v1/transparency-logs/sg-mixed-mode-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ signed_note: primaryOnlyNote }),
+    });
+    expect(rawReplay.status).toBe(200);
+    await expect(rawReplay.json()).resolves.toMatchObject({
+      checkpoint_artifact_urn: resubmittedBody.checkpoint_artifact_urn,
+      signed_note: signedNote,
+      valid_witness_count: 2,
+      witness_quorum_satisfied: true,
     });
 
     // An invalid attestation for witness-b on the same body must not shadow or

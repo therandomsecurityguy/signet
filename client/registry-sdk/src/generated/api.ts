@@ -12937,20 +12937,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -13067,20 +13053,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -13995,20 +13967,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14234,20 +14192,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             observations: {
                                 observation_artifact_urn: string;
@@ -14692,20 +14636,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14916,20 +14846,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -15046,20 +14962,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -15268,20 +15170,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signatures?: {
-                                    signature_index: number;
-                                    /** @enum {string} */
-                                    signature_role: "checkpoint" | "cosignature";
-                                    signature: string;
-                                    signer?: string;
-                                    key_hint?: string;
-                                    raw_signature_line?: string;
-                                    verification?: {
-                                        /** @enum {string} */
-                                        status: "verified" | "unmatched" | "invalid" | "ambiguous";
-                                        witness_id?: string;
-                                    };
-                                }[];
                             }[];
                             witnesses: {
                                 witness_urn: string;

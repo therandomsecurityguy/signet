@@ -64,7 +64,6 @@ const TransparencyCheckpointHistorySchema = z.object({
   valid_witness_count: z.number().optional(),
   note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
   signature_count: z.number().optional(),
-  signatures: z.array(TransparencyCheckpointNoteSignatureSchema).optional(),
 });
 
 export const TransparencyLogDetailsSchema = z.object({
@@ -79,6 +78,7 @@ export const TransparencyLogDetailsSchema = z.object({
     })
     .optional(),
   current_checkpoint: TransparencyCheckpointHistorySchema.extend({
+    signatures: z.array(TransparencyCheckpointNoteSignatureSchema).optional(),
     signed_note: z.string().optional(),
     signed_note_signer: z.string().optional(),
     signed_note_key_hint: z.string().optional(),

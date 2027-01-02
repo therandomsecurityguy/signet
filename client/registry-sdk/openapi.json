@@ -31598,61 +31598,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -32070,61 +32015,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -34487,61 +34377,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -35257,61 +35092,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -36561,61 +36341,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -37209,61 +36934,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -37681,61 +37351,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [
@@ -38321,61 +37936,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signatures": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "signature_index": {
-                                  "type": "number"
-                                },
-                                "signature_role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "checkpoint",
-                                    "cosignature"
-                                  ]
-                                },
-                                "signature": {
-                                  "type": "string"
-                                },
-                                "signer": {
-                                  "type": "string"
-                                },
-                                "key_hint": {
-                                  "type": "string"
-                                },
-                                "raw_signature_line": {
-                                  "type": "string"
-                                },
-                                "verification": {
-                                  "type": "object",
-                                  "properties": {
-                                    "status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "verified",
-                                        "unmatched",
-                                        "invalid",
-                                        "ambiguous"
-                                      ]
-                                    },
-                                    "witness_id": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "status"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "signature_index",
-                                "signature_role",
-                                "signature"
-                              ]
-                            }
                           }
                         },
                         "required": [

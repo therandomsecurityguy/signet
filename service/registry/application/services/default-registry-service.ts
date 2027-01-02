@@ -3720,46 +3720,82 @@ export class DefaultRegistryService implements RegistryService {
     }
     const current = log.current_checkpoint;
     let normalizedCheckpoint = incomingCheckpoint;
-    let preservedSignedNote = false;
-    // An attestation-only same-body resubmission arrives as a normalized
-    // detached checkpoint. Preserve the existing same-body signed note's
-    // cosignature lines (after re-validating the note against current trust)
-    // so mixed attestation/cosignature witnesses do not drop note evidence.
-    if (
+    let noteAlreadyValidated = false;
+    const sameBodySignedNote =
       current &&
-      incomingCheckpoint.note_format !== 'raw_signed_note' &&
       current.checkpoint_body === incomingCheckpoint.checkpoint_body &&
       typeof current.signed_note === 'string' &&
       current.signed_note.length > 0 &&
       current.signed_note.length <= 40_000
-    ) {
-      const incoming = incomingCheckpoint;
-      try {
-        const preserved = normalizeCheckpointSubmission({ signed_note: current.signed_note });
+        ? current.signed_note
+        : undefined;
+    if (sameBodySignedNote && incomingCheckpoint.note_format === 'raw_signed_note') {
+      // Raw same-body note resubmissions merge any missing prior cosignature
+      // lines so a caller cannot silently drop existing cosignature evidence.
+      const priorNote = normalizeCheckpointSubmission({ signed_note: sameBodySignedNote });
+      const incomingLines = incomingCheckpoint.signatures
+        .map((signature) => signature.raw_signature_line?.trim())
+        .filter((line): line is string => Boolean(line));
+      const seenLines = new Set(incomingLines);
+      const mergedLines = [...incomingLines];
+      for (const signature of priorNote.signatures) {
+        if (signature.signature_role !== 'cosignature') continue;
+        const line = signature.raw_signature_line?.trim();
+        if (!line || seenLines.has(line)) continue;
+        seenLines.add(line);
+        mergedLines.push(line);
+      }
+      if (mergedLines.length > incomingLines.length) {
+        const mergedSignedNote = `${incomingCheckpoint.checkpoint_body}\n${mergedLines.join('\n')}\n`;
+        const merged = normalizeCheckpointSubmission({ signed_note: mergedSignedNote });
         if (
-          preserved.note_format === 'raw_signed_note' &&
-          preserved.checkpoint_body === incoming.checkpoint_body &&
-          verifyDetachedSignatureBytes({
-            algorithm: checkpointKey.algorithm,
-            public_key_pem: checkpointKey.public_key_pem,
-            message: preserved.checkpoint_body,
-            signature: preserved.checkpoint_signature,
-          })
+          merged.note_format !== 'raw_signed_note' ||
+          merged.checkpoint_body !== incomingCheckpoint.checkpoint_body
         ) {
-          this.enforceNoteKeyHintForEd25519Checkpoint({
-            normalizedCheckpoint: preserved,
-            public_key_pem: checkpointKey.public_key_pem,
-            origin: checkpointFields.origin,
-          });
-          await this.verifyNoteCosignatures({
-            log_urn: log.transparency_log.urn,
-            normalizedCheckpoint: preserved,
-          });
-          normalizedCheckpoint = preserved;
-          preservedSignedNote = true;
+          throw new RegistryCoreError(
+            'TRANSPARENCY_CHECKPOINT_INVALID',
+            'Merged same-body signed note is invalid.',
+          );
         }
-      } catch {
-        normalizedCheckpoint = incoming;
+        this.enforceNoteKeyHintForEd25519Checkpoint({
+          normalizedCheckpoint: merged,
+          public_key_pem: checkpointKey.public_key_pem,
+          origin: checkpointFields.origin,
+        });
+        await this.verifyNoteCosignatures({
+          log_urn: log.transparency_log.urn,
+          normalizedCheckpoint: merged,
+        });
+        normalizedCheckpoint = merged;
+        noteAlreadyValidated = true;
+      }
+    }
+    if (sameBodySignedNote && incomingCheckpoint.note_format !== 'raw_signed_note') {
+      // An attestation-only same-body resubmission arrives as a normalized
+      // detached checkpoint. Preserve the existing same-body signed note's
+      // cosignature lines after re-validating the note against current trust.
+      const preserved = normalizeCheckpointSubmission({ signed_note: sameBodySignedNote });
+      if (
+        preserved.note_format === 'raw_signed_note' &&
+        preserved.checkpoint_body === incomingCheckpoint.checkpoint_body &&
+        verifyDetachedSignatureBytes({
+          algorithm: checkpointKey.algorithm,
+          public_key_pem: checkpointKey.public_key_pem,
+          message: preserved.checkpoint_body,
+          signature: preserved.checkpoint_signature,
+        })
+      ) {
+        this.enforceNoteKeyHintForEd25519Checkpoint({
+          normalizedCheckpoint: preserved,
+          public_key_pem: checkpointKey.public_key_pem,
+          origin: checkpointFields.origin,
+        });
+        await this.verifyNoteCosignatures({
+          log_urn: log.transparency_log.urn,
+          normalizedCheckpoint: preserved,
+        });
+        normalizedCheckpoint = preserved;
+        noteAlreadyValidated = true;
       }
     }
     const checkpointSignatureValid = verifyDetachedSignatureBytes({
@@ -3771,7 +3807,7 @@ export class DefaultRegistryService implements RegistryService {
     if (!checkpointSignatureValid) {
       throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_SIGNATURE_INVALID', 'Checkpoint signature is invalid.');
     }
-    if (!preservedSignedNote) {
+    if (!noteAlreadyValidated) {
       this.enforceNoteKeyHintForEd25519Checkpoint({
         normalizedCheckpoint,
         public_key_pem: checkpointKey.public_key_pem,
@@ -3819,7 +3855,6 @@ export class DefaultRegistryService implements RegistryService {
     const submittedAttestations = input.witness_attestations ?? [];
     if (
       current &&
-      !input.consistency_proof &&
       current.checkpoint_body === normalizedCheckpoint.checkpoint_body &&
       current.checkpoint_signature === normalizedCheckpoint.checkpoint_signature &&
       current.note_format === normalizedCheckpoint.note_format &&
@@ -4014,6 +4049,8 @@ export class DefaultRegistryService implements RegistryService {
             !existingNode ||
             existingNode.entity_type !== 'ARTIFACT' ||
             existingNode.properties['signature_valid'] !== true ||
+            existingNode.properties['log_id'] !== input.log_id ||
+            existingNode.properties['checkpoint_body'] !== normalizedCheckpoint.checkpoint_body ||
             existingNode.properties['witness_id'] !== attestation.witness_id ||
             existingNode.properties['signature'] !== attestation.signature
           ) {
@@ -4047,8 +4084,10 @@ export class DefaultRegistryService implements RegistryService {
               media_type: attestationArtifact.media_type,
               original_path: attestationArtifact.original_path,
               governance_role: 'transparency_witness_attestation',
+              log_id: input.log_id,
               witness_id: attestation.witness_id,
               checkpoint_artifact_urn: checkpointArtifactUrn,
+              checkpoint_body: normalizedCheckpoint.checkpoint_body,
               occurred_at: occurredAt,
               signature: attestation.signature,
               signature_valid: signatureValid,
@@ -4482,11 +4521,13 @@ export class DefaultRegistryService implements RegistryService {
     });
     const durableEvent = buildTransparencyGossipEventRecord(allocation.node, checkpoint);
     if (
+      allocation.node.entity_type !== 'TRANSPARENCY_GOSSIP_EVENT' ||
       !durableEvent ||
       durableEvent.log_id !== input.log_id ||
       durableEvent.from_witness_id !== input.from_witness_id ||
       durableEvent.to_witness_id !== input.to_witness_id ||
       durableEvent.checkpoint_artifact_urn !== input.checkpoint_artifact_urn ||
+      durableEvent.relay_hop_count !== relayHopCount ||
       stringOrUndefined(allocation.node.properties['relayed_by_id']) !== input.relayed_by_id ||
       stringOrUndefined(allocation.node.properties['relayed_from_event_urn']) !== relayedFromEventUrn
     ) {

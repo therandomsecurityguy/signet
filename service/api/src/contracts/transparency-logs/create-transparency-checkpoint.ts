@@ -208,24 +208,6 @@ export const TransparencyLogVerificationSchema = z.object({
       valid_witness_count: z.number().optional(),
       note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
       signature_count: z.number().optional(),
-      signatures: z
-        .array(
-          z.object({
-            signature_index: z.number(),
-            signature_role: z.enum(['checkpoint', 'cosignature']),
-            signature: z.string(),
-            signer: z.string().optional(),
-            key_hint: z.string().optional(),
-            raw_signature_line: z.string().optional(),
-            verification: z
-              .object({
-                status: z.enum(['verified', 'unmatched', 'invalid', 'ambiguous']),
-                witness_id: z.string().optional(),
-              })
-              .optional(),
-          }),
-        )
-        .optional(),
     }),
   ),
   observations: z.array(
