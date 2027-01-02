@@ -257,8 +257,6 @@ async function publishSkill(
   expect(artifactDigests.length).toBeGreaterThan(0);
 
   if (signPublication) {
-    // Keep this a genuinely verified publication rather than relying on the
-    // empty-signature-list behavior of publication verification.
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const keyRef = `kms://tuf-integration/${skillKey}`;
     const registerKey = await postJson(app, '/v1/public-keys', token, {
@@ -1758,7 +1756,7 @@ describe('TUF root/targets HTTP integration', () => {
     );
   });
 
-  it('does not inherit the empty-signature-list publication verdict for TUF targets', async () => {
+  it('rejects unsigned publications in both publication and TUF target verification', async () => {
     const fixture = createTufRepository();
     const { app, deps } = await buildTufApp({ root: fixture.root });
     const tufWriter = await createScopedKey(deps, 'tuf-unsigned-writer', ['tuf:write']);
@@ -1767,18 +1765,24 @@ describe('TUF root/targets HTTP integration', () => {
     const publication = await publishSkill(app, 'tuf-unsigned-publication', skillWriter.token, false);
     await acceptPublicationTargets({ app, token: tufWriter.token, fixture, publication });
 
-    // Existing publication verification has a legacy vacuous pass over zero
-    // signature checks. The opt-in TUF contract deliberately does not inherit
-    // that false positive.
     const verificationResponse = await app.request('/v1/skills/tuf-unsigned-publication/versions/1/verification');
-    await expectStatus(verificationResponse, 200, 'read legacy unsigned publication verdict');
+    await expectStatus(verificationResponse, 200, 'read unsigned publication verdict');
     await expect(verificationResponse.json()).resolves.toMatchObject({
-      verification_status: 'verified',
+      verification_status: 'signature_mismatch',
+      transparency_verification_status: 'missing',
+      canonical_json_sha256_matches: true,
+      all_detached_signatures_match_envelope: false,
+      all_detached_signatures_resolve_trusted_key: false,
+      all_detached_signatures_verify_cryptographically: false,
+      all_detached_signatures_verified: false,
+      all_detached_signatures_have_inclusion_proof: false,
+      all_detached_signatures_validate_transparency_proof: false,
       signature_checks: [],
     });
     expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
       valid: false,
       reason: 'TUF_PUBLICATION_NOT_VERIFIED',
+      publication_verification_status: 'signature_mismatch',
       publication_urn: publication.envelope.publication_urn,
     });
   });

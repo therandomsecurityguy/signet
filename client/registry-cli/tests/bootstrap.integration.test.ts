@@ -73,7 +73,9 @@ describe('registry-operator bootstrap test command', () => {
       const mcp = buildMcpApp(mcpDeps);
       const mcpServer = await startServer(mcp.fetch as unknown as FetchHandler);
 
-      const { token: apiToken } = await apiDeps.apiKeys.create({ owner_label: 'Bootstrap API' });
+      const { token: apiToken, principal } = await apiDeps.apiKeys.create({ owner_label: 'Bootstrap API' });
+      const actor = `api_key:${principal.id}`;
+      const validateAgent = vi.spyOn(apiDeps.registryCore, 'validateAgentVersion');
       const { token: mcpToken } = await mcpDeps.apiKeys.create({ owner_label: 'Bootstrap MCP' });
 
       const manifestPath = path.join(tmp, 'bootstrap.manifest.json');
@@ -196,7 +198,7 @@ describe('registry-operator bootstrap test command', () => {
                 governance: {
                   policy_version: 'policy/bootstrap/v1',
                   ontology_version: 'ontology/bootstrap-skill-area/v1',
-                  approver: 'bootstrap-reviewer',
+                  approver: actor,
                   certification_environment: 'integration',
                 },
                 certify: true,
@@ -216,7 +218,7 @@ describe('registry-operator bootstrap test command', () => {
                 artifact_path: 'agents/bootstrap-agent.md',
                 tags: ['integration'],
                 governance: {
-                  publisher: 'governance-team',
+                  publisher: actor,
                   policy_version: 'policy/bootstrap/v1',
                 },
                 skill_refs: [{ skill_item_id: 'skill_base' }],
@@ -253,16 +255,11 @@ describe('registry-operator bootstrap test command', () => {
         mcpToken,
       ]);
 
-      // WS3.2: verify a seeded publication end to end (server verdict plus
-      // client-side digest and signature checks), and verify its artifact
-      // bytes locally.
-      await runCli(['verify', 'publication', '--skill', 'skill:bootstrap-integration', '--version', '1']);
-
-      // The seeded publication carries no signatures, so strict mode fails
-      // by design.
-      await expect(
-        runCli(['verify', 'publication', '--skill', 'skill:bootstrap-integration', '--version', '1', '--strict']),
-      ).rejects.toThrow('Publication did not verify.');
+      for (const flags of [[], ['--strict']]) {
+        await expect(
+          runCli(['verify', 'publication', '--skill', 'skill:bootstrap-integration', '--version', '1', ...flags]),
+        ).rejects.toThrow('Publication did not verify.');
+      }
 
       const skillVersionRes = await api.request('/v1/skills/skill%3Abootstrap-integration/versions/1');
       const skillVersionBody = (await skillVersionRes.json()) as {
@@ -297,7 +294,7 @@ describe('registry-operator bootstrap test command', () => {
         ontology_version: 'ontology/bootstrap-skill-area/v1',
         certification_policy_version: 'policy/bootstrap/v1',
         certification_ontology_version: 'ontology/bootstrap-skill-area/v1',
-        approved_by: 'bootstrap-reviewer',
+        approved_by: actor,
         certification_environment: 'integration',
       });
 
@@ -389,9 +386,20 @@ describe('registry-operator bootstrap test command', () => {
         agent: { properties: Record<string, unknown> };
         active_version: { agent_version: { properties: Record<string, unknown> } };
       };
-      expect(agentBody.agent.properties['tags']).toEqual(['integration']);
+      expect(validateAgent).toHaveBeenCalledTimes(1);
+      expect(validateAgent).toHaveBeenCalledWith(expect.objectContaining({ agent_key: 'cursor:bootstrap-integration' }));
+      expect(agentBody).toMatchObject({
+        agent: { properties: { tags: ['integration'], harness_name: 'cursor' } },
+        harnesses: [{ harness_name: 'cursor' }],
+        active_version: {
+          harnesses: [{ harness_name: 'cursor' }],
+          skills: [{ skill_key: 'skill:bootstrap-integration' }],
+        },
+      });
       expect(agentBody.active_version.agent_version.properties).toMatchObject({
-        publisher: 'governance-team',
+        lifecycle_status: 'published',
+        harness_name: 'cursor',
+        publisher: actor,
         policy_version: 'policy/bootstrap/v1',
       });
 
@@ -415,7 +423,7 @@ describe('registry-operator bootstrap test command', () => {
           governance: {
             policy_version: 'policy/bootstrap/v1',
             ontology_version: 'ontology/bootstrap-skill-area/v1',
-            approver: 'single-reviewer',
+            approver: actor,
             certification_environment: 'single',
           },
           certify: true,
@@ -433,7 +441,7 @@ describe('registry-operator bootstrap test command', () => {
         ontology_version: 'ontology/bootstrap-skill-area/v1',
         certification_policy_version: 'policy/bootstrap/v1',
         certification_ontology_version: 'ontology/bootstrap-skill-area/v1',
-        approved_by: 'single-reviewer',
+        approved_by: actor,
         certification_environment: 'single',
       });
     } finally {

@@ -260,6 +260,17 @@ describe('publication gate hints', () => {
     expect(body.would_certify).toBe(false);
   });
 
+  it('blocks unresolved policy bindings in both hints and lifecycle writes', async () => {
+    const { app, token } = await buildTestApp();
+    await createDraft(app, token, 'skill:no-policy', 'absent/v1');
+    expect(await getSkillHints(app, 'skill:no-policy')).toMatchObject({ would_publish: false, would_certify: false });
+    const blocked = await app.request('/v1/skills/skill:no-policy/versions/1/publish', {
+      method: 'POST', headers: authHeaders(token), body: JSON.stringify({ author: 'pablo' }),
+    });
+    expect(blocked.status).toBe(409);
+    await expect(blocked.json()).resolves.toMatchObject({ error: { code: 'POLICY_PACKAGE_UNREADABLE' } });
+  });
+
   it('serves agent-version hints through the agent twin', async () => {
     const { app, token } = await buildTestApp();
     await createPolicy(app, token, 'hint-agent/v1', {
@@ -277,7 +288,17 @@ describe('publication gate hints', () => {
         governance: { policy_version: 'hint-agent/v1' },
       }),
     });
-    expect(createAgent.status).toBe(201);
+    expect(createAgent.status).toBe(409);
+    const draft = await app.request('/v1/agents/agent:hints/drafts', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        author: 'pablo',
+        artifact: { content: '# agent', original_path: 'agents/hints.md' },
+        governance: { policy_version: 'hint-agent/v1' },
+      }),
+    });
+    expect(draft.status).toBe(200);
 
     const res = await app.request('/v1/agents/agent:hints/versions/1/gate-hints');
     expect(res.status).toBe(200);

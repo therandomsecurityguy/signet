@@ -224,6 +224,7 @@ import type {
   RegistryAttestationRecord,
   RegistryDetachedSignatureInput,
   RegistryDetachedSignatureRecord,
+  RegistryDetachedSignatureVerification,
   RegistryGovernanceInput,
   RegistryGraphSubgraphInput,
   RegistryGraphSubgraphOutput,
@@ -5643,6 +5644,14 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     const normalizedSkillRefs = await this.resolveAndValidateSkillRefs(input.skill_refs);
+    const properties = { policy_version: input.governance?.policy_version, lifecycle_status: 'draft' };
+    await this.enforceHumanReviewGate({ properties, action: 'publish', errorCode: 'AGENT_CREATE_CONFLICT' });
+    await this.enforcePublicationTrustGates({
+      properties,
+      operation: 'publish',
+      publication_urn: agentVersionUrn(input.agent_key, 1),
+      errorCodePrefix: 'AGENT_VERSION',
+    });
     const artifactRecord = input.artifact
       ? await this.deps.cas.put({
           bytes: decodeArtifactInput(input.artifact.content, input.artifact.encoding),
@@ -5719,6 +5728,7 @@ export class DefaultRegistryService implements RegistryService {
       urn: versionUrn,
       current_properties: {
         agent_key: input.agent_key,
+        ...(input.governance?.policy_version ? { policy_version: input.governance.policy_version } : {}),
         version: 1,
         publication_status: 'published',
         active: true,
@@ -7590,36 +7600,13 @@ export class DefaultRegistryService implements RegistryService {
   }> {
     const shaclEngine = resolveShaclEngine(this.deps.shaclExecution);
     let violations: ValidationViolation[] = [];
-    let resolved = false;
-    let shapesFormat: string | null = null;
-    let shapesSha256: string | null = null;
+    const policy = input.resolvedPolicy ?? await this.readBoundPolicyDocument({ policy_version: input.policyVersion });
+    const parsed = policy?.parsed;
+    const resolved = Boolean(policy);
+    const shapesFormat = parsed?.shapes_format ?? null;
+    const shapesSha256 = policy?.sha256 ?? null;
+    const policyNodeUrn = policy?.artifact_urn ?? null;
     let engineId: string | null = null;
-    let policyNodeUrn: string | null = null;
-    let parsed: ParsedPolicyPackageEnvelope | null = null;
-    if (input.resolvedPolicy) {
-      parsed = input.resolvedPolicy.parsed;
-      shapesFormat = parsed.shapes_format;
-      shapesSha256 = input.resolvedPolicy.sha256;
-      policyNodeUrn = input.resolvedPolicy.artifact_urn;
-    } else {
-      const policyNode = await this.findPolicyPackageNode(input.policyVersion);
-      if (policyNode) {
-        policyNodeUrn = policyNode.urn;
-        const sha = stringOrUndefined(policyNode.properties['sha256']);
-        const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
-        if (stored) {
-          try {
-            parsed = parsePolicyPackageEnvelope(
-              JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)),
-            );
-            shapesFormat = parsed.shapes_format;
-            shapesSha256 = sha ?? null;
-          } catch {
-            // Legacy ungated validation preserves its fail-soft policy read.
-          }
-        }
-      }
-    }
 
     if (parsed) {
       try {
@@ -7665,19 +7652,8 @@ export class DefaultRegistryService implements RegistryService {
             shaclEngine,
           );
         }
-        resolved = true;
-        shapesFormat = parsed.shapes_format;
-        shapesSha256 = input.resolvedPolicy?.sha256 ?? shapesSha256;
       } catch {
-        if (input.resolvedPolicy) {
-          throw new RegistryCoreError(
-            'POLICY_PACKAGE_INVALID',
-            `Policy ${input.policyVersion} could not be executed during required-ontology validation.`,
-          );
-        }
-        resolved = false;
-        shapesFormat = null;
-        shapesSha256 = null;
+        throw new RegistryCoreError('POLICY_PACKAGE_INVALID', `Policy ${input.policyVersion} could not be executed.`);
       }
     }
     return { resolved, shapesFormat, shapesSha256, engineId, policyNodeUrn, violations };
@@ -8743,6 +8719,7 @@ export class DefaultRegistryService implements RegistryService {
 
   private async ensureLogicalAgent(input: {
     agent_key: string;
+    harness_name?: string;
     namespace_id?: string;
     display_name?: string;
     description?: string;
@@ -8756,6 +8733,7 @@ export class DefaultRegistryService implements RegistryService {
       properties: {
         agent_key: input.agent_key,
         namespace_id: namespaceIdOrDefault(input.namespace_id),
+        ...(input.harness_name ? { harness_name: input.harness_name } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.source_path ? { source_path: input.source_path } : {}),
@@ -8763,8 +8741,8 @@ export class DefaultRegistryService implements RegistryService {
     });
     if (
       !allocation.created &&
-      input.namespace_id !== undefined &&
-      effectiveNamespaceId(allocation.node.properties) !== input.namespace_id
+      ((input.namespace_id !== undefined && effectiveNamespaceId(allocation.node.properties) !== input.namespace_id) ||
+        (input.harness_name !== undefined && allocation.node.properties['harness_name'] !== input.harness_name))
     ) {
       throw new RegistryCoreError('AGENT_CREATE_CONFLICT', 'Agent already exists with different state.');
     }
@@ -8890,6 +8868,7 @@ export class DefaultRegistryService implements RegistryService {
         created_at: nowIso(),
         updated_at: nowIso(),
         artifact_sha256: artifact.sha256,
+        ...(input.harness_name ? { harness_name: input.harness_name } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(source_path ? { source_path } : {}),
@@ -8934,6 +8913,17 @@ export class DefaultRegistryService implements RegistryService {
       properties: {},
     });
 
+    if (input.harness_name) {
+      const urn = harnessUrn(input.harness_name);
+      await this.deps.graph.insertNodeIfAbsent({
+        urn,
+        entity_type: 'HARNESS',
+        properties: { harness_name: input.harness_name },
+      });
+      for (const from_urn of [logical.urn, versionUrn]) {
+        await this.deps.graph.upsertEdge({ from_urn, to_urn: urn, predicate: 'sg:runsOn', properties: {} });
+      }
+    }
     if (normalizedSkillRefs) {
       for (const ref of normalizedSkillRefs) {
         await this.deps.graph.upsertEdge({
@@ -12128,33 +12118,27 @@ export class DefaultRegistryService implements RegistryService {
   ): Promise<ResolvedPolicyPackage | null> {
     const policyVersion = stringOrUndefined(properties['policy_version']) ?? 'registry-policy/v1';
     const policyNode = await this.findPolicyPackageNode(policyVersion);
-    if (!policyNode) return null;
+    if (!policyNode) {
+      if (policyVersion === 'registry-policy/v1') return null;
+      throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Policy ${policyVersion} is not registered.`);
+    }
     const requiredOntologyVersion = stringOrUndefined(policyNode.properties['required_ontology_version']);
     const sha = stringOrUndefined(policyNode.properties['sha256']);
     try {
       const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
-      if (!sha || !stored || (requiredOntologyVersion && (!stored.digest_verified || stored.computed_sha256 !== sha))) {
-        if (requiredOntologyVersion) {
-          throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Required-ontology policy ${policyVersion} has unavailable or invalid CAS bytes.`);
-        }
-        return null;
+      if (!sha || !stored?.digest_verified || stored.computed_sha256 !== sha) {
+        throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Policy ${policyVersion} has unavailable or invalid CAS bytes.`);
       }
-      const parsed = parsePolicyPackageEnvelope(
-        JSON.parse(new TextDecoder('utf-8', {
-          fatal: requiredOntologyVersion !== undefined,
-          ignoreBOM: requiredOntologyVersion !== undefined,
-        }).decode(stored.bytes)),
-      );
-      if (requiredOntologyVersion && parsed.gates.required_ontology_version !== requiredOntologyVersion) {
-        throw new RegistryCoreError('POLICY_PACKAGE_INVALID', `Required-ontology policy ${policyVersion} no longer matches its registered gate declaration.`);
+      const document = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(stored.bytes));
+      const parsed = parsePolicyPackageEnvelope(document);
+      if (document.policy_version !== policyVersion ||
+          (requiredOntologyVersion && parsed.gates.required_ontology_version !== requiredOntologyVersion)) {
+        throw new RegistryCoreError('POLICY_PACKAGE_INVALID', `Policy ${policyVersion} does not match its registration.`);
       }
       return { policyVersion, parsed, sha256: sha, artifact_urn: policyNode.urn };
     } catch (err) {
-      if (requiredOntologyVersion) {
-        if (err instanceof RegistryCoreError) throw err;
-        throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Required-ontology policy ${policyVersion} cannot be parsed.`);
-      }
-      return null;
+      if (err instanceof RegistryCoreError) throw err;
+      throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Policy ${policyVersion} cannot be read or parsed.`);
     }
   }
 
@@ -12179,6 +12163,9 @@ export class DefaultRegistryService implements RegistryService {
     const required = bound?.parsed.gates.required_ontology_version;
     const suppliedRequired = suppliedPolicy?.parsed.gates.required_ontology_version;
     if (!required && !suppliedRequired) {
+      if (input.suppliedPolicyVersion && input.suppliedPolicyVersion !== boundPolicyVersion) {
+        throw new RegistryCoreError('POLICY_PACKAGE_INVALID', 'Certification must use the publication policy.');
+      }
       return { applicable: false, satisfied: true, reason: 'policy does not configure this gate' };
     }
     if (!bound || !required || (input.suppliedPolicyVersion && input.suppliedPolicyVersion !== bound.policyVersion)) {
@@ -12397,28 +12384,17 @@ export class DefaultRegistryService implements RegistryService {
 
     if (input.operation !== 'certify') return;
 
-    const attestations = input.verification?.attestations ?? [];
-    if (gates.require_build_provenance === true) {
-      const hasProvenance = attestations.some((attestation) =>
-        BUILD_PROVENANCE_PREDICATE_TYPES.has(attestation.predicate_type.trim().toLowerCase()),
+    if (gates.require_build_provenance === true && !(await this.hasBoundAttestation(input.verification, 'build'))) {
+      throw new RegistryCoreError(
+        `${input.errorCodePrefix}_BUILD_PROVENANCE_REQUIRED`,
+        `Policy ${policyVersion} requires verified build provenance bound to a publication artifact.`,
       );
-      if (!hasProvenance) {
-        throw new RegistryCoreError(
-          `${input.errorCodePrefix}_BUILD_PROVENANCE_REQUIRED`,
-          `Policy ${policyVersion} requires a verified build-provenance attestation before certify.`,
-        );
-      }
     }
-    if (gates.require_sbom === true) {
-      const hasSbom = attestations.some((attestation) =>
-        SBOM_PREDICATE_TYPES.has(attestation.predicate_type.trim().toLowerCase()),
+    if (gates.require_sbom === true && !(await this.hasBoundAttestation(input.verification, 'sbom'))) {
+      throw new RegistryCoreError(
+        `${input.errorCodePrefix}_SBOM_REQUIRED`,
+        `Policy ${policyVersion} requires a verified SBOM bound to a publication artifact.`,
       );
-      if (!hasSbom) {
-        throw new RegistryCoreError(
-          `${input.errorCodePrefix}_SBOM_REQUIRED`,
-          `Policy ${policyVersion} requires a verified SBOM attestation before certify.`,
-        );
-      }
     }
 
     const needsSignatures =
@@ -13319,6 +13295,43 @@ export class DefaultRegistryService implements RegistryService {
     };
   }
 
+  private async hasBoundAttestation(
+    verification: RegistryPublicationVerification | null | undefined,
+    kind: 'build' | 'sbom',
+  ): Promise<boolean> {
+    if (!verification?.publication_envelope_artifact_sha256_matches || !verification.canonical_json_sha256_matches) return false;
+    const { envelope } = verification;
+    if (envelope.publication_envelope_artifact_urn !== artifactUrn(envelope.canonical_json_sha256)) return false;
+    let frozen: Pick<typeof envelope, 'publication_urn' | 'artifacts'>;
+    try {
+      frozen = JSON.parse(envelope.canonical_json);
+    } catch {
+      return false;
+    }
+    if (frozen?.publication_urn !== envelope.publication_urn || !Array.isArray(frozen.artifacts)) return false;
+    const digests = new Set(frozen.artifacts.map((artifact) => artifact?.sha256));
+    for (const attestation of verification.attestations) {
+      const accepted = kind === 'build'
+        ? BUILD_PROVENANCE_PREDICATE_TYPES.has(attestation.predicate_type)
+        : SBOM_PREDICATE_TYPES.has(attestation.predicate_type.trim().toLowerCase());
+      if (!accepted || !attestation.signature_valid || !attestation.subject_bound ||
+          attestation.artifact_urn !== artifactUrn(attestation.sha256) ||
+          !attestation.subject_digests.some((digest) => digests.has(digest))) continue;
+      try {
+        const record = await this.loadSignatureDocument(attestation.artifact_urn);
+        const payload = (record?.['envelope'] as { payload?: unknown } | undefined)?.payload;
+        if (typeof payload !== 'string' || record?.['signature_valid'] !== true) continue;
+        const statement = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
+        if (statement?.predicateType === attestation.predicate_type &&
+            collectAttestationSubjectSha256(statement).some((digest) => digests.has(digest))) return true;
+      } catch (err) {
+        if (err instanceof SyntaxError || (err instanceof RegistryCoreError && err.code === 'ARTIFACT_DIGEST_MISMATCH')) continue;
+        throw err;
+      }
+    }
+    return false;
+  }
+
   private async loadSignatureDocument(artifactUrnValue: string): Promise<Record<string, unknown> | null> {
     const sha256 = parseArtifactSha256(artifactUrnValue);
     if (!sha256) return null;
@@ -13393,6 +13406,8 @@ export class DefaultRegistryService implements RegistryService {
 
     return (
       String(properties['agent_key'] ?? '') === input.agent_key &&
+      (input.governance?.policy_version === undefined ||
+        existing.active_version?.agent_version.properties['policy_version'] === input.governance.policy_version) &&
       (input.namespace_id === undefined || effectiveNamespaceId(properties) === input.namespace_id) &&
       stringOrUndefined(properties['harness_name']) === input.harness_name &&
       stringOrUndefined(properties['display_name']) === input.display_name &&
@@ -15773,16 +15788,18 @@ export class DefaultRegistryService implements RegistryService {
       bound = await this.readBoundPolicyDocument(properties);
     } catch (err) {
       if (err instanceof RegistryCoreError && (err.code === 'POLICY_PACKAGE_UNREADABLE' || err.code === 'POLICY_PACKAGE_INVALID')) {
+        const policy_version = stringOrUndefined(properties['policy_version']) ?? 'registry-policy/v1';
+        const policy = await this.findPolicyPackageNode(policy_version);
         return {
           publication_urn: node.urn,
-          policy_version: stringOrUndefined(properties['policy_version']) ?? 'registry-policy/v1',
-          gates: [{
+          policy_version,
+          gates: policy?.properties['required_ontology_version'] ? [{
             gate: 'required_ontology_version',
             operation: 'certify',
             applicable: true,
             satisfied: false,
             reason: err.message,
-          }],
+          }] : [],
           would_publish: false,
           would_certify: false,
         };
@@ -15878,7 +15895,6 @@ export class DefaultRegistryService implements RegistryService {
       gates.require_sbom === true ||
       gates.require_pqc_signature === true;
     const verification = needsEvidence ? await this.getPublicationVerification({ publication_urn: node.urn }) : null;
-    const attestations = verification?.attestations ?? [];
     const validChecks = (verification?.signature_checks ?? []).filter(
       (check) =>
         check.cryptographic_verification_passed &&
@@ -15928,23 +15944,19 @@ export class DefaultRegistryService implements RegistryService {
           : 'no publisher recorded on the publication',
     });
 
-    const countAttestations = (predicates: ReadonlySet<string>) =>
-      attestations.filter((attestation) => predicates.has(attestation.predicate_type.trim().toLowerCase())).length;
-    const provenanceCount = countAttestations(BUILD_PROVENANCE_PREDICATE_TYPES);
+    const hasProvenance = gates.require_build_provenance === true && await this.hasBoundAttestation(verification, 'build');
     pushGate('require_build_provenance', 'certify', gates.require_build_provenance === true, {
-      satisfied: provenanceCount > 0,
-      reason:
-        provenanceCount > 0
-          ? `${provenanceCount} verified build-provenance attestation(s)`
-          : `no verified build-provenance attestation attached; policy ${policyVersion} requires one before certify`,
+      satisfied: hasProvenance,
+      reason: hasProvenance
+        ? 'verified build provenance bound to a publication artifact'
+        : `policy ${policyVersion} requires verified build provenance bound to a publication artifact`,
     });
-    const sbomCount = countAttestations(SBOM_PREDICATE_TYPES);
+    const hasSbom = gates.require_sbom === true && await this.hasBoundAttestation(verification, 'sbom');
     pushGate('require_sbom', 'certify', gates.require_sbom === true, {
-      satisfied: sbomCount > 0,
-      reason:
-        sbomCount > 0
-          ? `${sbomCount} verified SBOM attestation(s)`
-          : `no verified SBOM attestation attached; policy ${policyVersion} requires one before certify`,
+      satisfied: hasSbom,
+      reason: hasSbom
+        ? 'verified SBOM bound to a publication artifact'
+        : `policy ${policyVersion} requires a verified SBOM bound to a publication artifact`,
     });
 
     const unsatisfiedFor = (operation: 'publish' | 'certify') =>
@@ -17135,7 +17147,7 @@ export class DefaultRegistryService implements RegistryService {
               : keylessOutcome.verified
                 ? 'verified'
                 : failureStatus,
-          } satisfies import('../ports/registry-service.js').RegistryDetachedSignatureVerification;
+          } satisfies RegistryDetachedSignatureVerification;
         }
         const resolvedKey = await this.resolveTrustedPublicKeyMaterialAtSigning(
           signature.key_ref,
@@ -17182,19 +17194,17 @@ export class DefaultRegistryService implements RegistryService {
               : !cryptographic_verification_passed
                 ? 'cryptographic_failure'
                 : 'verified',
-        } satisfies import('../ports/registry-service.js').RegistryDetachedSignatureVerification;
+        } satisfies RegistryDetachedSignatureVerification;
       }),
     );
-    const all_detached_signatures_match_envelope = signature_checks.every((check) => check.envelope_sha256_matches);
-    const all_detached_signatures_resolve_trusted_key = signature_checks.every((check) => check.trusted_public_key_resolved);
-    const all_detached_signatures_verify_cryptographically = signature_checks.every(
-      (check) => check.cryptographic_verification_passed,
-    );
-    const all_detached_signatures_verified = signature_checks.every(
-      (check) => check.verification_status === 'verified',
-    );
-    const all_detached_signatures_have_inclusion_proof = signature_checks.every((check) => check.inclusion_proof_present);
-    const all_detached_signatures_validate_transparency_proof = signature_checks.every(
+    const everySignature = (matches: (check: RegistryDetachedSignatureVerification) => boolean) =>
+      signature_checks.length > 0 && signature_checks.every(matches);
+    const all_detached_signatures_match_envelope = everySignature((check) => check.envelope_sha256_matches);
+    const all_detached_signatures_resolve_trusted_key = everySignature((check) => check.trusted_public_key_resolved);
+    const all_detached_signatures_verify_cryptographically = everySignature((check) => check.cryptographic_verification_passed);
+    const all_detached_signatures_verified = everySignature((check) => check.verification_status === 'verified');
+    const all_detached_signatures_have_inclusion_proof = everySignature((check) => check.inclusion_proof_present);
+    const all_detached_signatures_validate_transparency_proof = everySignature(
       (check) => check.transparency_verification_status === 'verified',
     );
     const transparencyStatuses = new Set(signature_checks.map((check) => check.transparency_verification_status));
@@ -17247,14 +17257,14 @@ export class DefaultRegistryService implements RegistryService {
           ? 'invalid'
           : transparencyStatuses.has('reference_only')
             ? 'reference_only'
-            : transparencyStatuses.has('missing')
-              ? 'missing'
-              : 'verified',
+            : all_detached_signatures_validate_transparency_proof
+              ? 'verified'
+              : 'missing',
       verification_status: !canonical_json_sha256_matches
         ? 'digest_mismatch'
         : !all_detached_signatures_match_envelope
           ? 'signature_mismatch'
-          : signature_checks.every((check) => check.verification_status === 'verified')
+          : all_detached_signatures_verified
             ? 'verified'
             : (signature_checks.find((check) => check.verification_status !== 'verified')?.verification_status ??
               'cryptographic_failure'),
@@ -18911,9 +18921,11 @@ function buildPublicationGovernance(input: {
 }) {
   const publisher = input.governance?.publisher ?? input.actor;
   const policyVersion =
-    input.governance?.policy_version ??
     stringOrUndefined(input.current_properties['policy_version']) ??
     'registry-policy/v1';
+  if (input.governance?.policy_version && input.governance.policy_version !== policyVersion) {
+    throw new RegistryCoreError('POLICY_PACKAGE_INVALID', 'Publication must use the policy bound to the draft.');
+  }
   const validationReport = input.governance?.validation_report ?? 'publish-gate:v1 passed';
   const signatureRef =
     input.governance?.signature_ref ??
@@ -19271,7 +19283,6 @@ function taskEvidenceFromPublicationProperties(properties: Record<string, unknow
   };
 }
 
-// Predicate types accepted for the policy gates that require build evidence.
 const BUILD_PROVENANCE_PREDICATE_TYPES: ReadonlySet<string> = new Set([
   'https://slsa.dev/provenance/v1',
   'https://slsa.dev/provenance/v0.2',

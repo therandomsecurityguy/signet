@@ -58,7 +58,7 @@ async function registerTrustedEd25519Key(app: TestAppLike, token: string, keyRef
   return { privateKey };
 }
 
-async function publishSkill(app: TestAppLike, token: string, skillKey: string): Promise<string> {
+async function publishSkill(app: TestAppLike, token: string, skillKey: string, policyVersion?: string): Promise<string> {
   const auth = { 'content-type': 'application/json', Authorization: `Bearer ${token}` };
   const draft = await app.request(`/v1/skills/${encodeURIComponent(skillKey)}/drafts`, {
     method: 'POST',
@@ -66,6 +66,7 @@ async function publishSkill(app: TestAppLike, token: string, skillKey: string): 
     body: JSON.stringify({
       author: 'pablo',
       display_name: 'Attestation demo',
+      ...(policyVersion ? { governance: { policy_version: policyVersion } } : {}),
       artifact: { content: '# Attestation demo\n', original_path: 'skills/attestation-demo.md' },
     }),
   });
@@ -113,6 +114,45 @@ function slsaStatement(artifactSha256: string) {
 }
 
 describe('publication attestations', () => {
+  it.each([
+    ['require_build_provenance', 'unsigned predicate type'],
+    ['require_build_provenance', 'artifact linked after publication'],
+    ['require_sbom', 'unsigned predicate type'],
+    ['require_sbom', 'artifact linked after publication'],
+    ['require_sbom', 'missing subject'],
+  ])('rejects %s evidence with %s', async (gate, reason) => {
+    const { app, deps, token } = await buildTestApp();
+    const { value: policy } = await deps.registryCore.createPolicyPackage({
+      policy_version: 'build/v1', author: 'admin',
+      shapes: { shapes: [{ id: 'build', target: { entity_type: 'SKILL_VERSION' } }], [gate]: true },
+    });
+    const skillKey = 'skill:build';
+    const publication_urn = `urn:sg:skill-version:${skillKey}@v1`;
+    const digest = await publishSkill(app, token, skillKey, policy.policy_version);
+    const key_ref = 'kms://build/key';
+    const { privateKey } = await registerTrustedEd25519Key(app, token, key_ref);
+    const { predicateType: slsa, ...withoutPredicateType } = slsaStatement(digest);
+    const predicateType = gate === 'require_sbom' ? 'https://spdx.dev/Document' : slsa;
+    let statement: Record<string, unknown> = withoutPredicateType;
+    if (reason === 'artifact linked after publication') {
+      await deps.graph.upsertEdge({
+        from_urn: publication_urn, to_urn: policy.artifact_urn, predicate: 'sg:implementedBy', properties: {},
+      });
+      statement = { ...slsaStatement(policy.sha256), predicateType };
+    } else if (reason === 'missing subject') {
+      statement = { ...withoutPredicateType, predicateType, subject: [] };
+    }
+    const { attestation } = await deps.registryCore.attachAttestation({
+      publication_urn, key_ref, signer: 'build-bot', algorithm: 'ed25519', predicate_type: predicateType,
+      envelope: buildDsseEnvelope({ statement, privateKey }),
+    });
+    expect(attestation).toMatchObject({ signature_valid: true, subject_bound: reason !== 'missing subject' });
+    const hints = await deps.registryCore.getPublicationGateHints({ publication_urn });
+    expect.soft(hints?.would_certify).toBe(false);
+    await expect(deps.registryCore.certifySkillVersion({ skill_key: skillKey, version: 1, author: 'certifier' }))
+      .rejects.toMatchObject({ code: gate === 'require_sbom' ? 'SKILL_VERSION_SBOM_REQUIRED' : 'SKILL_VERSION_BUILD_PROVENANCE_REQUIRED' });
+  });
+
   it('enforces the publication logical-root namespace before attaching evidence', async () => {
     const { app, deps, token, redToken, blueToken } = await buildTestApp({
       REGISTRY_NAMESPACE_ENFORCEMENT: 'true',

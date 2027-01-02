@@ -29,6 +29,10 @@ export class RegistryOperatorApiError extends Error {
   }
 }
 
+type AgentVersionOperation = {
+  result: { agent_version: { properties: { version: number; lifecycle_status: string } } };
+};
+
 export type CreateOntologyPackageInput = {
   ontology_version: string;
   supersedes_ontology_version?: string;
@@ -106,7 +110,7 @@ export type RegistryOperatorApiClient = {
   getSkill(skillKey: string, apiToken?: string): Promise<Record<string, unknown>>;
   getActiveAgentVersion(agentKey: string, apiToken?: string): Promise<Record<string, unknown>>;
   getAgentVersions(agentKey: string, apiToken?: string): Promise<Record<string, unknown>>;
-  createAgent(plan: AgentCreatePlan, apiToken: string): Promise<Record<string, unknown>>;
+  createAgent(plan: AgentCreatePlan, apiToken: string, options?: { validateIfRequired: boolean }): Promise<Record<string, unknown>>;
   getAgent(agentKey: string, apiToken: string): Promise<Record<string, unknown>>;
   createOntologyPackage(input: CreateOntologyPackageInput, apiToken: string): Promise<Record<string, unknown>>;
   createPolicyPackage(input: CreatePolicyPackageInput, apiToken: string): Promise<Record<string, unknown>>;
@@ -675,8 +679,9 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   private async postAgentVersionAction(
-    action: 'publish' | 'certify',
+    action: 'validate' | 'publish' | 'certify',
     input: {
+      governance?: AgentCreatePlan['governance'];
       agent_key: string;
       version: number;
       author: string;
@@ -692,13 +697,14 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       }>;
     },
     apiToken: string,
-  ): Promise<void> {
-    await this.fetchJson(
+  ): Promise<AgentVersionOperation> {
+    return await this.fetchJson(
       `/v1/agents/${encodeURIComponent(input.agent_key)}/versions/${input.version}/${action}`,
       {
         method: 'POST',
         body: JSON.stringify({
           author: input.author,
+          ...(input.governance ? { governance: input.governance } : {}),
           ...(input.note ? { note: input.note } : {}),
           ...(input.prepared_publication_urn
             ? { prepared_publication_urn: input.prepared_publication_urn }
@@ -742,14 +748,18 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     return await this.fetchJson(`/v1/agents/${encodeURIComponent(agentKey)}/versions`, undefined, apiToken);
   }
 
-  async createAgent(plan: AgentCreatePlan, apiToken: string): Promise<Record<string, unknown>> {
+  async createAgent(
+    plan: AgentCreatePlan,
+    apiToken: string,
+    options?: { validateIfRequired: boolean },
+  ): Promise<Record<string, unknown>> {
     const artifactContent = plan.artifact_path ? await readFile(plan.artifact_path, 'utf8') : null;
-    return await this.fetchJson(
-      '/v1/agents',
+    const submit = <T>(author?: string) => this.fetchJson<T>(
+      author ? `/v1/agents/${encodeURIComponent(plan.agent_key)}/drafts` : '/v1/agents',
       {
         method: 'POST',
         body: JSON.stringify({
-          agent_key: plan.agent_key,
+          ...(author ? { author } : { agent_key: plan.agent_key }),
           ...(plan.harness_name ? { harness_name: plan.harness_name } : {}),
           ...(plan.display_name ? { display_name: plan.display_name } : {}),
           ...(plan.description ? { description: plan.description } : {}),
@@ -770,6 +780,27 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       },
       apiToken,
     );
+
+    try {
+      return await submit<Record<string, unknown>>();
+    } catch (err) {
+      if (
+        !options?.validateIfRequired || !artifactContent ||
+        !(err instanceof RegistryOperatorApiError) ||
+        err.status !== 409 || err.code !== 'AGENT_VERSION_VALIDATION_REQUIRED'
+      ) throw err;
+    }
+
+    const author = plan.governance?.publisher ?? 'registry-operator';
+    const draft = await submit<AgentVersionOperation>(author);
+    const { version } = draft.result.agent_version.properties;
+    if (!Number.isSafeInteger(version) || version < 1) throw new Error('Invalid agent draft version.');
+    const input = { agent_key: plan.agent_key, version, author, governance: plan.governance };
+    const validated = await this.postAgentVersionAction('validate', input, apiToken);
+    if (validated.result.agent_version.properties.lifecycle_status !== 'validated') {
+      throw new Error(`Agent ${plan.agent_key}@${version} failed validation.`);
+    }
+    return await this.postAgentVersionAction('publish', input, apiToken);
   }
 
   async getAgent(agentKey: string, apiToken: string): Promise<Record<string, unknown>> {

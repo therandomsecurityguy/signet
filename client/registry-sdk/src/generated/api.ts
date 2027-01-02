@@ -2094,6 +2094,7 @@ export interface paths {
                             media_type?: string;
                             original_path?: string;
                         };
+                        harness_name?: string;
                         author: string;
                         display_name?: string;
                         description?: string;

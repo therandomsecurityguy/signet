@@ -79,12 +79,21 @@ describe('agent lifecycle parity', () => {
     });
     expect(createAgent.status).toBe(201);
 
-    // New draft v2 with dependency validation on linked skills.
+    const policy = await app.request('/v1/policy-packages', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        policy_version: 'agent-policy/v3', author: 'pablo',
+        shapes: { shapes: [{ id: 'cert', target: { entity_type: 'AGENT_VERSION' } }] },
+      }),
+    });
+    expect(policy.status).toBe(201);
     const draft = await app.request('/v1/agents/agent:lifecycle/drafts', {
       method: 'POST',
       headers: authHeaders(token),
       body: JSON.stringify({
         author: 'pablo',
+        governance: { policy_version: 'agent-policy/v3' },
         artifact: { content: '# agent v2', original_path: 'agents/lifecycle.md' },
         skill_refs: [{ skill_key: 'skill:agent-dep' }],
       }),
@@ -105,6 +114,7 @@ describe('agent lifecycle parity', () => {
       headers: authHeaders(token),
       body: JSON.stringify({
         author: 'pablo',
+        governance: { policy_version: 'agent-policy/v3' },
         artifact: { content: '# agent v2', original_path: 'agents/lifecycle.md' },
         skill_refs: [{ skill_key: 'skill:agent-dep' }],
       }),

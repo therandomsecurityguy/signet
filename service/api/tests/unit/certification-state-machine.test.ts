@@ -29,13 +29,14 @@ async function createDraft(
   app: TestAppLike,
   token: string,
   skillKey: string,
-  input: { content: string; originalPath?: string },
+  input: { content: string; originalPath?: string; policyVersion?: string },
 ) {
   const draft = await app.request(`/v1/skills/${encodeURIComponent(skillKey)}/drafts`, {
     method: 'POST',
     headers: authHeaders(token),
     body: JSON.stringify({
       author: 'pablo',
+      ...(input.policyVersion ? { governance: { policy_version: input.policyVersion } } : {}),
       artifact: {
         content: input.content,
         ...(input.originalPath ? { original_path: input.originalPath } : {}),
@@ -81,7 +82,18 @@ describe('certification state machine', () => {
       }),
     });
     expect(ontologyPackage.status).toBe(201);
-    await createDraft(app, token, 'skill:cert-binding', { content: '# v1', originalPath: 'skills/cert-binding.md' });
+    const policy = await app.request('/v1/policy-packages', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        policy_version: 'registry-policy/v2', author: 'pablo',
+        shapes: { shapes: [{ id: 'cert', target: { entity_type: 'SKILL_VERSION' } }] },
+      }),
+    });
+    expect(policy.status).toBe(201);
+    await createDraft(app, token, 'skill:cert-binding', {
+      content: '# v1', originalPath: 'skills/cert-binding.md', policyVersion: 'registry-policy/v2',
+    });
     expect((await versionAction(app, token, 'skill:cert-binding', 1, 'publish')).status).toBe(200);
 
     const certify = await versionAction(app, token, 'skill:cert-binding', 1, 'certify', {

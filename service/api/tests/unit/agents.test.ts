@@ -265,6 +265,12 @@ describe('agent routes', () => {
       ]),
     });
 
+    const unsigned = await app.request('/v1/agents/cursor:cyborg/versions/1/verification');
+    await expect(unsigned.json()).resolves.toMatchObject({
+      verification_status: 'signature_mismatch',
+      signature_checks: [],
+    });
+
     const { privateKey } = await registerTrustedEd25519Key(app, token, 'kms://registry/agent-key');
     const { privateKey: checkpointPrivateKey } = await registerTrustedEd25519Key(
       app,
@@ -408,6 +414,14 @@ describe('agent routes', () => {
       body: payload,
     });
     expect(same.status).toBe(200);
+
+    const rebound = await app.request('/v1/agents', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...JSON.parse(payload), governance: { policy_version: 'policy/other' } }),
+    });
+    expect(rebound.status).toBe(409);
+    await expect(rebound.json()).resolves.toMatchObject({ error: { code: 'AGENT_CREATE_CONFLICT' } });
 
     const conflict = await app.request('/v1/agents', {
       method: 'POST',
