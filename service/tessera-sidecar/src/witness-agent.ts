@@ -563,18 +563,20 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
         }
         submissions += 1;
         const submitted = (await submit.json().catch(() => null)) as Record<string, unknown> | null;
-        if (typeof submitted?.['checkpoint_artifact_urn'] === 'string') {
-          checkpointArtifactUrn = submitted['checkpoint_artifact_urn'];
-        }
-        if (targetsForLog.length > 0 && !checkpointArtifactUrn) {
+        const submittedCheckpointUrn = submitted?.['checkpoint_artifact_urn'];
+        if (
+          typeof submittedCheckpointUrn !== 'string' ||
+          submittedCheckpointUrn.length < 1
+        ) {
           results.push({
             logId,
             status: 'failed',
-            detail: 'checkpoint submission response is missing checkpoint_artifact_urn for gossip',
+            detail: 'checkpoint submission response is missing checkpoint_artifact_urn',
             treeSize,
           });
           continue;
         }
+        checkpointArtifactUrn = submittedCheckpointUrn;
         // Confirm the registry actually counted this witness's evidence on
         // the submitted checkpoint. Unmatched note lines and invalid or
         // untrusted attestations are still accepted by the checkpoint route,
@@ -631,8 +633,8 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
         const confirmedCheckpoint = confirmationLog?.current_checkpoint;
         const confirmedCheckpointUrn = confirmedCheckpoint?.['checkpoint_artifact_urn'];
         if (
-          checkpointArtifactUrn &&
-          typeof confirmedCheckpointUrn === 'string' &&
+          typeof confirmedCheckpointUrn !== 'string' ||
+          confirmedCheckpointUrn.length < 1 ||
           confirmedCheckpointUrn !== checkpointArtifactUrn
         ) {
           results.push({

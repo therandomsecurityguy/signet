@@ -288,6 +288,7 @@ describe('sidecar witness agent', () => {
         properties: { trust_status: 'trusted' },
       },
       current_checkpoint: {
+        checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint',
         checkpoint_body: body,
         checkpoint_signature: 'base64:sig',
         tree_size: 7,
@@ -514,6 +515,76 @@ describe('sidecar witness agent', () => {
     expect(unconfirmed[0]).toMatchObject({ status: 'failed' });
     expect(unconfirmed[0]?.detail).toContain('did not confirm');
     expect(requests.some((entry) => entry.includes('/gossip-events'))).toBe(false);
+
+    const missingSubmissionUrn = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/verification')) {
+          return new Response(JSON.stringify(verificationPayload()), { status: 200 });
+        }
+        if (url.endsWith('/checkpoints') && (init?.method ?? 'GET') === 'POST') {
+          return new Response(JSON.stringify({}), { status: 200 });
+        }
+        throw new Error('unexpected request');
+      }) as typeof fetch,
+    });
+    expect(missingSubmissionUrn[0]).toMatchObject({ status: 'failed' });
+    expect(missingSubmissionUrn[0]?.detail).toContain('missing checkpoint_artifact_urn');
+
+    const mismatchRequests: string[] = [];
+    const mismatchedUrn = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        mismatchRequests.push(`${init?.method ?? 'GET'} ${url}`);
+        if (url.endsWith('/verification')) {
+          const postHappened = mismatchRequests.some((entry) => entry.includes('/checkpoints'));
+          return new Response(
+            JSON.stringify(
+              verificationPayload({
+                ...(postHappened ? { witness_checks: [witnessCheck('verified')] } : {}),
+                transparency_log: {
+                  transparency_log: {
+                    urn: 'urn:sg:transparency-log:policy-log',
+                    properties: { trust_status: 'trusted' },
+                  },
+                  current_checkpoint: {
+                    checkpoint_artifact_urn: postHappened
+                      ? 'urn:sg:artifact:sha256:other-checkpoint'
+                      : 'urn:sg:artifact:sha256:old-checkpoint',
+                    checkpoint_body: body,
+                    checkpoint_signature: 'base64:sig',
+                    tree_size: 7,
+                  },
+                },
+              }),
+            ),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith('/checkpoints') && (init?.method ?? 'GET') === 'POST') {
+          return new Response(
+            JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }),
+            { status: 200 },
+          );
+        }
+        throw new Error('unexpected request');
+      }) as typeof fetch,
+    });
+    expect(mismatchedUrn[0]).toMatchObject({ status: 'failed' });
+    expect(mismatchedUrn[0]?.detail).toContain('different checkpoint');
+    expect(mismatchRequests.some((entry) => entry.includes('/gossip-events'))).toBe(false);
   });
 
   it('emits signed-note witness cosignatures and configured witness gossip', async () => {
@@ -861,6 +932,14 @@ describe('sidecar witness agent', () => {
       note_format: 'raw_signed_note',
     });
     expect(verified.checkpoint_history[0]).not.toHaveProperty('signed_note');
+    const logDetails = await app.request('/v1/transparency-logs/policy-log');
+    expect(logDetails.status).toBe(200);
+    const logDetailsBody = (await logDetails.json()) as {
+      current_checkpoint?: Record<string, unknown>;
+      checkpoints: Array<Record<string, unknown>>;
+    };
+    expect(logDetailsBody.current_checkpoint).toMatchObject({ signed_note: signedNote });
+    expect(logDetailsBody.checkpoints[0]).not.toHaveProperty('signed_note');
 
     const appFetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));

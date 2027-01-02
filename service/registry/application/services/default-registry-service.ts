@@ -3695,9 +3695,9 @@ export class DefaultRegistryService implements RegistryService {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
     this.assertTransparencyLogTrusted(log);
-    const normalizedCheckpoint = normalizeCheckpointSubmission(input);
+    const incomingCheckpoint = normalizeCheckpointSubmission(input);
     const occurredAt = nowIso();
-    const checkpointFields = parseCheckpointBody(normalizedCheckpoint.checkpoint_body);
+    const checkpointFields = parseCheckpointBody(incomingCheckpoint.checkpoint_body);
     if (!checkpointFields) {
       throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_INVALID', 'Checkpoint body is invalid.');
     }
@@ -3709,6 +3709,59 @@ export class DefaultRegistryService implements RegistryService {
     if (!checkpointKey) {
       throw new RegistryCoreError('TRANSPARENCY_LOG_INVALID_CHECKPOINT_KEY', 'Trusted checkpoint key could not be resolved.');
     }
+    const incomingCheckpointSignatureValid = verifyDetachedSignatureBytes({
+      algorithm: checkpointKey.algorithm,
+      public_key_pem: checkpointKey.public_key_pem,
+      message: incomingCheckpoint.checkpoint_body,
+      signature: incomingCheckpoint.checkpoint_signature,
+    });
+    if (!incomingCheckpointSignatureValid) {
+      throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_SIGNATURE_INVALID', 'Checkpoint signature is invalid.');
+    }
+    const current = log.current_checkpoint;
+    let normalizedCheckpoint = incomingCheckpoint;
+    let preservedSignedNote = false;
+    // An attestation-only same-body resubmission arrives as a normalized
+    // detached checkpoint. Preserve the existing same-body signed note's
+    // cosignature lines (after re-validating the note against current trust)
+    // so mixed attestation/cosignature witnesses do not drop note evidence.
+    if (
+      current &&
+      incomingCheckpoint.note_format !== 'raw_signed_note' &&
+      current.checkpoint_body === incomingCheckpoint.checkpoint_body &&
+      typeof current.signed_note === 'string' &&
+      current.signed_note.length > 0 &&
+      current.signed_note.length <= 40_000
+    ) {
+      const incoming = incomingCheckpoint;
+      try {
+        const preserved = normalizeCheckpointSubmission({ signed_note: current.signed_note });
+        if (
+          preserved.note_format === 'raw_signed_note' &&
+          preserved.checkpoint_body === incoming.checkpoint_body &&
+          verifyDetachedSignatureBytes({
+            algorithm: checkpointKey.algorithm,
+            public_key_pem: checkpointKey.public_key_pem,
+            message: preserved.checkpoint_body,
+            signature: preserved.checkpoint_signature,
+          })
+        ) {
+          this.enforceNoteKeyHintForEd25519Checkpoint({
+            normalizedCheckpoint: preserved,
+            public_key_pem: checkpointKey.public_key_pem,
+            origin: checkpointFields.origin,
+          });
+          await this.verifyNoteCosignatures({
+            log_urn: log.transparency_log.urn,
+            normalizedCheckpoint: preserved,
+          });
+          normalizedCheckpoint = preserved;
+          preservedSignedNote = true;
+        }
+      } catch {
+        normalizedCheckpoint = incoming;
+      }
+    }
     const checkpointSignatureValid = verifyDetachedSignatureBytes({
       algorithm: checkpointKey.algorithm,
       public_key_pem: checkpointKey.public_key_pem,
@@ -3718,18 +3771,19 @@ export class DefaultRegistryService implements RegistryService {
     if (!checkpointSignatureValid) {
       throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_SIGNATURE_INVALID', 'Checkpoint signature is invalid.');
     }
-    this.enforceNoteKeyHintForEd25519Checkpoint({
-      normalizedCheckpoint,
-      public_key_pem: checkpointKey.public_key_pem,
-      origin: checkpointFields.origin,
-    });
-    await this.verifyNoteCosignatures({
-      log_urn: log.transparency_log.urn,
-      normalizedCheckpoint,
-    });
+    if (!preservedSignedNote) {
+      this.enforceNoteKeyHintForEd25519Checkpoint({
+        normalizedCheckpoint,
+        public_key_pem: checkpointKey.public_key_pem,
+        origin: checkpointFields.origin,
+      });
+      await this.verifyNoteCosignatures({
+        log_urn: log.transparency_log.urn,
+        normalizedCheckpoint,
+      });
+    }
 
     let appendOnlyVerified = true;
-    const current = log.current_checkpoint;
     if (current && checkpointFields.tree_size < current.tree_size) {
       throw new RegistryCoreError('TRANSPARENCY_CHECKPOINT_REGRESSION', 'Checkpoint tree size regressed.');
     }
@@ -3752,6 +3806,46 @@ export class DefaultRegistryService implements RegistryService {
       }
       if (!appendOnlyVerified) {
         throw new RegistryCoreError('TRANSPARENCY_CONSISTENCY_PROOF_INVALID', 'Consistency proof is invalid.');
+      }
+    }
+
+    let priorAttestationEdges: Array<{ to_urn: string }> = [];
+    if (current && current.checkpoint_body === normalizedCheckpoint.checkpoint_body) {
+      priorAttestationEdges = await this.deps.graph.listEdgesFrom(
+        current.checkpoint_artifact_urn,
+        'sg:hasWitnessAttestation',
+      );
+    }
+    const submittedAttestations = input.witness_attestations ?? [];
+    if (
+      current &&
+      !input.consistency_proof &&
+      current.checkpoint_body === normalizedCheckpoint.checkpoint_body &&
+      current.checkpoint_signature === normalizedCheckpoint.checkpoint_signature &&
+      current.note_format === normalizedCheckpoint.note_format &&
+      (current.signed_note ?? undefined) === (normalizedCheckpoint.signed_note ?? undefined)
+    ) {
+      if (submittedAttestations.length === 0) {
+        return current;
+      }
+      const existingAttestationPairs = new Set<string>();
+      for (const edge of priorAttestationEdges) {
+        const node = await this.deps.graph.getNode(edge.to_urn);
+        if (!node || node.entity_type !== 'ARTIFACT') continue;
+        const witnessId = stringOrUndefined(node.properties['witness_id']);
+        const signature = stringOrUndefined(node.properties['signature']);
+        if (witnessId && signature) {
+          existingAttestationPairs.add(`${witnessId}\u0000${signature}`);
+        }
+      }
+      if (
+        submittedAttestations.every((attestation) =>
+          existingAttestationPairs.has(`${attestation.witness_id}\u0000${attestation.signature}`),
+        )
+      ) {
+        // Exact same-body replay with no new evidence is idempotent and does
+        // not create another checkpoint/evidence artifact generation.
+        return current;
       }
     }
 
@@ -3850,54 +3944,42 @@ export class DefaultRegistryService implements RegistryService {
       });
     }
 
-    const submittedWitnessIds = new Set(
-      (input.witness_attestations ?? []).map((attestation) => attestation.witness_id),
-    );
-    const attestationsToPersist: Array<{
-      witness_id: string;
-      signature: string;
-      carry_only?: boolean;
-    }> = [...(input.witness_attestations ?? [])];
-    // A same-body checkpoint resubmission (e.g. adding a signed-note
-    // cosignature line or another witness's detached attestation) creates a
-    // new checkpoint artifact. Carry forward valid detached attestations from
-    // the immediately-previous same-body checkpoint so mixed cosignature /
-    // attestation witnesses do not silently drop prior quorum evidence.
-    if (current && current.checkpoint_body === normalizedCheckpoint.checkpoint_body) {
-      const priorEdges = await this.deps.graph.listEdgesFrom(
-        current.checkpoint_artifact_urn,
-        'sg:hasWitnessAttestation',
-      );
-      for (const edge of priorEdges) {
-        const priorNode = await this.deps.graph.getNode(edge.to_urn);
-        if (
-          !priorNode ||
-          priorNode.entity_type !== 'ARTIFACT' ||
-          priorNode.properties['signature_valid'] !== true
-        ) {
-          continue;
-        }
-        const priorWitnessId = stringOrUndefined(priorNode.properties['witness_id']);
-        const priorSignature = stringOrUndefined(priorNode.properties['signature']);
-        if (
-          !priorWitnessId ||
-          !priorSignature ||
-          submittedWitnessIds.has(priorWitnessId)
-        ) {
-          continue;
-        }
-        submittedWitnessIds.add(priorWitnessId);
-        attestationsToPersist.push({
-          witness_id: priorWitnessId,
+    // Build prior valid detached-attestation maps for same-body carry-forward
+    // and artifact reuse. Reusing the existing immutable attestation artifact
+    // avoids fresh CAS copies on resubmission while re-verifying the signature
+    // against the current witness trust/key before linking it.
+    const priorValidByWitness = new Map<string, { signature: string; artifact_urn: string }>();
+    const priorValidArtifactUrns = new Map<string, string>();
+    for (const edge of priorAttestationEdges) {
+      const priorNode = await this.deps.graph.getNode(edge.to_urn);
+      if (
+        !priorNode ||
+        priorNode.entity_type !== 'ARTIFACT' ||
+        priorNode.properties['signature_valid'] !== true
+      ) {
+        continue;
+      }
+      const priorWitnessId = stringOrUndefined(priorNode.properties['witness_id']);
+      const priorSignature = stringOrUndefined(priorNode.properties['signature']);
+      if (!priorWitnessId || !priorSignature) continue;
+      const pairKey = `${priorWitnessId}\u0000${priorSignature}`;
+      if (!priorValidArtifactUrns.has(pairKey)) {
+        priorValidArtifactUrns.set(pairKey, priorNode.urn);
+      }
+      if (!priorValidByWitness.has(priorWitnessId)) {
+        priorValidByWitness.set(priorWitnessId, {
           signature: priorSignature,
-          carry_only: true,
+          artifact_urn: priorNode.urn,
         });
       }
     }
-    if (attestationsToPersist.length > 0) {
+    if (submittedAttestations.length > 0 || priorValidByWitness.size > 0) {
       const attachedWitnessEdges = await this.deps.graph.listEdgesFrom(log.transparency_log.urn, 'sg:trustedByWitness');
       const attachedWitnessUrns = new Set(attachedWitnessEdges.map((edge) => edge.to_urn));
-      for (const attestation of attestationsToPersist) {
+      const persistAttestation = async (
+        attestation: { witness_id: string; signature: string },
+        options?: { carry_only?: boolean; reuse_artifact_urn?: string },
+      ): Promise<boolean> => {
         const witnessNode = await this.deps.graph.getNode(transparencyWitnessUrn(attestation.witness_id));
         const witnessUsable = Boolean(
           witnessNode &&
@@ -3919,46 +4001,79 @@ export class DefaultRegistryService implements RegistryService {
               signature: attestation.signature,
             }),
         );
-        if (attestation.carry_only && !signatureValid) continue;
-        const attestationArtifact = await this.deps.cas.put({
-          bytes: Buffer.from(
-            canonicalJsonString({
-              log_id: input.log_id,
+        if (options?.carry_only && !signatureValid) return false;
+        let attestationArtifactUrn: string | undefined;
+        if (signatureValid) {
+          const pairKey = `${attestation.witness_id}\u0000${attestation.signature}`;
+          attestationArtifactUrn =
+            options?.reuse_artifact_urn ?? priorValidArtifactUrns.get(pairKey);
+        }
+        if (attestationArtifactUrn) {
+          const existingNode = await this.deps.graph.getNode(attestationArtifactUrn);
+          if (
+            !existingNode ||
+            existingNode.entity_type !== 'ARTIFACT' ||
+            existingNode.properties['signature_valid'] !== true ||
+            existingNode.properties['witness_id'] !== attestation.witness_id ||
+            existingNode.properties['signature'] !== attestation.signature
+          ) {
+            attestationArtifactUrn = undefined;
+          }
+        }
+        if (!attestationArtifactUrn) {
+          const attestationArtifact = await this.deps.cas.put({
+            bytes: Buffer.from(
+              canonicalJsonString({
+                log_id: input.log_id,
+                witness_id: attestation.witness_id,
+                checkpoint_artifact_urn: checkpointArtifactUrn,
+                checkpoint_body: normalizedCheckpoint.checkpoint_body,
+                occurred_at: occurredAt,
+                signature: attestation.signature,
+                signature_valid: signatureValid,
+              }),
+              'utf8',
+            ),
+            media_type: 'application/json',
+            original_path: `generated/witness-attestation/${sanitizePathSegment(input.log_id)}-${sanitizePathSegment(attestation.witness_id)}-${checkpointFields.tree_size}.json`,
+          });
+          attestationArtifactUrn = artifactUrn(attestationArtifact.sha256);
+          await this.deps.graph.upsertNode({
+            urn: attestationArtifactUrn,
+            entity_type: 'ARTIFACT',
+            properties: {
+              sha256: attestationArtifact.sha256,
+              size_bytes: attestationArtifact.size_bytes,
+              media_type: attestationArtifact.media_type,
+              original_path: attestationArtifact.original_path,
+              governance_role: 'transparency_witness_attestation',
               witness_id: attestation.witness_id,
               checkpoint_artifact_urn: checkpointArtifactUrn,
-              checkpoint_body: normalizedCheckpoint.checkpoint_body,
               occurred_at: occurredAt,
               signature: attestation.signature,
               signature_valid: signatureValid,
-            }),
-            'utf8',
-          ),
-          media_type: 'application/json',
-          original_path: `generated/witness-attestation/${sanitizePathSegment(input.log_id)}-${sanitizePathSegment(attestation.witness_id)}-${checkpointFields.tree_size}.json`,
-        });
-        const attestationArtifactUrn = artifactUrn(attestationArtifact.sha256);
-        await this.deps.graph.upsertNode({
-          urn: attestationArtifactUrn,
-          entity_type: 'ARTIFACT',
-          properties: {
-            sha256: attestationArtifact.sha256,
-            size_bytes: attestationArtifact.size_bytes,
-            media_type: attestationArtifact.media_type,
-            original_path: attestationArtifact.original_path,
-            governance_role: 'transparency_witness_attestation',
-            witness_id: attestation.witness_id,
-            checkpoint_artifact_urn: checkpointArtifactUrn,
-            occurred_at: occurredAt,
-            signature: attestation.signature,
-            signature_valid: signatureValid,
-          },
-        });
+            },
+          });
+        }
         await this.deps.graph.upsertEdge({
           from_urn: checkpointArtifactUrn,
           to_urn: attestationArtifactUrn,
           predicate: 'sg:hasWitnessAttestation',
           properties: {},
         });
+        return signatureValid;
+      };
+      const validSubmittedWitnessIds = new Set<string>();
+      for (const attestation of submittedAttestations) {
+        const signatureValid = await persistAttestation(attestation);
+        if (signatureValid) validSubmittedWitnessIds.add(attestation.witness_id);
+      }
+      for (const [witnessId, prior] of priorValidByWitness.entries()) {
+        if (validSubmittedWitnessIds.has(witnessId)) continue;
+        await persistAttestation(
+          { witness_id: witnessId, signature: prior.signature },
+          { carry_only: true, reuse_artifact_urn: prior.artifact_urn },
+        );
       }
     }
 
@@ -4321,9 +4436,28 @@ export class DefaultRegistryService implements RegistryService {
       note_format: checkpoint.note_format,
     });
     const occurredAt = input.occurred_at ?? nowIso();
-    const eventId = randomUUID();
+    // Deterministic tuple-derived event id + atomic insertNodeIfAbsent make
+    // concurrent identical gossip writes converge on one event instead of a
+    // check-then-create race producing duplicate nodes.
+    const eventId = sha256Hex(
+      Buffer.from(
+        canonicalJsonString({
+          log_id: input.log_id,
+          from_witness_id: input.from_witness_id,
+          to_witness_id: input.to_witness_id,
+          checkpoint_artifact_urn: input.checkpoint_artifact_urn,
+          ...(input.relayed_by_id
+            ? {
+                relayed_by_id: input.relayed_by_id,
+                relayed_from_event_urn: relayedFromEventUrn,
+              }
+            : {}),
+        }),
+        'utf8',
+      ),
+    );
     const urn = transparencyGossipEventUrn(eventId);
-    await this.deps.graph.upsertNode({
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
       urn,
       entity_type: 'TRANSPARENCY_GOSSIP_EVENT',
       properties: {
@@ -4346,6 +4480,21 @@ export class DefaultRegistryService implements RegistryService {
           : {}),
       },
     });
+    const durableEvent = buildTransparencyGossipEventRecord(allocation.node, checkpoint);
+    if (
+      !durableEvent ||
+      durableEvent.log_id !== input.log_id ||
+      durableEvent.from_witness_id !== input.from_witness_id ||
+      durableEvent.to_witness_id !== input.to_witness_id ||
+      durableEvent.checkpoint_artifact_urn !== input.checkpoint_artifact_urn ||
+      stringOrUndefined(allocation.node.properties['relayed_by_id']) !== input.relayed_by_id ||
+      stringOrUndefined(allocation.node.properties['relayed_from_event_urn']) !== relayedFromEventUrn
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_GOSSIP_EVENT_CONFLICT',
+        'Stored transparency gossip event identity does not match its delivery tuple.',
+      );
+    }
     await this.deps.graph.upsertEdge({
       from_urn: fromWitness.urn,
       to_urn: urn,
@@ -4372,25 +4521,7 @@ export class DefaultRegistryService implements RegistryService {
         properties: {},
       });
     }
-    return {
-      gossip_event_urn: urn,
-      log_id: input.log_id,
-      from_witness_id: input.from_witness_id,
-      to_witness_id: input.to_witness_id,
-      checkpoint_artifact_urn: input.checkpoint_artifact_urn,
-      occurred_at: occurredAt,
-      event_type: 'checkpoint_gossip',
-      note_format: payloadProvenance.note_format,
-      parse_strategy: payloadProvenance.parse_strategy,
-      payload_sha256: payloadProvenance.payload_sha256,
-      ...(input.source_channel ? { source_channel: input.source_channel } : {}),
-      ...(input.relayed_by_id ? { relayed_by_id: input.relayed_by_id } : {}),
-      relay_hop_count: relayHopCount,
-      ...(relayedFromEventUrn ? { relayed_from_event_urn: relayedFromEventUrn } : {}),
-      ...((input.source_checkpoint_occurred_at ?? checkpoint.occurred_at)
-        ? { source_checkpoint_occurred_at: input.source_checkpoint_occurred_at ?? checkpoint.occurred_at }
-        : {}),
-    };
+    return durableEvent;
   }
 
   /**
@@ -17278,19 +17409,32 @@ export class DefaultRegistryService implements RegistryService {
         }
         const keyRef = stringOrUndefined(witness.properties['key_ref']);
         const key = keyRef ? await this.resolveTrustedPublicKeyMaterial(keyRef) : null;
-        const attestationNode = attestationNodes.find(
-          (node) => node && node.entity_type === 'ARTIFACT' && node.properties['witness_id'] === witness.properties['witness_id'],
+        const matchingAttestations = attestationNodes.filter(
+          (node) =>
+            node &&
+            node.entity_type === 'ARTIFACT' &&
+            node.properties['witness_id'] === witness.properties['witness_id'],
         );
-        const signature = attestationNode ? stringOrUndefined(attestationNode.properties['signature']) : undefined;
-        const signatureValid =
-          key &&
-          signature &&
-          verifyDetachedSignatureBytes({
-            algorithm: key.algorithm,
-            public_key_pem: key.public_key_pem,
-            message: input.checkpoint_body,
-            signature,
-          });
+        let signatureValid = false;
+        if (key) {
+          for (const attestationNode of matchingAttestations) {
+            const signature = attestationNode
+              ? stringOrUndefined(attestationNode.properties['signature'])
+              : undefined;
+            if (
+              signature &&
+              verifyDetachedSignatureBytes({
+                algorithm: key.algorithm,
+                public_key_pem: key.public_key_pem,
+                message: input.checkpoint_body,
+                signature,
+              })
+            ) {
+              signatureValid = true;
+              break;
+            }
+          }
+        }
         const witnessId = String(witness.properties['witness_id'] ?? witness.urn);
         const noteCosignatureVerified = noteSignatures.some(
           (noteSignature) =>
@@ -17410,18 +17554,25 @@ export class DefaultRegistryService implements RegistryService {
       witness_id: string;
       occurred_at: string;
     }> = [];
+    const seenAttestationUrns = new Set<string>();
     for (const checkpointArtifactUrn of checkpointArtifactUrns) {
       const edges = await this.deps.graph.listEdgesFrom(checkpointArtifactUrn, 'sg:hasWitnessAttestation');
       for (const edge of edges) {
         const node = await this.deps.graph.getNode(edge.to_urn);
         if (!node || node.entity_type !== 'ARTIFACT') continue;
+        if (seenAttestationUrns.has(node.urn)) continue;
         const witnessId = stringOrUndefined(node.properties['witness_id']);
         if (!witnessId) continue;
+        seenAttestationUrns.add(node.urn);
         values.push({
           attestation_artifact_urn: node.urn,
-          checkpoint_artifact_urn: checkpointArtifactUrn,
+          checkpoint_artifact_urn:
+            stringOrUndefined(node.properties['checkpoint_artifact_urn']) ?? checkpointArtifactUrn,
           witness_id: witnessId,
-          occurred_at: stringOrUndefined(node.properties['observed_at']) ?? nowIso(),
+          occurred_at:
+            stringOrUndefined(node.properties['occurred_at']) ??
+            stringOrUndefined(node.properties['observed_at']) ??
+            nowIso(),
         });
       }
     }

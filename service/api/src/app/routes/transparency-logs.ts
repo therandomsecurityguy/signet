@@ -426,7 +426,8 @@ export function registerTransparencyLogRoutes(
     if (!got) {
       return c.json({ error: { code: 'TRANSPARENCY_LOG_NOT_FOUND', message: 'Transparency log not found.' } }, 404);
     }
-    return c.json(got, 200);
+    const checked = GetTransparencyLogOutputSchema.parse(got);
+    return c.json(checked, 200);
   });
 
   app.openapi(getTransparencyLogVerificationRoute, async (c) => {
@@ -560,7 +561,8 @@ export function registerTransparencyLogRoutes(
           policy_reason: created.created ? 'created' : 'idempotent',
         });
       }
-      return c.json(created.value, created.created ? 201 : 200);
+      const checked = CreateTransparencyLogOutputSchema.parse(created.value);
+      return c.json(checked, created.created ? 201 : 200);
     } catch (err) {
       const mapped = mapTransparencyLogError(err);
       if (principal) {
@@ -622,7 +624,8 @@ export function registerTransparencyLogRoutes(
           policy_reason: 'operation_completed',
         });
       }
-      return c.json(revoked, 200);
+      const checked = RevokeTransparencyLogOutputSchema.parse(revoked);
+      return c.json(checked, 200);
     } catch (err) {
       const mapped = mapTransparencyLogError(err);
       if (principal) {
@@ -687,7 +690,8 @@ export function registerTransparencyLogRoutes(
           policy_reason: created.created ? 'created' : 'idempotent',
         });
       }
-      return c.json(created.value, created.created ? 201 : 200);
+      const checked = CreateTransparencyWitnessOutputSchema.parse(created.value);
+      return c.json(checked, created.created ? 201 : 200);
     } catch (err) {
       const mapped = mapTransparencyLogError(err);
       if (principal) {
@@ -751,7 +755,8 @@ export function registerTransparencyLogRoutes(
           policy_reason: 'operation_completed',
         });
       }
-      return c.json(revoked, 200);
+      const checked = RevokeTransparencyWitnessOutputSchema.parse(revoked);
+      return c.json(checked, 200);
     } catch (err) {
       const mapped = mapTransparencyLogError(err);
       if (principal) {
@@ -1176,6 +1181,7 @@ function mapTransparencyLogError(err: unknown) {
       case 'TRANSPARENCY_GOSSIP_UNVERIFIED_SOURCE':
       case 'TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED':
       case 'TRANSPARENCY_GOSSIP_RELAY_HOP_INVALID':
+      case 'TRANSPARENCY_GOSSIP_EVENT_CONFLICT':
       case 'TRANSPARENCY_CHECKPOINT_SIGNATURE_INVALID':
       case 'CHECKPOINT_NOTE_KEY_HINT_MISMATCH':
       case 'CHECKPOINT_COSIGNATURE_INVALID':

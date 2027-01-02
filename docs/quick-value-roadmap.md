@@ -575,8 +575,11 @@ output, skips already-verified or policy-excluded witnesses, submits bounded
 detached attestations and/or signed-note witness cosignatures through the
 API-only checkpoint route and confirms evidence acceptance, with optional
 per-run bounded configured witness-to-witness gossip events whose target
-attachment/trust is enforced by the registry (idempotent per delivery tuple).
-Same-body checkpoint resubmissions preserve prior valid detached attestations.
+attachment/trust is enforced by the registry (deterministically idempotent per
+delivery tuple with atomic insertion, including concurrent repeats). Same-body
+checkpoint resubmissions preserve prior signed-note cosignature lines and valid
+detached attestations (reusing evidence artifacts; exact identical replay is
+idempotent).
 
 ## Immutable ontology supersession lineage (delivered)
 

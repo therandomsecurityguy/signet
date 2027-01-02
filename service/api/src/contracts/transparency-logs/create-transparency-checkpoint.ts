@@ -132,10 +132,32 @@ export const TransparencyLogVerificationSchema = z.object({
         checkpoint_body: z.string(),
         checkpoint_signature: z.string(),
         checkpoint_signature_valid: z.boolean(),
+        occurred_at: z.string().optional(),
         append_only_verified: z.boolean().optional(),
         witness_quorum_satisfied: z.boolean().optional(),
+        witness_quorum_required: z.number().optional(),
+        valid_witness_attestation_count: z.number().optional(),
+        valid_witness_count: z.number().optional(),
         note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
         signature_count: z.number().optional(),
+        signatures: z
+          .array(
+            z.object({
+              signature_index: z.number(),
+              signature_role: z.enum(['checkpoint', 'cosignature']),
+              signature: z.string(),
+              signer: z.string().optional(),
+              key_hint: z.string().optional(),
+              raw_signature_line: z.string().optional(),
+              verification: z
+                .object({
+                  status: z.enum(['verified', 'unmatched', 'invalid', 'ambiguous']),
+                  witness_id: z.string().optional(),
+                })
+                .optional(),
+            }),
+          )
+          .optional(),
         signed_note: z.string().optional(),
         signed_note_signer: z.string().optional(),
         signed_note_key_hint: z.string().optional(),
@@ -178,10 +200,32 @@ export const TransparencyLogVerificationSchema = z.object({
       checkpoint_body: z.string(),
       checkpoint_signature: z.string(),
       checkpoint_signature_valid: z.boolean(),
+      occurred_at: z.string().optional(),
       append_only_verified: z.boolean().optional(),
       witness_quorum_satisfied: z.boolean().optional(),
+      witness_quorum_required: z.number().optional(),
+      valid_witness_attestation_count: z.number().optional(),
+      valid_witness_count: z.number().optional(),
       note_format: z.enum(['raw_signed_note', 'normalized_checkpoint']).optional(),
       signature_count: z.number().optional(),
+      signatures: z
+        .array(
+          z.object({
+            signature_index: z.number(),
+            signature_role: z.enum(['checkpoint', 'cosignature']),
+            signature: z.string(),
+            signer: z.string().optional(),
+            key_hint: z.string().optional(),
+            raw_signature_line: z.string().optional(),
+            verification: z
+              .object({
+                status: z.enum(['verified', 'unmatched', 'invalid', 'ambiguous']),
+                witness_id: z.string().optional(),
+              })
+              .optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   observations: z.array(

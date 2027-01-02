@@ -80,14 +80,16 @@ External witness gossip transport (implemented):
   through the API-only checkpoint route (Ed25519 name-bound spec hints or
   legacy ECDSA SPKI hints). After submission it re-reads verification to
   confirm the registry counted this witness's evidence before reporting
-  success. When configured, it emits per-run bounded witness-to-witness gossip
-  events (`source_channel: "witness_agent"`) for the evidenced checkpoint
-  artifact; target attachment/trust is enforced by the registry at gossip
-  time, and direct/relayed gossip events are idempotent per delivery tuple so
-  repeated scheduled runs do not create unbounded duplicate events. Same-body
-  checkpoint resubmissions carry forward prior valid detached witness
-  attestations. The registry still verifies attachment, trust, policy,
-  signatures, cosignatures, and gossip provenance fail-closed.
+  success (matching the exact returned checkpoint URN). When configured, it
+  emits per-run bounded witness-to-witness gossip events
+  (`source_channel: "witness_agent"`) for the evidenced checkpoint artifact;
+  target attachment/trust is enforced by the registry at gossip time, and
+  direct/relayed gossip events use deterministic tuple event ids with atomic
+  insertion so repeated/concurrent scheduled runs converge on one event.
+  Same-body checkpoint resubmissions preserve prior signed-note cosignature
+  lines and valid detached attestations (reusing evidence artifacts; exact
+  identical replay is idempotent). The registry still verifies attachment,
+  trust, policy, signatures, cosignatures, and gossip provenance fail-closed.
 
 Not implemented yet:
 - witness-policy storage/evaluation is owned by the registry; the sidecar only

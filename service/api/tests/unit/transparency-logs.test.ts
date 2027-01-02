@@ -1512,6 +1512,15 @@ describe('transparency log routes', () => {
     expect(repeatedDirect.status).toBe(200);
     const repeatedDirectBody = (await repeatedDirect.json()) as { gossip_event_urn: string };
     expect(repeatedDirectBody.gossip_event_urn).toBe(firstBody.gossip_event_urn);
+    const [concurrentA, concurrentB] = await Promise.all([
+      gossip({ from_witness_id: 'witness-gossip-gateway', to_witness_id: 'witness-gossip-beta' }),
+      gossip({ from_witness_id: 'witness-gossip-gateway', to_witness_id: 'witness-gossip-beta' }),
+    ]);
+    expect(concurrentA.status).toBe(200);
+    expect(concurrentB.status).toBe(200);
+    const concurrentBodyA = (await concurrentA.json()) as { gossip_event_urn: string };
+    const concurrentBodyB = (await concurrentB.json()) as { gossip_event_urn: string };
+    expect(concurrentBodyA.gossip_event_urn).toBe(concurrentBodyB.gossip_event_urn);
 
     // Verified relay: gateway handed it to alpha, alpha relays to beta.
     const second = await gossip({
@@ -1572,7 +1581,8 @@ describe('transparency log routes', () => {
 
     // The chain is exposed on the log's timeline.
     const getLog = await app.request('/v1/transparency-logs/sg-gossip-log');
-    await expect(getLog.json()).resolves.toMatchObject({
+    const getLogBody = (await getLog.json()) as { gossip_events: Array<Record<string, unknown>> };
+    expect(getLogBody).toMatchObject({
       gossip_events: expect.arrayContaining([
         expect.objectContaining({
           from_witness_id: 'witness-gossip-alpha',
@@ -1582,6 +1592,13 @@ describe('transparency log routes', () => {
         }),
       ]),
     });
+    expect(
+      getLogBody.gossip_events.filter(
+        (event) =>
+          event['from_witness_id'] === 'witness-gossip-gateway' &&
+          event['to_witness_id'] === 'witness-gossip-beta',
+      ),
+    ).toHaveLength(1);
   });
 
   it('preserves parsed multi-signature note metadata while keeping primary checkpoint verification compatible', async () => {
@@ -1813,6 +1830,131 @@ describe('transparency log routes', () => {
           verification_status: 'verified',
         }),
       ],
+    });
+  });
+
+  it('preserves mixed witness evidence across same-body resubmissions and ignores shadowing invalid attestations', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-mixed-mode',
+      owner: 'security-team',
+    });
+    const witnessAKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-mixed-a',
+      owner: 'witness-ops',
+    });
+    const witnessBKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-mixed-b',
+      owner: 'witness-ops',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-mixed-mode-log',
+        origin: 'sg-mixed-mode-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-mixed-mode',
+        witness_quorum: 2,
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    for (const [witnessId, keyRef] of [
+      ['witness-mixed-a', 'kms://registry/witness-mixed-a'],
+      ['witness-mixed-b', 'kms://registry/witness-mixed-b'],
+    ] as const) {
+      const attach = await app.request('/v1/transparency-logs/sg-mixed-mode-log/witnesses', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ witness_id: witnessId, key_ref: keyRef }),
+      });
+      expect(attach.status).toBe(201);
+    }
+    const root = `base64:${leafHash('entry-mixed-mode').toString('base64')}`;
+    const body = checkpointBody('sg-mixed-mode-log', 1, root);
+    const logSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`;
+    const witnessASignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), witnessAKey).toString('base64')}`;
+    const witnessBSignature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), witnessBKey).toString('base64')}`;
+    const signedNote = signedCheckpointNote(body, [
+      { signer: 'sg-mixed-mode-log', detachedSignature: logSignature, keyHintBytes: specKeyHint('sg-mixed-mode-log', checkpointKey) },
+      { signer: 'witness-mixed-a', detachedSignature: witnessASignature, keyHintBytes: specKeyHint('witness-mixed-a', witnessAKey) },
+    ]);
+    const createCheckpoint = await app.request('/v1/transparency-logs/sg-mixed-mode-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ signed_note: signedNote }),
+    });
+    expect(createCheckpoint.status).toBe(200);
+    const createdBody = (await createCheckpoint.json()) as { checkpoint_artifact_urn: string };
+    expect(createdBody).toMatchObject({ valid_witness_count: 1, witness_quorum_satisfied: false });
+
+    // Detached attestation-only same-body resubmission preserves the signed
+    // note cosignature line and combines it with witness-b's attestation.
+    const resubmitted = await app.request('/v1/transparency-logs/sg-mixed-mode-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: logSignature,
+        witness_attestations: [{ witness_id: 'witness-mixed-b', signature: witnessBSignature }],
+      }),
+    });
+    expect(resubmitted.status).toBe(200);
+    const resubmittedBody = (await resubmitted.json()) as {
+      checkpoint_artifact_urn: string;
+      signed_note?: string;
+      note_format?: string;
+      valid_witness_count: number;
+      witness_quorum_satisfied: boolean;
+      signatures?: Array<Record<string, unknown>>;
+    };
+    expect(resubmittedBody).toMatchObject({
+      signed_note: signedNote,
+      note_format: 'raw_signed_note',
+      valid_witness_count: 2,
+      witness_quorum_satisfied: true,
+    });
+    expect(resubmittedBody.signatures).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          signature_role: 'cosignature',
+          signer: 'witness-mixed-a',
+          verification: { status: 'verified', witness_id: 'witness-mixed-a' },
+        }),
+      ]),
+    );
+    const verified = await app.request('/v1/transparency-logs/sg-mixed-mode-log/verification');
+    await expect(verified.json()).resolves.toMatchObject({
+      verification_status: 'verified',
+      witness_checks: expect.arrayContaining([
+        expect.objectContaining({ witness_id: 'witness-mixed-a', note_cosignature_verified: true, verification_status: 'verified' }),
+        expect.objectContaining({ witness_id: 'witness-mixed-b', signature_valid: true, verification_status: 'verified' }),
+      ]),
+    });
+
+    // An invalid attestation for witness-b on the same body must not shadow or
+    // erase witness-b's prior valid evidence.
+    const invalidShadow = await app.request('/v1/transparency-logs/sg-mixed-mode-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: logSignature,
+        witness_attestations: [
+          { witness_id: 'witness-mixed-b', signature: `base64:${Buffer.alloc(64, 1).toString('base64')}` },
+        ],
+      }),
+    });
+    expect(invalidShadow.status).toBe(200);
+    await expect(invalidShadow.json()).resolves.toMatchObject({
+      valid_witness_count: 2,
+      witness_quorum_satisfied: true,
+    });
+    const afterInvalid = await app.request('/v1/transparency-logs/sg-mixed-mode-log/verification');
+    await expect(afterInvalid.json()).resolves.toMatchObject({
+      verification_status: 'verified',
+      witness_checks: expect.arrayContaining([
+        expect.objectContaining({ witness_id: 'witness-mixed-b', signature_valid: true, verification_status: 'verified' }),
+      ]),
     });
   });
 

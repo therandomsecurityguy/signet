@@ -195,14 +195,17 @@ Implemented since (gossip transport):
   `attestation` default / `cosignature` / `both`) through the API-only
   checkpoint route for ed25519 or ecdsa-p256-sha256 with a bounded per-run
   submission cap. It confirms acceptance via the registry verification read
-  before reporting success. Optional witness-to-witness gossip targets
+  (including the exact submitted checkpoint URN) before reporting success.
+  Optional witness-to-witness gossip targets
   (`TESSERA_WITNESS_AGENT_GOSSIP_TARGETS`) emit configured checkpoint gossip
   events (`source_channel: "witness_agent"`); per-run emissions are bounded,
   target attachment/trust is enforced by the registry at gossip time, direct
-  and relayed gossip events are idempotent per delivery tuple, and same-body
-  checkpoint resubmissions preserve prior valid detached attestations. The
-  registry still verifies attachment/trust/policy/signature/cosignature/gossip
-  provenance fail-closed.
+  and relayed gossip events are idempotent per delivery tuple (deterministic
+  event id plus atomic insert, including concurrent repeats), and same-body
+  checkpoint resubmissions preserve prior signed-note cosignature lines and
+  valid detached attestations (reusing evidence artifacts; exact identical
+  replay is idempotent). The registry still verifies
+  attachment/trust/policy/signature/cosignature/gossip provenance fail-closed.
 
 Not implemented yet:
 - open peer-to-peer gossip discovery beyond static peers, signed directories,
