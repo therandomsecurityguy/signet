@@ -1280,6 +1280,91 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
       })),
     });
     expect(universalNormalized.unsatisfiable_classes).toEqual([]);
+    // Inherited object someValuesFrom expansion is cached and deduplicated.
+    const someSuperProperties = Array.from({ length: 450 }, (_, index) => `SS${index}`);
+    const someProperties: Array<{
+      id: string;
+      super_properties?: string[];
+    }> = [
+      { id: 'SP0', super_properties: someSuperProperties },
+      ...someSuperProperties.map((id) => ({ id })),
+    ];
+    const someConcepts: Array<{ id: string; parents?: string[] }> = [
+      ...Array.from({ length: 20 }, (_, index) => ({ id: `ST${index}` })),
+      { id: 'SD' },
+      ...Array.from({ length: 80 }, (_, index) => ({
+        id: `SC${index}`,
+        parents: ['SD'],
+      })),
+    ];
+    const someExprs = Array.from({ length: 20 }, (_, index) => ({
+      class_id: 'SD',
+      expression: {
+        type: 'restriction' as const,
+        property: 'SP0',
+        quantifier: 'some' as const,
+        target: `ST${index}`,
+      },
+    }));
+    const someNormalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: someConcepts,
+      disjoint: [],
+      properties: someProperties,
+      subclass_expressions: someExprs,
+      individuals: [{ id: 'si', types: ['SC0'] }],
+    });
+    expect(someNormalized.unsatisfiable_classes).toEqual([]);
+    // Inherited data universal restrictions across many subproperties are
+    // shared and counted without per-entry propagation charging.
+    const dataSuperIds = Array.from({ length: 5 }, (_, index) => `DP${index}`);
+    const dataRestrictionProperties: Array<{
+      id: string;
+      kind: 'data';
+      super_properties?: string[];
+    }> = [
+      ...dataSuperIds.map((id) => ({ id, kind: 'data' as const })),
+      ...Array.from({ length: 400 }, (_, index) => ({
+        id: `DQ${index}`,
+        kind: 'data' as const,
+        super_properties: dataSuperIds,
+      })),
+    ];
+    const dataRestrictionConcepts: Array<{ id: string; parents?: string[] }> = [
+      { id: 'DRD' },
+      ...Array.from({ length: 80 }, (_, index) => ({
+        id: `DRS${index}`,
+        parents: ['DRD'],
+      })),
+    ];
+    const dataRestrictionDatatypes = [
+      `${XSD}string`,
+      `${XSD}boolean`,
+      `${XSD}integer`,
+      `${XSD}decimal`,
+    ];
+    const dataRestrictionExprs = dataSuperIds.flatMap((property) =>
+      dataRestrictionDatatypes.map((datatype) => ({
+        class_id: 'DRD',
+        expression: {
+          type: 'dataRestriction' as const,
+          property,
+          quantifier: 'all' as const,
+          datatype,
+        },
+      })),
+    );
+    const dataRestrictionNormalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts: dataRestrictionConcepts,
+      disjoint: [],
+      properties: dataRestrictionProperties,
+      subclass_expressions: dataRestrictionExprs,
+      individuals: [{ id: 'dri', types: ['DRS0'] }],
+    });
+    expect(dataRestrictionNormalized.unsatisfiable_classes).toEqual([]);
     // Control characters in concept ids are rejected consistently with
     // property/individual ids (and cannot alias cache keys).
     expect(() =>

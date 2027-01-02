@@ -3465,6 +3465,43 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     string,
     Array<{ property: string; target: string }>
   >();
+  const directSomeFactsByOwner = new Map<
+    string,
+    Array<{ property: string; target: string }>
+  >();
+  {
+    const byOwner = new Map<string, Map<string, { property: string; target: string }>>();
+    for (const fact of restrictionFacts) {
+      if (fact.quantifier !== 'some') continue;
+      chargeStep();
+      let ownerMap = byOwner.get(fact.owner);
+      if (!ownerMap) {
+        ownerMap = new Map();
+        byOwner.set(fact.owner, ownerMap);
+      }
+      for (const propagated of roleSuperClosure.get(fact.property) ?? [fact.property]) {
+        const key = JSON.stringify([propagated, fact.target]);
+        if (!ownerMap.has(key)) {
+          ownerMap.set(key, { property: propagated, target: fact.target });
+        }
+      }
+    }
+    for (const [owner, factMap] of byOwner) {
+      directSomeFactsByOwner.set(
+        owner,
+        [...factMap.values()].sort(
+          (left, right) =>
+            compareText(left.property, right.property) ||
+            compareText(left.target, right.target),
+        ),
+      );
+    }
+  }
+  const someRestrictionOwnerList = [...directSomeFactsByOwner.keys()].sort(compareText);
+  const inheritedSomeFactsCache = new Map<
+    string,
+    Array<{ property: string; target: string }>
+  >();
   const derivedExistentialFacts: DerivedExistentialFact[] = [];
   const derivedExistentialKeys = new Set<string>();
   const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
@@ -3473,17 +3510,44 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const selfRoles = new Map<string, Set<string>>();
     const cardinalityFacts = new Map<string, NormalizedCardinalityFact[]>();
     const objectHasValues = new Map<string, Array<{ role: string; individual: string }>>();
+    const existentialKeysById = new Map<string, Set<string>>();
     const addFact = (
-      map: Map<string, Array<{ property: string; target: string }>>,
+      _map: Map<string, Array<{ property: string; target: string }>>,
       id: string,
       property: string,
       target: string,
     ): void => {
-      const entries = map.get(id) ?? [];
-      if (!entries.some((entry) => entry.property === property && entry.target === target)) {
-        entries.push({ property, target });
-        map.set(id, entries);
+      chargeStep();
+      let keys = existentialKeysById.get(id);
+      if (!keys) {
+        keys = new Set<string>();
+        existentialKeysById.set(id, keys);
       }
+      const key = JSON.stringify([property, target]);
+      if (keys.has(key)) return;
+      keys.add(key);
+      const entries = existential.get(id) ?? [];
+      entries.push({ property, target });
+      existential.set(id, entries);
+    };
+    const seedExistentialFacts = (
+      id: string,
+      facts: ReadonlyArray<{ property: string; target: string }>,
+    ): void => {
+      if (facts.length === 0) return;
+      let keys = existentialKeysById.get(id);
+      if (!keys) {
+        keys = new Set<string>();
+        existentialKeysById.set(id, keys);
+      }
+      const entries = existential.get(id) ?? [];
+      for (const fact of facts) {
+        const key = JSON.stringify([fact.property, fact.target]);
+        if (keys.has(key)) continue;
+        keys.add(key);
+        entries.push(fact);
+      }
+      existential.set(id, entries);
     };
     const derivedByOwner = new Map<string, DerivedExistentialFact[]>();
     for (const fact of derivedExistentialFacts) {
@@ -3494,10 +3558,32 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     for (const id of ids) {
       chargeStep();
       const classAncestors = ancestorMap.get(id)!;
-      for (const fact of restrictionFacts) {
-        if (fact.quantifier !== 'some' || !classAncestors.has(fact.owner)) continue;
-        for (const propagated of roleSuperClosure.get(fact.property) ?? [fact.property]) {
-          addFact(existential, id, propagated, fact.target);
+      if (directSomeFactsByOwner.size > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of someRestrictionOwnerList) {
+          chargeStep();
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
+        }
+        if (contributingOwners.length > 0) {
+          const signature = JSON.stringify(contributingOwners);
+          let factsForClass = inheritedSomeFactsCache.get(signature);
+          if (!factsForClass) {
+            const merged = new Map<string, { property: string; target: string }>();
+            for (const owner of contributingOwners) {
+              for (const fact of directSomeFactsByOwner.get(owner) ?? []) {
+                chargeStep();
+                const key = JSON.stringify([fact.property, fact.target]);
+                if (!merged.has(key)) merged.set(key, fact);
+              }
+            }
+            factsForClass = [...merged.values()].sort(
+              (left, right) =>
+                compareText(left.property, right.property) ||
+                compareText(left.target, right.target),
+            );
+            inheritedSomeFactsCache.set(signature, factsForClass);
+          }
+          seedExistentialFacts(id, factsForClass);
         }
       }
       if (directUniversalFactsByOwner.size > 0) {
@@ -3701,6 +3787,65 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     string,
     Array<{ property: string; datatype: OntologyDataDatatype }>
   >();
+  const directDataRestrictionFactsByOwner = new Map<
+    string,
+    {
+      some: Array<{ property: string; datatype: OntologyDataDatatype }>;
+      all: Array<{ property: string; datatype: OntologyDataDatatype }>;
+    }
+  >();
+  {
+    const byOwner = new Map<
+      string,
+      {
+        some: Map<string, { property: string; datatype: OntologyDataDatatype }>;
+        all: Map<string, { property: string; datatype: OntologyDataDatatype }>;
+      }
+    >();
+    for (const fact of dataRestrictionFacts) {
+      chargeStep();
+      let entry = byOwner.get(fact.owner);
+      if (!entry) {
+        entry = { some: new Map(), all: new Map() };
+        byOwner.set(fact.owner, entry);
+      }
+      const propagatedRoles =
+        fact.quantifier === 'some'
+          ? (dataPropertySuperClosure.get(fact.property) ?? [fact.property])
+          : (dataPropertySubPropertiesOf.get(fact.property) ?? [fact.property]);
+      const targetMap = fact.quantifier === 'some' ? entry.some : entry.all;
+      for (const propagated of propagatedRoles) {
+        const key = JSON.stringify([propagated, fact.datatype]);
+        if (!targetMap.has(key)) {
+          targetMap.set(key, { property: propagated, datatype: fact.datatype });
+        }
+      }
+    }
+    const sortFacts = (
+      facts: Map<string, { property: string; datatype: OntologyDataDatatype }>,
+    ): Array<{ property: string; datatype: OntologyDataDatatype }> =>
+      [...facts.values()].sort(
+        (left, right) =>
+          compareText(left.property, right.property) ||
+          compareText(left.datatype, right.datatype),
+      );
+    for (const [owner, entry] of byOwner) {
+      directDataRestrictionFactsByOwner.set(owner, {
+        some: sortFacts(entry.some),
+        all: sortFacts(entry.all),
+      });
+    }
+  }
+  const dataRestrictionOwnerList = [
+    ...directDataRestrictionFactsByOwner.keys(),
+  ].sort(compareText);
+  const inheritedDataRestrictionsCache = new Map<
+    string,
+    {
+      some: Array<{ property: string; datatype: OntologyDataDatatype }>;
+      all: Array<{ property: string; datatype: OntologyDataDatatype }>;
+    }
+  >();
   const collectDataPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
     const existential = new Map<string, NormalizedDataRestrictionFact[]>();
     const universal = new Map<string, NormalizedDataRestrictionFact[]>();
@@ -3708,8 +3853,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const cardinality = new Map<string, NormalizedDataCardinalityFact[]>();
     const restrictionKeys = { some: new Set<string>(), all: new Set<string>() };
     const factCounts = new Map<string, number>();
-    const recordFact = (id: string): void => {
-      const count = (factCounts.get(id) ?? 0) + 1;
+    const addFactCount = (id: string, added: number): void => {
+      if (added <= 0) return;
+      const count = (factCounts.get(id) ?? 0) + added;
       if (count > ONTOLOGY_MAX_DATA_FACTS_PER_CLASS) {
         throw new OntologyNormalizationError(
           'OWL_REASONING_BUDGET_EXCEEDED',
@@ -3717,6 +3863,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         );
       }
       factCounts.set(id, count);
+    };
+    const recordFact = (id: string): void => {
+      addFactCount(id, 1);
     };
     const addRestrictionFact = (
       mode: 'some' | 'all',
@@ -3739,15 +3888,74 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     for (const id of ids) {
       chargeStep();
       const classAncestors = ancestorMap.get(id)!;
-      for (const fact of dataRestrictionFacts) {
-        chargeStep();
-        if (!classAncestors.has(fact.owner)) continue;
-        const propagatedRoles =
-          fact.quantifier === 'some'
-            ? (dataPropertySuperClosure.get(fact.property) ?? [fact.property])
-            : (dataPropertySubPropertiesOf.get(fact.property) ?? [fact.property]);
-        for (const propagated of propagatedRoles) {
-          addRestrictionFact(fact.quantifier, id, propagated, fact.datatype);
+      if (dataRestrictionOwnerList.length > 0) {
+        const contributingOwners: string[] = [];
+        for (const owner of dataRestrictionOwnerList) {
+          chargeStep();
+          if (classAncestors.has(owner)) contributingOwners.push(owner);
+        }
+        if (contributingOwners.length > 0) {
+          const signature = JSON.stringify(contributingOwners);
+          let inherited = inheritedDataRestrictionsCache.get(signature);
+          if (!inherited) {
+            const someMerged = new Map<
+              string,
+              { property: string; datatype: OntologyDataDatatype }
+            >();
+            const allMerged = new Map<
+              string,
+              { property: string; datatype: OntologyDataDatatype }
+            >();
+            for (const owner of contributingOwners) {
+              const ownerFacts = directDataRestrictionFactsByOwner.get(owner);
+              if (!ownerFacts) continue;
+              for (const fact of ownerFacts.some) {
+                chargeStep();
+                const key = JSON.stringify([fact.property, fact.datatype]);
+                if (!someMerged.has(key)) someMerged.set(key, fact);
+              }
+              for (const fact of ownerFacts.all) {
+                chargeStep();
+                const key = JSON.stringify([fact.property, fact.datatype]);
+                if (!allMerged.has(key)) allMerged.set(key, fact);
+              }
+            }
+            const sortFacts = (
+              map: Map<string, { property: string; datatype: OntologyDataDatatype }>,
+            ) =>
+              [...map.values()].sort(
+                (left, right) =>
+                  compareText(left.property, right.property) ||
+                  compareText(left.datatype, right.datatype),
+              );
+            inherited = {
+              some: sortFacts(someMerged),
+              all: sortFacts(allMerged),
+            };
+            inheritedDataRestrictionsCache.set(signature, inherited);
+          }
+          const seedRestrictions = (
+            mode: 'some' | 'all',
+            facts: ReadonlyArray<{ property: string; datatype: OntologyDataDatatype }>,
+          ): void => {
+            if (facts.length === 0) return;
+            const keys = mode === 'some' ? restrictionKeys.some : restrictionKeys.all;
+            const entries = (mode === 'some' ? existential : universal).get(id) ?? [];
+            let added = 0;
+            for (const fact of facts) {
+              const globalKey = `${id}\u0000${fact.property}\u0000${fact.datatype}`;
+              if (keys.has(globalKey)) continue;
+              keys.add(globalKey);
+              entries.push(fact);
+              added += 1;
+            }
+            if (entries.length > 0) {
+              (mode === 'some' ? existential : universal).set(id, entries);
+            }
+            addFactCount(id, added);
+          };
+          seedRestrictions('some', inherited.some);
+          seedRestrictions('all', inherited.all);
         }
       }
       if (dataHasValueAxioms.length > 0) {
@@ -3836,10 +4044,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       compare: (left: T, right: T) => number,
     ): void => {
       for (let index = 0; index < entries.length; index += 1) chargeStep();
-      entries.sort((left, right) => {
-        chargeStep();
-        return compare(left, right);
-      });
+      entries.sort(compare);
     };
     for (const entries of existential.values()) {
       chargedSort(
