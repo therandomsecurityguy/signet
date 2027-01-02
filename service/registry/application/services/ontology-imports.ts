@@ -147,6 +147,31 @@ function canonicalExpression(expression: OntologyClassExpression): OntologyClass
       ...(expression.target !== undefined ? { target: expression.target } : {}),
     };
   }
+  if (expression.type === 'dataRestriction') {
+    return {
+      type: 'dataRestriction',
+      property: expression.property,
+      quantifier: expression.quantifier,
+      datatype: expression.datatype,
+    };
+  }
+  if (expression.type === 'dataHasValue') {
+    return {
+      type: 'dataHasValue',
+      property: expression.property,
+      value: expression.value,
+      datatype: expression.datatype,
+    };
+  }
+  if (expression.type === 'dataCardinality') {
+    return {
+      type: 'dataCardinality',
+      property: expression.property,
+      kind: expression.kind,
+      value: expression.value,
+      ...(expression.datatype !== undefined ? { datatype: expression.datatype } : {}),
+    };
+  }
   if (expression.type === 'complement') {
     if ('id' in expression) return { type: 'complement', id: expression.id };
     const operand = canonicalExpression(expression.operand);
@@ -316,6 +341,7 @@ export function mergeImportedOntologyDocuments(input: {
     const propertyMap = new Map<
       string,
       {
+        kind: 'object' | 'data';
         label?: string;
         inverse_of?: string;
         super_properties: Set<string>;
@@ -329,9 +355,11 @@ export function mergeImportedOntologyDocuments(input: {
     >();
     for (const document of documents) {
       for (const property of document.properties ?? []) {
+        const kind = property.kind === 'data' ? 'data' : 'object';
         let entry = propertyMap.get(property.id);
         if (!entry) {
           entry = {
+            kind,
             super_properties: new Set(),
             equivalent_properties: new Set(),
             domain: new Set(),
@@ -341,6 +369,11 @@ export function mergeImportedOntologyDocuments(input: {
             property_chains: new Map<string, string[]>(),
           };
           propertyMap.set(property.id, entry);
+        } else if (entry.kind !== kind) {
+          throw new OntologyImportMergeError(
+            'OWL_PROPERTY_KIND_MISMATCH',
+            `Imported ontology packages declare property ${property.id} with conflicting object/data kinds.`,
+          );
         }
         const label = property.label && property.label.length > 0 ? property.label : undefined;
         if (label !== undefined) {
@@ -388,6 +421,7 @@ export function mergeImportedOntologyDocuments(input: {
         const entry = propertyMap.get(id)!;
         return {
           id,
+          ...(entry.kind === 'data' ? { kind: 'data' as const } : {}),
           ...(entry.label !== undefined ? { label: entry.label } : {}),
           ...(entry.inverse_of !== undefined ? { inverse_of: entry.inverse_of } : {}),
           ...(entry.super_properties.size > 0

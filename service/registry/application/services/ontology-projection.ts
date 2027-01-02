@@ -116,7 +116,13 @@ function pushExpressionTriples(
 ): void {
   if (expression.type === 'class') return;
   const expressionIri = classExpressionSkolemIri(expression);
-  if (expression.type === 'hasSelf' || expression.type === 'cardinality') {
+  if (
+    expression.type === 'hasSelf' ||
+    expression.type === 'cardinality' ||
+    expression.type === 'dataRestriction' ||
+    expression.type === 'dataHasValue' ||
+    expression.type === 'dataCardinality'
+  ) {
     if (projected.has(expressionIri)) return;
     projected.add(expressionIri);
     triples.push({
@@ -137,7 +143,33 @@ function pushExpressionTriples(
       });
       return;
     }
-    const qualified = expression.target !== undefined;
+    if (expression.type === 'dataRestriction') {
+      triples.push({
+        subject: expressionIri,
+        predicate:
+          expression.quantifier === 'some'
+            ? `${OWL_NS}someValuesFrom`
+            : `${OWL_NS}allValuesFrom`,
+        object: { kind: 'iri', value: expression.datatype },
+      });
+      return;
+    }
+    if (expression.type === 'dataHasValue') {
+      triples.push({
+        subject: expressionIri,
+        predicate: `${OWL_NS}hasValue`,
+        object: {
+          kind: 'literal',
+          value: expression.value,
+          datatype: expression.datatype,
+        },
+      });
+      return;
+    }
+    const qualified =
+      expression.type === 'cardinality'
+        ? expression.target !== undefined
+        : expression.datatype !== undefined;
     const predicate =
       expression.kind === 'min'
         ? qualified
@@ -155,11 +187,17 @@ function pushExpressionTriples(
       predicate,
       object: { kind: 'literal', value: expression.value },
     });
-    if (expression.target !== undefined) {
+    if (expression.type === 'cardinality' && expression.target !== undefined) {
       triples.push({
         subject: expressionIri,
         predicate: `${OWL_NS}onClass`,
         object: { kind: 'iri', value: ontologyConceptIri(expression.target) },
+      });
+    } else if (expression.type === 'dataCardinality' && expression.datatype !== undefined) {
+      triples.push({
+        subject: expressionIri,
+        predicate: `${OWL_NS}onDataRange`,
+        object: { kind: 'iri', value: expression.datatype },
       });
     }
     return;
@@ -308,7 +346,10 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
     triples.push({
       subject: iri,
       predicate: RDF_TYPE_IRI,
-      object: { kind: 'iri', value: `${OWL_NS}ObjectProperty` },
+      object: {
+        kind: 'iri',
+        value: property.kind === 'data' ? `${OWL_NS}DatatypeProperty` : `${OWL_NS}ObjectProperty`,
+      },
     });
     if (property.label) {
       triples.push({
@@ -384,7 +425,10 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
       triples.push({
         subject: iri,
         predicate: `${RDFS_NS}range`,
-        object: { kind: 'iri', value: ontologyConceptIri(target) },
+        object: {
+          kind: 'iri',
+          value: property.kind === 'data' ? target : ontologyConceptIri(target),
+        },
       });
     }
   }

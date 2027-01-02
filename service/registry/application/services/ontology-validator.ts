@@ -40,6 +40,7 @@ import {
 import {
   ONTOLOGY_REASONING_PROFILES,
   ontologyProfileSupportsClassExpressions,
+  ontologyProfileSupportsDataProperties,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsImports,
   ontologyProfileSupportsHasSelf,
@@ -53,6 +54,11 @@ import {
   ontologyProfileSupportsSkosMapping,
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
+import {
+  normalizeOntologyDataLiteral,
+  OntologyDataError,
+  requireOntologyDataDatatype,
+} from './ontology-data.js';
 
 export type { OntologyReasoningProfile } from './ontology-profiles.js';
 export { ONTOLOGY_REASONING_PROFILES } from './ontology-profiles.js';
@@ -102,6 +108,25 @@ export type OntologyClassExpression =
       kind: OntologyCardinalityKind;
       value: number;
       target?: string;
+    }
+  | {
+      type: 'dataRestriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      datatype: string;
+    }
+  | {
+      type: 'dataHasValue';
+      property: string;
+      value: string;
+      datatype: string;
+    }
+  | {
+      type: 'dataCardinality';
+      property: string;
+      kind: OntologyCardinalityKind;
+      value: number;
+      datatype?: string;
     };
 
 export const ONTOLOGY_PROPERTY_CHARACTERISTICS = [
@@ -117,12 +142,17 @@ export const ONTOLOGY_PROPERTY_CHARACTERISTICS = [
 export type OntologyPropertyCharacteristic =
   (typeof ONTOLOGY_PROPERTY_CHARACTERISTICS)[number];
 
+export type OntologyPropertyKind = 'object' | 'data';
+
 export type OntologyPropertyDefinition = {
   id: string;
+  /** Absent means `object` (legacy/object property); `data` marks a v11 datatype property. */
+  kind?: 'data';
   label?: string;
   super_properties?: string[];
   equivalent_properties?: string[];
   domain?: string[];
+  /** Class ids for object properties; bounded XSD datatype IRIs for data properties. */
   range?: string[];
   inverse_of?: string;
   characteristics?: OntologyPropertyCharacteristic[];
@@ -183,7 +213,7 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
       !ONTOLOGY_REASONING_PROFILES.includes(rawProfile as OntologyReasoningProfile)
     ) {
       throw new OntologyDocumentError(
-        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, signet-owl-profile-v4, signet-owl-profile-v5, signet-owl-profile-v6, signet-owl-profile-v7, or signet-owl-profile-v8.',
+        `Ontology document reasoning_profile must be one of: ${ONTOLOGY_REASONING_PROFILES.join(', ')}.`,
       );
     }
     reasoningProfile = rawProfile as OntologyReasoningProfile;
@@ -258,10 +288,14 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     ? parseProperties(record['properties'], ids, profile)
     : [];
   const propertyIds = new Set(properties.map((property) => property.id));
+  const propertyKinds = new Map<string, OntologyPropertyKind>(
+    properties.map((property) => [property.id, property.kind === 'data' ? 'data' : 'object']),
+  );
   const allowRestrictions = ontologyProfileSupportsObjectProperties(profile);
   const allowNested = ontologyProfileSupportsNestedExpressions(profile);
   const allowCardinality = ontologyProfileSupportsObjectCardinality(profile);
   const allowHasSelf = ontologyProfileSupportsHasSelf(profile);
+  const allowDataProperties = ontologyProfileSupportsDataProperties(profile);
   const expressionBudget = { nodes: 0 };
   const equivalences = parseEquivalenceList(
     record['equivalences'],
@@ -273,6 +307,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     allowCardinality,
     allowHasSelf,
     expressionBudget,
+    propertyKinds,
+    allowDataProperties,
   );
   const subclassExpressions = parseSubclassExpressionList(
     record['subclass_expressions'],
@@ -284,6 +320,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     allowCardinality,
     allowHasSelf,
     expressionBudget,
+    propertyKinds,
+    allowDataProperties,
   );
   if (!ontologyProfileSupportsImports(profile)) {
     if (record['imports'] !== undefined) {
@@ -361,6 +399,7 @@ function parseProperties(
   const supportsCharacteristics = ontologyProfileSupportsPropertyCharacteristics(profile);
   const supportsPropertyDisjointWith = ontologyProfileSupportsPropertyDisjointWith(profile);
   const supportsPropertyChains = ontologyProfileSupportsPropertyChains(profile);
+  const supportsDataProperties = ontologyProfileSupportsDataProperties(profile);
   let totalPropertyChains = 0;
   const parsed = raw.map((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -373,6 +412,43 @@ function parseProperties(
     }
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
       throw new OntologyDocumentError(`Property ${id} label must be a string.`);
+    }
+    const rawKind = record['kind'];
+    let propertyKind: OntologyPropertyKind = 'object';
+    if (rawKind !== undefined) {
+      if (rawKind !== 'object' && rawKind !== 'data') {
+        throw new OntologyDocumentError(
+          `Property ${id} kind must be "object" or "data".`,
+        );
+      }
+      if (!supportsDataProperties) {
+        throw new OntologyDocumentError(
+          `Ontology document property kind requires reasoning_profile "signet-owl-profile-v11" or later.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      propertyKind = rawKind;
+    }
+    if (propertyKind === 'data') {
+      if (record['inverse_of'] !== undefined) {
+        throw new OntologyDocumentError(
+          `Property ${id} is a data property; inverse_of is only supported on object properties.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      for (const field of [
+        'equivalent_properties',
+        'disjoint_properties',
+        'property_chains',
+      ] as const) {
+        const value = record[field];
+        if (Array.isArray(value) && value.length > 0) {
+          throw new OntologyDocumentError(
+            `Property ${id} is a data property; ${field} is only supported on object properties.`,
+            'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          );
+        }
+      }
     }
     if (record['inverse_of'] !== undefined) {
       if (!supportsInverseOf) {
@@ -407,6 +483,15 @@ function parseProperties(
       ) {
         throw new OntologyDocumentError(
           `Property ${id} characteristics must be an array of ${ONTOLOGY_PROPERTY_CHARACTERISTICS.join(', ')}.`,
+        );
+      }
+      if (
+        propertyKind === 'data' &&
+        rawCharacteristics.some((value) => value !== 'functional')
+      ) {
+        throw new OntologyDocumentError(
+          `Data property ${id} only supports the functional characteristic.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
         );
       }
     }
@@ -493,12 +578,22 @@ function parseProperties(
       }
     }
     for (const ref of (record['range'] as string[] | undefined) ?? []) {
-      if (!conceptIds.has(ref)) {
+      if (propertyKind === 'data') {
+        try {
+          requireOntologyDataDatatype(ref, `Property ${id} range`);
+        } catch (err) {
+          if (err instanceof OntologyDataError) {
+            throw new OntologyDocumentError(err.message, err.code);
+          }
+          throw err;
+        }
+      } else if (!conceptIds.has(ref)) {
         throw new OntologyDocumentError(`Property ${id} range references unknown concept: ${ref}`);
       }
     }
     return {
       id,
+      ...(propertyKind === 'data' ? { kind: 'data' as const } : {}),
       ...(typeof record['label'] === 'string' ? { label: record['label'] } : {}),
       ...(record['super_properties'] ? { super_properties: record['super_properties'] as string[] } : {}),
       ...(record['equivalent_properties'] && supportsEquivalent
@@ -543,18 +638,46 @@ function parseProperties(
   if (propertyIds.size !== parsed.length) {
     throw new OntologyDocumentError('Ontology document contains duplicate property id.');
   }
+  const propertyKinds = new Map<string, OntologyPropertyKind>(
+    parsed.map((property) => [property.id, property.kind === 'data' ? 'data' : 'object']),
+  );
+  const requireSameKind = (property: OntologyPropertyDefinition, target: string, field: string): void => {
+    if (!propertyIds.has(target)) {
+      throw new OntologyDocumentError(
+        `Property ${property.id} ${field} references unknown property: ${target}`,
+      );
+    }
+    const ownKind = propertyKinds.get(property.id)!;
+    if (propertyKinds.get(target) !== ownKind) {
+      throw new OntologyDocumentError(
+        `OWL_PROPERTY_KIND_MISMATCH: Property ${property.id} ${field} references ${ownKind === 'data' ? 'an object' : 'a data'} property: ${target}.`,
+        'OWL_PROPERTY_KIND_MISMATCH',
+      );
+    }
+  };
+  const requireObjectTarget = (
+    property: OntologyPropertyDefinition,
+    target: string,
+    field: string,
+  ): void => {
+    if (!propertyIds.has(target)) {
+      throw new OntologyDocumentError(
+        `Property ${property.id} ${field} references unknown property: ${target}`,
+      );
+    }
+    if (propertyKinds.get(target) !== 'object') {
+      throw new OntologyDocumentError(
+        `OWL_PROPERTY_KIND_MISMATCH: Property ${property.id} ${field} requires an object property: ${target}.`,
+        'OWL_PROPERTY_KIND_MISMATCH',
+      );
+    }
+  };
   for (const property of parsed) {
     for (const parent of property.super_properties ?? []) {
-      if (!propertyIds.has(parent)) {
-        throw new OntologyDocumentError(`Property ${property.id} references unknown super property: ${parent}`);
-      }
+      requireSameKind(property, parent, 'super_properties');
     }
     for (const equivalent of property.equivalent_properties ?? []) {
-      if (!propertyIds.has(equivalent)) {
-        throw new OntologyDocumentError(
-          `Property ${property.id} references unknown equivalent property: ${equivalent}`,
-        );
-      }
+      requireObjectTarget(property, equivalent, 'equivalent_properties');
       if (equivalent === property.id) {
         throw new OntologyDocumentError(
           `OWL_PROPERTY_CYCLE: Property ${property.id} cannot be equivalent to itself.`,
@@ -562,25 +685,15 @@ function parseProperties(
         );
       }
     }
-    if (property.inverse_of !== undefined && !propertyIds.has(property.inverse_of)) {
-      throw new OntologyDocumentError(
-        `Property ${property.id} inverse_of references unknown property: ${property.inverse_of}`,
-      );
+    if (property.inverse_of !== undefined) {
+      requireObjectTarget(property, property.inverse_of, 'inverse_of');
     }
     for (const disjoint of property.disjoint_properties ?? []) {
-      if (!propertyIds.has(disjoint)) {
-        throw new OntologyDocumentError(
-          `Property ${property.id} disjoint_properties references unknown property: ${disjoint}`,
-        );
-      }
+      requireObjectTarget(property, disjoint, 'disjoint_properties');
     }
     for (const chain of property.property_chains ?? []) {
       for (const member of chain) {
-        if (!propertyIds.has(member)) {
-          throw new OntologyDocumentError(
-            `Property ${property.id} property_chain references unknown property: ${member}`,
-          );
-        }
+        requireObjectTarget(property, member, 'property_chain');
       }
     }
   }
@@ -597,6 +710,8 @@ function parseEquivalenceList(
   allowCardinality = false,
   allowHasSelf = false,
   budget: { nodes: number } = { nodes: 0 },
+  propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
+  allowDataProperties = false,
 ): OntologyEquivalence[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -624,6 +739,8 @@ function parseEquivalenceList(
         allowHasSelf,
         0,
         budget,
+        propertyKinds,
+        allowDataProperties,
       ),
     };
   });
@@ -639,6 +756,8 @@ function parseSubclassExpressionList(
   allowCardinality = false,
   allowHasSelf = false,
   budget: { nodes: number } = { nodes: 0 },
+  propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
+  allowDataProperties = false,
 ): OntologySubclassExpression[] {
   return parseEquivalenceList(
     raw,
@@ -650,6 +769,8 @@ function parseSubclassExpressionList(
     allowCardinality,
     allowHasSelf,
     budget,
+    propertyKinds,
+    allowDataProperties,
   );
 }
 
@@ -664,6 +785,8 @@ function parseClassExpression(
   allowHasSelf = false,
   depth = 0,
   budget: { nodes: number } = { nodes: 0 },
+  propertyKinds: ReadonlyMap<string, OntologyPropertyKind> = new Map(),
+  allowDataProperties = false,
 ): OntologyClassExpression {
   budget.nodes += 1;
   if (budget.nodes > ONTOLOGY_MAX_NESTED_EXPRESSION_NODES) {
@@ -721,6 +844,8 @@ function parseClassExpression(
         allowHasSelf,
         depth + 1,
         budget,
+        propertyKinds,
+        allowDataProperties,
       ),
     };
   }
@@ -775,23 +900,72 @@ function parseClassExpression(
         allowHasSelf,
         depth + 1,
         budget,
+        propertyKinds,
+        allowDataProperties,
       ),
     );
     return type === 'union'
       ? { type: 'union', operands: parsedOperands }
       : { type: 'intersection', operands: parsedOperands };
   }
+  const requireExpressionProperty = (
+    property: unknown,
+    label: string,
+    expectedKind: OntologyPropertyKind,
+  ): string => {
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(
+        `${context} ${label} references unknown property: ${String(property)}`,
+      );
+    }
+    if (propertyKinds.get(property) !== expectedKind) {
+      throw new OntologyDocumentError(
+        `OWL_PROPERTY_KIND_MISMATCH: ${context} ${label} requires a${
+          expectedKind === 'object' ? 'n object' : ' data'
+        } property: ${property}.`,
+        'OWL_PROPERTY_KIND_MISMATCH',
+      );
+    }
+    return property;
+  };
+  const parseDataLiteral = (
+    rawValue: unknown,
+    rawDatatype: unknown,
+    label: string,
+  ): { value: string; datatype: string } => {
+    if (typeof rawDatatype !== 'string') {
+      throw new OntologyDocumentError(
+        `${context} ${label} requires a datatype IRI string.`,
+        'OWL_DATA_VALUE_INVALID',
+      );
+    }
+    try {
+      return normalizeOntologyDataLiteral(rawValue, rawDatatype, `${context} ${label}`);
+    } catch (err) {
+      if (err instanceof OntologyDataError) {
+        throw new OntologyDocumentError(err.message, err.code);
+      }
+      throw err;
+    }
+  };
+  const requireDataDatatype = (rawDatatype: unknown, label: string): string => {
+    try {
+      return requireOntologyDataDatatype(rawDatatype, `${context} ${label}`);
+    } catch (err) {
+      if (err instanceof OntologyDataError) {
+        throw new OntologyDocumentError(err.message, err.code);
+      }
+      throw err;
+    }
+  };
   if (type === 'restriction') {
     if (!allowRestrictions) {
       throw new OntologyDocumentError(
         `Restriction class expressions require reasoning_profile "signet-owl-profile-v4" or later.`,
       );
     }
-    const property = record['property'];
     const quantifier = record['quantifier'];
-    if (typeof property !== 'string' || !propertyIds.has(property)) {
-      throw new OntologyDocumentError(`${context} restriction references unknown property: ${String(property)}`);
-    }
+    const property = requireExpressionProperty(record['property'], 'restriction', 'object');
     if (quantifier !== 'some' && quantifier !== 'all') {
       throw new OntologyDocumentError(`${context} restriction quantifier must be some or all.`);
     }
@@ -829,6 +1003,8 @@ function parseClassExpression(
         allowHasSelf,
         depth + 1,
         budget,
+        propertyKinds,
+        allowDataProperties,
       ),
     };
   }
@@ -839,10 +1015,7 @@ function parseClassExpression(
         'OWL_RESTRICTION_UNSUPPORTED',
       );
     }
-    const property = record['property'];
-    if (typeof property !== 'string' || !propertyIds.has(property)) {
-      throw new OntologyDocumentError(`${context} hasSelf references unknown property: ${String(property)}`);
-    }
+    const property = requireExpressionProperty(record['property'], 'hasSelf', 'object');
     return { type: 'hasSelf', property };
   }
   if (type === 'cardinality') {
@@ -852,10 +1025,7 @@ function parseClassExpression(
         'OWL_RESTRICTION_UNSUPPORTED',
       );
     }
-    const property = record['property'];
-    if (typeof property !== 'string' || !propertyIds.has(property)) {
-      throw new OntologyDocumentError(`${context} cardinality references unknown property: ${String(property)}`);
-    }
+    const property = requireExpressionProperty(record['property'], 'cardinality', 'object');
     const kind = record['kind'];
     if (
       kind !== 'min' &&
@@ -888,8 +1058,92 @@ function parseClassExpression(
       ...(typeof target === 'string' ? { target } : {}),
     };
   }
+  if (
+    type === 'dataRestriction' ||
+    type === 'dataHasValue' ||
+    type === 'dataCardinality'
+  ) {
+    if (!allowDataProperties) {
+      throw new OntologyDocumentError(
+        `${context} data property expression requires reasoning_profile "signet-owl-profile-v11" or later.`,
+        'OWL_RESTRICTION_UNSUPPORTED',
+      );
+    }
+    const rejectUnexpectedDataExpressionFields = (
+      allowed: readonly string[],
+    ): void => {
+      for (const key of Object.keys(record)) {
+        if (!allowed.includes(key)) {
+          if (key === 'language') {
+            throw new OntologyDocumentError(
+              `${context} ${type} language-tagged literals are not supported.`,
+              'OWL_DATA_VALUE_INVALID',
+            );
+          }
+          throw new OntologyDocumentError(
+            `${context} ${type} expression has unexpected field ${key}.`,
+            'OWL_RESTRICTION_INVALID',
+          );
+        }
+      }
+    };
+    if (type === 'dataRestriction') {
+      rejectUnexpectedDataExpressionFields(['type', 'property', 'quantifier', 'datatype']);
+      const property = requireExpressionProperty(record['property'], 'dataRestriction', 'data');
+      const quantifier = record['quantifier'];
+      if (quantifier !== 'some' && quantifier !== 'all') {
+        throw new OntologyDocumentError(`${context} dataRestriction quantifier must be some or all.`);
+      }
+      const datatype = requireDataDatatype(record['datatype'], 'dataRestriction');
+      return { type: 'dataRestriction', property, quantifier, datatype };
+    }
+    if (type === 'dataHasValue') {
+      rejectUnexpectedDataExpressionFields(['type', 'property', 'value', 'datatype']);
+      const property = requireExpressionProperty(record['property'], 'dataHasValue', 'data');
+      const literal = parseDataLiteral(record['value'], record['datatype'], 'dataHasValue');
+      return {
+        type: 'dataHasValue',
+        property,
+        value: literal.value,
+        datatype: literal.datatype,
+      };
+    }
+    rejectUnexpectedDataExpressionFields(['type', 'property', 'kind', 'value', 'datatype']);
+    const property = requireExpressionProperty(record['property'], 'dataCardinality', 'data');
+    const kind = record['kind'];
+    if (kind !== 'min' && kind !== 'max' && kind !== 'exact') {
+      throw new OntologyDocumentError(`${context} dataCardinality kind must be min, max, or exact.`);
+    }
+    const value = record['value'];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw new OntologyDocumentError(`${context} dataCardinality value must be a non-negative integer.`);
+    }
+    if (value > ONTOLOGY_MAX_OBJECT_CARDINALITY) {
+      throw new OntologyDocumentError(
+        `${context} dataCardinality value exceeds the limit of ${ONTOLOGY_MAX_OBJECT_CARDINALITY}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    if (record['target'] !== undefined) {
+      throw new OntologyDocumentError(
+        `${context} dataCardinality uses datatype for qualified restrictions, not target.`,
+      );
+    }
+    const rawDatatype = record['datatype'];
+    const datatype =
+      rawDatatype === undefined
+        ? undefined
+        : requireDataDatatype(rawDatatype, 'dataCardinality');
+    return {
+      type: 'dataCardinality',
+      property,
+      kind,
+      value,
+      ...(datatype !== undefined ? { datatype } : {}),
+    };
+  }
   throw new OntologyDocumentError(
-    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', restriction' : ''}${allowHasSelf ? ', hasSelf' : ''}${allowCardinality ? ', or cardinality' : ''}.`,
+    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', restriction' : ''}${allowHasSelf ? ', hasSelf' : ''}${allowCardinality ? ', or cardinality' : ''}${allowDataProperties ? ', or a data restriction expression' : ''}.`,
   );
 }
 

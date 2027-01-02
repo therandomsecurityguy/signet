@@ -74,6 +74,20 @@ export type OntologyDriftClassExpression =
       kind: 'min' | 'max' | 'exact';
       value: number;
       target?: string | undefined;
+    }
+  | {
+      type: 'dataRestriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      datatype: string;
+    }
+  | { type: 'dataHasValue'; property: string; value: string; datatype: string }
+  | {
+      type: 'dataCardinality';
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      datatype?: string | undefined;
     };
 
 export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExpression> =
@@ -115,6 +129,25 @@ export const OntologyDriftClassExpressionSchema: z.ZodType<OntologyDriftClassExp
         value: z.number().int().nonnegative(),
         target: z.string().optional(),
       }),
+      z.object({
+        type: z.literal('dataRestriction'),
+        property: z.string(),
+        quantifier: z.enum(['some', 'all']),
+        datatype: z.string(),
+      }),
+      z.object({
+        type: z.literal('dataHasValue'),
+        property: z.string(),
+        value: z.string(),
+        datatype: z.string(),
+      }),
+      z.object({
+        type: z.literal('dataCardinality'),
+        property: z.string(),
+        kind: z.enum(['min', 'max', 'exact']),
+        value: z.number().int().nonnegative(),
+        datatype: z.string().optional(),
+      }),
     ]),
   );
 
@@ -130,6 +163,7 @@ export const OntologyPropertyCharacteristicSchema = z.enum([
 
 export const OntologyDriftPropertyDefinitionSchema = z.object({
   id: z.string(),
+  kind: z.enum(['object', 'data']).optional(),
   label: z.string().nullable(),
   super_properties: z.array(z.string()),
   equivalent_properties: z.array(z.string()).optional(),

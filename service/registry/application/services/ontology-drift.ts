@@ -199,6 +199,7 @@ export function diffOntologyDocuments(
 function propertyDriftView(property: NormalizedOntologyProperty): OntologyDriftPropertyDefinition {
   return {
     id: property.id,
+    ...(property.kind === 'data' ? { kind: 'data' as const } : {}),
     label: property.label ?? null,
     super_properties: [...property.super_properties],
     ...(property.equivalent_properties && property.equivalent_properties.length > 0
@@ -335,6 +336,31 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
         ...(expression.target !== undefined ? { target: text(expression.target) } : {}),
       };
     }
+    if (expression.type === 'dataRestriction') {
+      return {
+        type: 'dataRestriction',
+        property: text(expression.property),
+        quantifier: expression.quantifier,
+        datatype: text(expression.datatype),
+      };
+    }
+    if (expression.type === 'dataHasValue') {
+      return {
+        type: 'dataHasValue',
+        property: text(expression.property),
+        value: text(expression.value),
+        datatype: text(expression.datatype),
+      };
+    }
+    if (expression.type === 'dataCardinality') {
+      return {
+        type: 'dataCardinality',
+        property: text(expression.property),
+        kind: expression.kind,
+        value: expression.value,
+        ...(expression.datatype !== undefined ? { datatype: text(expression.datatype) } : {}),
+      };
+    }
     if (expression.type === 'complement') {
       return 'id' in expression
         ? { type: 'complement', id: text(expression.id) }
@@ -426,10 +452,25 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     property: OntologyDriftPropertyDefinition,
   ): OntologyDriftPropertyDefinition => ({
     id: text(property.id),
+    ...(property.kind !== undefined ? { kind: property.kind } : {}),
     label: property.label === null ? null : text(property.label),
     super_properties: slice(property.super_properties).map(text),
     ...(property.equivalent_properties !== undefined
       ? { equivalent_properties: slice(property.equivalent_properties).map(text) }
+      : {}),
+    ...(property.inverse_of !== undefined ? { inverse_of: text(property.inverse_of) } : {}),
+    ...(property.characteristics !== undefined
+      ? { characteristics: [...property.characteristics] }
+      : {}),
+    ...(property.disjoint_properties !== undefined
+      ? { disjoint_properties: slice(property.disjoint_properties).map(text) }
+      : {}),
+    ...(property.property_chains !== undefined
+      ? {
+          property_chains: slice(property.property_chains).map((chain) =>
+            slice(chain).map(text),
+          ),
+        }
       : {}),
     domain: slice(property.domain).map(text),
     range: slice(property.range).map(text),

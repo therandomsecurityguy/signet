@@ -313,6 +313,7 @@ type LoadedOntologyImportPackage = {
   localPropertyIdByIri: Map<string, string>;
   classIdByIri: Map<string, string>;
   propertyIdByIri: Map<string, string>;
+  dataPropertyIris: Set<string>;
 };
 
 type OntologyImportClosureContext = {
@@ -2122,7 +2123,11 @@ export class DefaultRegistryService implements RegistryService {
     refs: OntologyImportRef[],
     depth: number,
     context: OntologyImportClosureContext,
-  ): Promise<{ classIdByIri: Map<string, string>; propertyIdByIri: Map<string, string> }> {
+  ): Promise<{
+    classIdByIri: Map<string, string>;
+    propertyIdByIri: Map<string, string>;
+    dataPropertyIris: Set<string>;
+  }> {
     if (refs.length > ONTOLOGY_MAX_DIRECT_IMPORTS) {
       throw new RegistryCoreError(
         'ONTOLOGY_PACKAGE_INVALID',
@@ -2131,6 +2136,7 @@ export class DefaultRegistryService implements RegistryService {
     }
     const classIdByIri = new Map<string, string>();
     const propertyIdByIri = new Map<string, string>();
+    const dataPropertyIris = new Set<string>();
     for (const ref of refs) {
       if (context.visiting.has(ref.ontology_version)) {
         throw new RegistryCoreError(
@@ -2146,8 +2152,9 @@ export class DefaultRegistryService implements RegistryService {
         loaded.propertyIdByIri,
         `ontology import ${ref.ontology_version}`,
       );
+      for (const iri of loaded.dataPropertyIris) dataPropertyIris.add(iri);
     }
-    return { classIdByIri, propertyIdByIri };
+    return { classIdByIri, propertyIdByIri, dataPropertyIris };
   }
 
   private async loadOntologyImportPackage(
@@ -2246,6 +2253,7 @@ export class DefaultRegistryService implements RegistryService {
             reasoning_profile: profile,
             imported_class_iris: importedMaps.classIdByIri,
             imported_property_iris: importedMaps.propertyIdByIri,
+            imported_data_property_iris: importedMaps.dataPropertyIris,
           });
         } catch (err) {
           throw this.ontologyImportParseError(ref.ontology_version, err);
@@ -2258,6 +2266,12 @@ export class DefaultRegistryService implements RegistryService {
         const localPropertyIdByIri = new Map<string, string>();
         for (const [id, iri] of Object.entries(projected.property_iri_by_id ?? {})) {
           localPropertyIdByIri.set(iri, id);
+        }
+        const dataPropertyIris = new Set(importedMaps.dataPropertyIris);
+        for (const property of projected.properties ?? []) {
+          if (property.kind !== 'data') continue;
+          const iri = projected.property_iri_by_id?.[property.id];
+          if (iri) dataPropertyIris.add(iri);
         }
         const classIdByIri = new Map(importedMaps.classIdByIri);
         const propertyIdByIri = new Map(importedMaps.propertyIdByIri);
@@ -2275,6 +2289,7 @@ export class DefaultRegistryService implements RegistryService {
           localPropertyIdByIri,
           classIdByIri,
           propertyIdByIri,
+          dataPropertyIris,
         };
         context.cache.set(ref.ontology_version, loaded);
         context.documents.push(document);
@@ -2315,6 +2330,7 @@ export class DefaultRegistryService implements RegistryService {
         localPropertyIdByIri: new Map(),
         classIdByIri: new Map(importedMaps.classIdByIri),
         propertyIdByIri: new Map(importedMaps.propertyIdByIri),
+        dataPropertyIris: new Set(importedMaps.dataPropertyIris),
       };
       context.cache.set(ref.ontology_version, loaded);
       context.documents.push(parsed.document);
@@ -2412,6 +2428,7 @@ export class DefaultRegistryService implements RegistryService {
           reasoning_profile: profile,
           imported_class_iris: importedMaps.classIdByIri,
           imported_property_iris: importedMaps.propertyIdByIri,
+          imported_data_property_iris: importedMaps.dataPropertyIris,
         });
         const localClassIdByIri = new Map<string, string>();
         for (const [id, iri] of Object.entries(projected.iri_by_id)) {

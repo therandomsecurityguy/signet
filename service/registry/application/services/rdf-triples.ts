@@ -14,13 +14,13 @@
  * projection.
  */
 
-import { assertValidIri, literalTerm } from './sg-vocabulary.js';
+import { assertValidIri, escapeLiteral, literalTerm } from './sg-vocabulary.js';
 
 export const RDF_TYPE_IRI = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 export type RdfTripleObject =
   | { kind: 'iri'; value: string }
-  | { kind: 'literal'; value: unknown };
+  | { kind: 'literal'; value: unknown; datatype?: string };
 
 export type RdfTriple = {
   subject: string;
@@ -33,7 +33,13 @@ export function dedupeAndSortTriples(triples: RdfTriple[]): RdfTriple[] {
   const deduped = [
     ...new Map(
       triples.map((triple) => [
-        JSON.stringify([triple.subject, triple.predicate, triple.object.kind, String(triple.object.value)]),
+        JSON.stringify([
+          triple.subject,
+          triple.predicate,
+          triple.object.kind,
+          String(triple.object.value),
+          triple.object.kind === 'literal' ? (triple.object.datatype ?? '') : '',
+        ]),
         triple,
       ]),
     ).values(),
@@ -45,6 +51,9 @@ export function dedupeAndSortTriples(triples: RdfTriple[]): RdfTriple[] {
     const leftValue = String(left.object.value);
     const rightValue = String(right.object.value);
     if (leftValue !== rightValue) return leftValue < rightValue ? -1 : 1;
+    const leftDatatype = left.object.kind === 'literal' ? (left.object.datatype ?? '') : '';
+    const rightDatatype = right.object.kind === 'literal' ? (right.object.datatype ?? '') : '';
+    if (leftDatatype !== rightDatatype) return leftDatatype < rightDatatype ? -1 : 1;
     return 0;
   });
 }
@@ -57,7 +66,10 @@ export function triplesToNQuads(triples: RdfTriple[]): string[] {
     const object =
       triple.object.kind === 'iri'
         ? (assertValidIri(triple.object.value as string, 'rdf object'), `<${triple.object.value as string}>`)
-        : literalTerm(triple.object.value);
+        : triple.object.datatype !== undefined
+          ? (assertValidIri(triple.object.datatype, 'rdf literal datatype'),
+            `"${escapeLiteral(String(triple.object.value))}"^^<${triple.object.datatype}>`)
+          : literalTerm(triple.object.value);
     return `<${triple.subject}> <${triple.predicate}> ${object} .`;
   });
 }
@@ -94,7 +106,9 @@ export function triplesToJsonLdGraph(
     const entry =
       triple.object.kind === 'iri'
         ? { '@id': triple.object.value as string }
-        : { '@value': triple.object.value };
+        : triple.object.datatype !== undefined
+          ? { '@value': triple.object.value, '@type': triple.object.datatype }
+          : { '@value': triple.object.value };
     const existing = predicates?.get(key);
     if (existing) {
       existing.push(entry);

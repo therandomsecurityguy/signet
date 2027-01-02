@@ -2189,7 +2189,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v7'
   | 'signet-owl-profile-v8'
   | 'signet-owl-profile-v9'
-  | 'signet-owl-profile-v10';
+  | 'signet-owl-profile-v10'
+  | 'signet-owl-profile-v11';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2325,10 +2326,30 @@ export type OntologyDriftClassExpression =
       kind: 'min' | 'max' | 'exact';
       value: number;
       target?: string;
+    }
+  | {
+      type: 'dataRestriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      datatype: string;
+    }
+  | {
+      type: 'dataHasValue';
+      property: string;
+      value: string;
+      datatype: string;
+    }
+  | {
+      type: 'dataCardinality';
+      property: string;
+      kind: 'min' | 'max' | 'exact';
+      value: number;
+      datatype?: string;
     };
 
 export type OntologyDriftPropertyDefinition = {
   id: string;
+  kind?: 'object' | 'data';
   label: string | null;
   super_properties: string[];
   equivalent_properties?: string[];
