@@ -2079,3 +2079,32 @@ sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
     status, body = validate(service[0], data, reserved_literal)
     assert status == 422, body
     assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_sparql_coalesce_skips_data_dependent_shnex_evaluation_errors(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:name> "not-a-number" .
+"""
+    shapes = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:sum-fallback> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_sum_fallback> ;
+        sh:object [ sparql:coalesce ( [ shnex:sum [ shnex:pathValues <urn:sg:property:name> ] ] "fallback" ) ]
+    ] ;
+    sh:property [
+        sh:path <urn:sg:property:derived_sum_fallback> ;
+        sh:hasValue "fallback" ;
+        sh:message "sum failure should be a recoverable SPARQL argument error"
+    ] .
+"""
+    status, body = validate(service[0], data, shapes)
+    assert status == 200, body
+    assert body["conforms"] is True, body
+    assert body["results"] == []

@@ -696,7 +696,7 @@ def _sparql_order_key(node: Any) -> tuple[int, Any]:
         return (2, str(node))
     if isinstance(node, Literal):
         return (3, node)
-    raise _ShnexFatalError(
+    raise ReportableRuntimeError(
         "A SPARQL aggregate input must be an RDF term."
     )
 
@@ -718,7 +718,7 @@ def _sum_shnex_nodes(nodes: list[Any]) -> Literal:
     except ReportableRuntimeError:
         raise
     except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-        raise _ShnexFatalError(
+        raise ReportableRuntimeError(
             f"A shnex:sum expression could not aggregate its input nodes: {err}"
         ) from err
 
@@ -1469,7 +1469,7 @@ def _evaluate_shnex_expression(
             )
         if str(value) == "focusNode":
             if focus_node is None:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:var focusNode expression requires a focus node."
                 )
             return [focus_node]
@@ -1542,7 +1542,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise _ShnexFatalError(
+            raise ReportableRuntimeError(
                 f"A {label} expression could not aggregate its input nodes: {err}"
             ) from err
         return [chosen]
@@ -1601,7 +1601,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise _ShnexFatalError(
+            raise ReportableRuntimeError(
                 f"A shnex:orderBy expression could not order its input nodes: {err}"
             ) from err
 
@@ -1613,7 +1613,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:flatMap expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1648,7 +1648,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:findFirst expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1675,7 +1675,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:matchAll expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1729,7 +1729,7 @@ def _evaluate_shnex_expression(
         node_values = _shnex_sequence(child(args[0]))
         shape_values = _shnex_sequence(child(args[1]))
         if len(node_values) > 1 or len(shape_values) > 1:
-            raise _ShnexFatalError(
+            raise ReportableRuntimeError(
                 "A shnex:conformsToShape argument expression must produce at most one output node."
             )
         if len(node_values) == 0 or len(shape_values) == 0:
@@ -1737,7 +1737,7 @@ def _evaluate_shnex_expression(
         node = node_values[0]
         shape_node = shape_values[0]
         if not isinstance(shape_node, URIRef):
-            raise _ShnexFatalError(
+            raise ReportableRuntimeError(
                 "A shnex:conformsToShape shape argument must produce a shape IRI."
             )
         if node is None:
@@ -1805,13 +1805,13 @@ def _evaluate_shnex_expression(
             if len(focus_result) == 0:
                 return []
             if len(focus_result) > 1:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:pathValues shnex:focusNode expression produced more than one focus node."
                 )
             effective_focus = next(iter(focus_result))
         else:
             if focus_node is None:
-                raise _ShnexFatalError(
+                raise ReportableRuntimeError(
                     "A shnex:pathValues node expression requires a focus node."
                 )
             effective_focus = focus_node
@@ -1823,7 +1823,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise _ShnexFatalError(
+            raise ReportableRuntimeError(
                 f"A shnex:pathValues node expression could not evaluate its path: {err}"
             ) from err
 
