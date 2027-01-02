@@ -1517,8 +1517,12 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   error/unbound-skipping `sparql:coalesce`, unbound-aware `bound` and
   `logical-and`/`logical-or`; safety/budget errors fail closed; `sparql:regex`/
   `sparql:replace`, nondeterministic `sparql:now`/`rand`/`uuid`/`struuid`/`bnode`,
-  and RDF 1.2 triple-term/base-direction functions are explicitly refused).
-  Every leaf
+  and RDF 1.2 triple-term/base-direction functions are explicitly refused;
+  scalar arguments/results are capped at 1,000,000 UTF-8 bytes, numeric
+  literals/results at 4,096 characters, scalar work is budget-charged per KiB,
+  date functions accept `xsd:dateTime`/`xsd:dateTimeStamp`, `sparql:timezone`
+  yields empty output without a timezone, `sparql:lang` returns `""` for
+  non-literals, and `sparql:sameValue` treats NaN as same value). Every leaf
   path IRI in `sh:path`/`shnex:pathValues` must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`,

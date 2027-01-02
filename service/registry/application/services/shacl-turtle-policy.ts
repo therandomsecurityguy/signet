@@ -1577,11 +1577,21 @@ function validateNodeExpression(
   ) {
     const localName = fnQuad.predicate.value.slice(SPARQL_NODE_EXPR_NS.length);
     const label = `sparql:${localName}`;
-    const refusedReason = REFUSED_SPARQL_NODE_EXPRESSION_FUNCTIONS[localName];
+    const refusedReason = Object.prototype.hasOwnProperty.call(
+      REFUSED_SPARQL_NODE_EXPRESSION_FUNCTIONS,
+      localName,
+    )
+      ? REFUSED_SPARQL_NODE_EXPRESSION_FUNCTIONS[localName]
+      : undefined;
     if (refusedReason) {
       throw new TurtlePolicyError(`${context} ${label} is not supported: ${refusedReason}.`);
     }
-    const arity = SPARQL_NODE_EXPRESSION_FUNCTIONS[localName];
+    const arity = Object.prototype.hasOwnProperty.call(
+      SPARQL_NODE_EXPRESSION_FUNCTIONS,
+      localName,
+    )
+      ? SPARQL_NODE_EXPRESSION_FUNCTIONS[localName]
+      : undefined;
     if (!arity) {
       throw new TurtlePolicyError(
         `${context} ${fnQuad.predicate.value} is not a supported built-in SPARQL node-expression function.`,

@@ -644,14 +644,31 @@ ${expressions
       expect(() => parseTurtlePolicyShapes(shape), name).toThrow(/is not supported/);
     }
     const cases: Array<[string, RegExp]> = [
-      [
+      ...[
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix sparql: <http://www.w3.org/ns/sparql#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:expression [ sparql:doesNotExist ( 1 ) ] .
 `,
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:constructor ( 1 ) ] .
+`,
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:toString ( 1 ) ] .
+`,
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:__proto__ ( 1 ) ] .
+`,
+      ].map((turtle): [string, RegExp] => [
+        turtle,
         /not a supported built-in SPARQL node-expression function/,
-      ],
+      ]),
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix sparql: <http://www.w3.org/ns/sparql#> .

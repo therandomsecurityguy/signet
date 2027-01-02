@@ -100,7 +100,9 @@ Errors are structured:
   `sparql:coalesce`, unbound-aware `bound`/`logical-and`/`logical-or`; safety
   errors never swallowed; `sparql:regex`/`sparql:replace`, nondeterministic
   `now`/`rand`/`uuid`/`struuid`/`bnode`, and RDF 1.2 term/direction functions
-  refused) with depth 16, exact-term matching, 1024-node
+  refused; scalar args/results capped at 1,000,000 UTF-8 bytes, numeric
+  literals/results at 4,096 characters, scalar work budget-charged per KiB)
+  with depth 16, exact-term matching, 1024-node
   result/traversal/aggregate/sequence bounds, a
   16384-step per-evaluation budget, and a 65536-step cumulative per-validation
   budget across top-level expressions. `nodesMatching` triple scans,
