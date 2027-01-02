@@ -623,10 +623,11 @@ cosignature lines; per-checkpoint history arrays omit the raw `signed_note`
 and per-signature arrays to bound response size. Same-body checkpoint
 resubmissions preserve existing signed-note cosignature lines (raw note subsets
 are merged with missing prior cosignature lines) and carry forward prior valid
-detached witness attestations (reusing their immutable CAS artifacts); exact
-identical same-body replays, including consistency-proof replays, are
-idempotent and return the current checkpoint. Quorum-drift disagreements are
-evaluated only across tree-size growth. For
+detached witness attestations (reusing their immutable CAS artifacts);
+identical same-body replays are idempotent and return the current checkpoint
+(consistency proofs are validated on tree-size growth; equal-size replays do
+not revalidate supplied proofs). Quorum-drift disagreements are evaluated only
+across tree-size growth. For
 Ed25519 trusted keys, signed notes must carry a signature whose 4-byte key
 hint is the **name-bound spec key hash**
 (`bigendian32(SHA256(origin + "\n" + 0x01||pubkey))[:4]`); submissions that

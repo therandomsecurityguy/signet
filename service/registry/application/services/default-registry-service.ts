@@ -3747,6 +3747,12 @@ export class DefaultRegistryService implements RegistryService {
       }
       if (mergedLines.length > incomingLines.length) {
         const mergedSignedNote = `${incomingCheckpoint.checkpoint_body}\n${mergedLines.join('\n')}\n`;
+        if (mergedSignedNote.length > 40_000) {
+          throw new RegistryCoreError(
+            'TRANSPARENCY_CHECKPOINT_INVALID',
+            'Merged same-body signed note exceeds the maximum size.',
+          );
+        }
         const merged = normalizeCheckpointSubmission({ signed_note: mergedSignedNote });
         if (
           merged.note_format !== 'raw_signed_note' ||
