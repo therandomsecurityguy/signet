@@ -1111,12 +1111,16 @@ Ontology packages come in two authoring formats:
     (lowered to union equivalence + pairwise disjointness), plus imported
     individual IRI resolution. Bounded individual reasoning closes
     sameAs groups, assertions, property characteristics/chains, `objectHasValue`/
-    `oneOf` consequences, domain/range/universals, functional/cardinality merges,
-    existential/data restrictions, and class keys, failing closed with
-    `OWL_INDIVIDUAL_INCONSISTENT`; individual limits are 512 individuals,
-    8,192 assertions/edges/pairs, 256 class keys, 16 key properties, and 64
-    rounds. Canonical projection/writer/drift include individuals, assertions,
-    pairs, class keys, and `objectHasValue`/`oneOf` expressions.
+    `oneOf` consequences (including reverse `some`/data/`hasSelf`/minimum
+    cardinality equivalences and class-level `oneOf` subset/intersection
+    satisfiability), domain/range/universals (including qualified `hasValue`
+    maxima and inferred target types at class level), batched
+    functional/cardinality/key merges, existential/data restrictions, and class
+    keys, failing closed with `OWL_INDIVIDUAL_INCONSISTENT`; individual limits
+    are 512 individuals, 8,192 assertions/edges/pairs, 256 class keys, 16 key
+    properties, and 1,024 rounds. Canonical projection/writer/drift include
+    individuals, assertions, pairs, class keys, and `objectHasValue`/`oneOf`
+    expressions.
   All profiles refuse everything outside their subset (`docs/owl-profiles.md`
   refusal matrix); imports may only target packages whose profile rank is ≤
   the root (`ONTOLOGY_IMPORT_PROFILE_MISMATCH` otherwise). Registration fails

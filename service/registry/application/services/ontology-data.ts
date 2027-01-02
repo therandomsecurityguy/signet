@@ -9,6 +9,21 @@
  * every other datatype are refused fail-closed.
  */
 
+export function isWellFormedUnicode(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (index + 1 >= value.length) return false;
+      const next = value.charCodeAt(index + 1);
+      if (next < 0xdc00 || next > 0xdfff) return false;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export const XSD_STRING_DATATYPE = 'http://www.w3.org/2001/XMLSchema#string';
 export const XSD_BOOLEAN_DATATYPE = 'http://www.w3.org/2001/XMLSchema#boolean';
 export const XSD_INTEGER_DATATYPE = 'http://www.w3.org/2001/XMLSchema#integer';

@@ -90,6 +90,7 @@ import {
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
 import {
+  isWellFormedUnicode,
   normalizeOntologyDataLiteral,
   requireOntologyDataDatatype,
   OntologyDataError,
@@ -370,6 +371,9 @@ export function ontologyDocumentFromProjected(
     object_property_assertions: projected.object_property_assertions ?? [],
     data_property_assertions: projected.data_property_assertions ?? [],
     class_keys: projected.class_keys ?? [],
+    ...(projected.individual_iri_by_id
+      ? { individual_iri_by_id: projected.individual_iri_by_id }
+      : {}),
   };
 }
 
@@ -662,7 +666,7 @@ function parseOwlOntologyTurtleV1(store: Store): ProjectedOwlOntology {
       overrideQuad && overrideQuad.object.termType === 'Literal'
         ? overrideQuad.object.value
         : owlConceptLocalName(iri);
-    if (!id) {
+    if (!id || !isWellFormedUnicode(id)) {
       throw new OwlOntologyError(
         `Cannot derive a concept id from ${iri}; add an explicit ${CONCEPT_ID} literal.`,
       );
@@ -828,6 +832,11 @@ class OwlV2ParserContext {
       }
     }
     if (this.allowIndividuals && this.allowExternalResolution) {
+      const localIndividualIdToIri = new Map<string, string>();
+      for (const [iri, id] of this.individualIdByIri) {
+        localIndividualIdToIri.set(id, iri);
+      }
+      const importedIndividualIdToIri = new Map<string, string>();
       for (const [iri, id] of this.importedIndividualIdByIri) {
         if (this.idByIri.has(iri) || this.propertyIdByIri.has(iri)) {
           throw v2Error(
@@ -835,8 +844,28 @@ class OwlV2ParserContext {
             `Imported individual IRI ${iri} conflicts with a local class or property IRI.`,
           );
         }
-        if (this.individualIdByIri.has(iri)) continue;
-        void id;
+        const existingIri = importedIndividualIdToIri.get(id);
+        if (existingIri !== undefined && existingIri !== iri) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Imported individual id ${id} maps to conflicting IRIs ${existingIri} and ${iri}.`,
+          );
+        }
+        importedIndividualIdToIri.set(id, iri);
+        const localIriForId = localIndividualIdToIri.get(id);
+        if (localIriForId !== undefined && localIriForId !== iri) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Individual id ${id} maps to conflicting local and imported IRIs ${localIriForId} and ${iri}.`,
+          );
+        }
+        const localIdForIri = this.individualIdByIri.get(iri);
+        if (localIdForIri !== undefined && localIdForIri !== id) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Individual IRI ${iri} maps to conflicting local and imported ids ${localIdForIri} and ${id}.`,
+          );
+        }
       }
     }
   }
@@ -2633,7 +2662,7 @@ function parseOwlOntologyTurtleV2(
       overrideQuad && overrideQuad.object.termType === 'Literal'
         ? overrideQuad.object.value
         : owlConceptLocalName(iri);
-    if (!id || id.trim().length === 0) {
+    if (!id || id.trim().length === 0 || !isWellFormedUnicode(id)) {
       throw v2Error(
         'OWL_CONCEPT_ID_INVALID',
         `Cannot derive a concept id from ${iri}; add an explicit ${CONCEPT_ID} literal.`,
@@ -2677,7 +2706,7 @@ function parseOwlOntologyTurtleV2(
       overrideQuad && overrideQuad.object.termType === 'Literal'
         ? overrideQuad.object.value
         : owlConceptLocalName(iri);
-    if (!id || id.trim().length === 0) {
+    if (!id || id.trim().length === 0 || !isWellFormedUnicode(id)) {
       throw v2Error(
         'OWL_PROPERTY_ID_INVALID',
         `Cannot derive a property id from ${iri}; add an explicit ${PROPERTY_ID} literal.`,
@@ -2722,7 +2751,12 @@ function parseOwlOntologyTurtleV2(
         overrideQuad && overrideQuad.object.termType === 'Literal'
           ? overrideQuad.object.value
           : owlConceptLocalName(iri);
-      if (!id || id.trim().length === 0 || /[\x00-\x1f\x7f]/.test(id)) {
+      if (
+        !id ||
+        id.trim().length === 0 ||
+        /[\x00-\x1f\x7f]/.test(id) ||
+        !isWellFormedUnicode(id)
+      ) {
         throw v2Error(
           'OWL_INDIVIDUAL_ID_INVALID',
           `Cannot derive an individual id from ${iri}; add an explicit ${INDIVIDUAL_ID} literal.`,
@@ -2755,12 +2789,28 @@ function parseOwlOntologyTurtleV2(
           );
         }
       }
+      const importedIdToIri = new Map<string, string>();
       for (const [iri, importedId] of importedIndividualIriMap) {
+        const existingImportedIri = importedIdToIri.get(importedId);
+        if (existingImportedIri !== undefined && existingImportedIri !== iri) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Imported individual id ${importedId} maps to conflicting IRIs ${existingImportedIri} and ${iri}.`,
+          );
+        }
+        importedIdToIri.set(importedId, iri);
         const localId = individualIdByIri.get(iri);
         if (localId !== undefined && localId !== importedId) {
           throw v2Error(
             'OWL_IMPORT_IRI_CONFLICT',
             `Individual IRI ${iri} maps to conflicting local and imported ids ${localId} and ${importedId}.`,
+          );
+        }
+        const localIriForId = individualIriById.get(importedId);
+        if (localIriForId !== undefined && localIriForId !== iri) {
+          throw v2Error(
+            'OWL_IMPORT_IRI_CONFLICT',
+            `Individual id ${importedId} maps to conflicting local and imported IRIs ${localIriForId} and ${iri}.`,
           );
         }
       }
@@ -2886,6 +2936,7 @@ function parseOwlOntologyTurtleV2(
   const objectAssertionMap = new Map<string, OntologyObjectAssertion>();
   const dataAssertionMap = new Map<string, OntologyDataAssertion>();
   const classKeyMap = new Map<string, OntologyClassKey>();
+  let disjointUnionAxiomCount = 0;
   for (const blank of [...allDifferentBlankSubjects].sort(compareText)) {
     const quads = ctx.subjectQuads({ termType: 'BlankNode', value: blank });
     let membersTerm: Term | null = null;
@@ -2936,22 +2987,33 @@ function parseOwlOntologyTurtleV2(
         'owl:AllDifferent members must list at least two declared individuals.',
       );
     }
-    const pairCount = (members.length * (members.length - 1)) / 2;
-    if (individualDifferentFromByKey.size + pairCount > ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS) {
+    const newPairs = new Map<string, [string, string]>();
+    for (let leftIndex = 0; leftIndex < members.length; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < members.length; rightIndex += 1) {
+        const left = members[leftIndex]!;
+        const right = members[rightIndex]!;
+        const pair: [string, string] = left < right ? [left, right] : [right, left];
+        const key = JSON.stringify(pair);
+        if (individualDifferentFromByKey.has(key)) continue;
+        newPairs.set(key, pair);
+      }
+    }
+    if (
+      individualDifferentFromByKey.size + newPairs.size >
+      ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS
+    ) {
       throw v2Error(
         'OWL_LIMIT_EXCEEDED',
         `owl:AllDifferent expansion exceeds the individual assertion limit of ${ONTOLOGY_MAX_INDIVIDUAL_ASSERTIONS}.`,
       );
     }
-    for (let leftIndex = 0; leftIndex < members.length; leftIndex += 1) {
-      for (let rightIndex = leftIndex + 1; rightIndex < members.length; rightIndex += 1) {
-        pushIndividualPair(
-          individualDifferentFromByKey,
-          members[leftIndex]!,
-          members[rightIndex]!,
-          'owl:differentFrom',
-        );
-      }
+    for (const pair of newPairs.values()) {
+      pushIndividualPair(
+        individualDifferentFromByKey,
+        pair[0],
+        pair[1],
+        'owl:differentFrom',
+      );
     }
   }
 
@@ -3209,6 +3271,13 @@ function parseOwlOntologyTurtleV2(
         });
         ctx.consume(quad);
       } else if (predicate === OWL_DISJOINT_UNION_OF && supportsIndividuals) {
+        disjointUnionAxiomCount += 1;
+        if (disjointUnionAxiomCount > ONTOLOGY_MAX_CLASS_KEYS) {
+          throw v2Error(
+            'OWL_LIMIT_EXCEEDED',
+            `Ontology exceeds the disjoint-union axiom limit of ${ONTOLOGY_MAX_CLASS_KEYS}.`,
+          );
+        }
         const members = ctx.parseRdfClassList(quad.object, OWL_DISJOINT_UNION_OF);
         const unique = [...new Set(members)].sort(compareText);
         if (

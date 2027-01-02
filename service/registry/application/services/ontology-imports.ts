@@ -42,6 +42,10 @@ export const ONTOLOGY_IMPORT_URN_PREFIX = 'urn:sg:ontology-import:';
 export const ONTOLOGY_MAX_DIRECT_IMPORTS = 16;
 export const ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES = 32;
 export const ONTOLOGY_MAX_IMPORT_DEPTH = 8;
+const ONTOLOGY_IMPORT_MAX_INDIVIDUALS = 512;
+const ONTOLOGY_IMPORT_MAX_INDIVIDUAL_PAIRS = 8192;
+const ONTOLOGY_IMPORT_MAX_INDIVIDUAL_ASSERTIONS = 8192;
+const ONTOLOGY_IMPORT_MAX_CLASS_KEYS = 256;
 
 export type OntologyImportRef = {
   ontology_version: string;
@@ -480,6 +484,7 @@ export function mergeImportedOntologyDocuments(input: {
     data_property_assertions?: OntologyDataAssertion[];
     class_keys?: OntologyClassKey[];
     disjoint_unions?: OntologyDisjointUnion[];
+    individual_iri_by_id?: Record<string, string>;
   } = {};
   if (supportsIndividuals) {
     const individualMap = new Map<string, Set<string>>();
@@ -489,6 +494,7 @@ export function mergeImportedOntologyDocuments(input: {
     const dataAssertionMap = new Map<string, OntologyDataAssertion>();
     const classKeyMap = new Map<string, OntologyClassKey>();
     const disjointUnionMap = new Map<string, OntologyDisjointUnion>();
+    const individualIriMap = new Map<string, string>();
     const addPair = (
       target: Map<string, [string, string]>,
       left: string,
@@ -498,6 +504,16 @@ export function mergeImportedOntologyDocuments(input: {
       target.set(JSON.stringify(pair), pair);
     };
     for (const document of documents) {
+      for (const [id, iri] of Object.entries(document.individual_iri_by_id ?? {})) {
+        const existingIri = individualIriMap.get(id);
+        if (existingIri !== undefined && existingIri !== iri) {
+          throw new OntologyImportMergeError(
+            'ONTOLOGY_IMPORT_IRI_CONFLICT',
+            `Imported ontology packages map individual id ${id} to conflicting IRIs ${existingIri} and ${iri}.`,
+          );
+        }
+        individualIriMap.set(id, iri);
+      }
       for (const individual of document.individuals ?? []) {
         const types = individualMap.get(individual.id) ?? new Set<string>();
         for (const type of individual.types ?? []) types.add(type);
@@ -536,6 +552,45 @@ export function mergeImportedOntologyDocuments(input: {
         );
       }
     }
+    if (individualMap.size > ONTOLOGY_IMPORT_MAX_INDIVIDUALS) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the individual limit of ${ONTOLOGY_IMPORT_MAX_INDIVIDUALS}.`,
+      );
+    }
+    if (sameAsMap.size > ONTOLOGY_IMPORT_MAX_INDIVIDUAL_PAIRS) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the sameAs pair limit of ${ONTOLOGY_IMPORT_MAX_INDIVIDUAL_PAIRS}.`,
+      );
+    }
+    if (differentFromMap.size > ONTOLOGY_IMPORT_MAX_INDIVIDUAL_PAIRS) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the differentFrom pair limit of ${ONTOLOGY_IMPORT_MAX_INDIVIDUAL_PAIRS}.`,
+      );
+    }
+    if (
+      objectAssertionMap.size + dataAssertionMap.size >
+      ONTOLOGY_IMPORT_MAX_INDIVIDUAL_ASSERTIONS
+    ) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the individual assertion limit of ${ONTOLOGY_IMPORT_MAX_INDIVIDUAL_ASSERTIONS}.`,
+      );
+    }
+    if (classKeyMap.size > ONTOLOGY_IMPORT_MAX_CLASS_KEYS) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the class key limit of ${ONTOLOGY_IMPORT_MAX_CLASS_KEYS}.`,
+      );
+    }
+    if (disjointUnionMap.size > ONTOLOGY_IMPORT_MAX_CLASS_KEYS) {
+      throw new OntologyImportMergeError(
+        'OWL_LIMIT_EXCEEDED',
+        `Merged ontology exceeds the disjoint union axiom limit of ${ONTOLOGY_IMPORT_MAX_CLASS_KEYS}.`,
+      );
+    }
     individualFields = {
       individuals: [...individualMap.entries()]
         .sort(([left], [right]) => sortText(left, right))
@@ -563,6 +618,15 @@ export function mergeImportedOntologyDocuments(input: {
             disjoint_unions: [...disjointUnionMap.entries()]
               .sort(([left], [right]) => sortText(left, right))
               .map(([, union]) => union),
+          }
+        : {}),
+      ...(individualIriMap.size > 0
+        ? {
+            individual_iri_by_id: Object.fromEntries(
+              [...individualIriMap.entries()].sort(([left], [right]) =>
+                sortText(left, right),
+              ),
+            ),
           }
         : {}),
     };

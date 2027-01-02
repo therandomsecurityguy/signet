@@ -551,7 +551,7 @@ constructs**:
   `ONTOLOGY_IMPORT_PROFILE_MISMATCH`).
 - Bounds: 512 individuals, 8,192 total object + data property assertions,
   8,192 individual edges, 8,192 `sameAs` pairs and 8,192 `differentFrom` pairs,
-  256 class-key axioms, 16 key properties per class, 64 individual closure
+  256 class-key axioms, 16 key properties per class, 1024 individual closure
   rounds, and 8,192 materialized data facts per individual (and the existing
   reasoning step, expression, nested-expression, and class/property limits
   apply).
@@ -565,8 +565,16 @@ constructs**:
   `objectHasValue`/`oneOf`/existential restrictions interact with individual
   groups (including reverse equivalence inference for matching
   `objectHasValue` edges and `oneOf` member typing/membership constraints);
-  functional and inverse-functional properties force compatible witness
-  merges and fail on incompatible/different values; min/max/exact and
+  reverse equivalence inference is applied to matching restriction `some`
+  (object/data), data `hasValue`, `hasSelf`, and minimum cardinality facts
+  (open-world conservative rules only; exact/max reachability is not guessed);
+  class-level satisfiability lowers `oneOf` subset subsumption/equivalence and
+  detects empty enumeration intersections, and class-level `objectHasValue`
+  checks include qualified maximum cardinalities and domain/range-inferred
+  target individual types; functional, inverse-functional, cardinality,
+  `oneOf`, and key-forced merges are batched per round with compatibility and
+  explicit-difference re-checks, and fail on incompatible/different values;
+  min/max/exact and
   qualified cardinality bounds apply conservative forced-distinct checks
   (max-1 forced merging and compatible-witness typing) without assuming unique
   names; object and data existential restrictions check empty roles,
@@ -638,7 +646,7 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_LIST_INVALID` / `OWL_LIST_CYCLE` | Malformed or cyclic RDF lists |
 | `OWL_AXIOM_UNSUPPORTED` | Any other statement on concepts, headers, expressions, or lists |
 | `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, 4096 derived property facts, property chain length 8, 256 property-chain axioms, 50,000 property-disjoint pairs, cardinality value 100, data literal length 1000 characters, 512 individuals, 8192 individual assertions, 8192 individual edges/pairs, 256 class keys, or 16 key properties (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/edge/round/reasoning budget overflow) |
-| `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds, 64 individual closure/outer rounds, 2,000,000 reasoning steps, 8192 materialized data facts per class/individual, or 8192 individual edges |
+| `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds, 1024 individual closure/outer rounds, 2,000,000 reasoning steps, 8192 materialized data facts per class/individual, or 8192 individual edges |
 | `OWL_ONTOLOGY_UNSATISFIABLE` | Any declared class is unsatisfiable under normalized semantics (registration fail-closed) |
 
 Deferred deliberately: annotation properties, datatypes outside the bounded

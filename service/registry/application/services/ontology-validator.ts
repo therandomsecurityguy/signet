@@ -63,6 +63,7 @@ import {
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
 import {
+  isWellFormedUnicode,
   normalizeOntologyDataLiteral,
   OntologyDataError,
   requireOntologyDataDatatype,
@@ -238,6 +239,8 @@ export type OntologyDocument = {
   class_keys?: OntologyClassKey[];
   /** Profile v12+: named-class disjoint-union axioms (lowered during parsing). */
   disjoint_unions?: OntologyDisjointUnion[];
+  /** Profile v12 internal: authored individual id -> source IRI (not semantic). */
+  individual_iri_by_id?: Record<string, string>;
 };
 
 export class OntologyDocumentError extends Error {
@@ -314,6 +317,35 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     record['equivalences'] !== undefined || record['subclass_expressions'] !== undefined;
   const hasPropertyFields = record['properties'] !== undefined;
   const supportsClassExpressions = ontologyProfileSupportsClassExpressions(profile);
+  const supportsIndividuals = ontologyProfileSupportsIndividuals(profile);
+  if (!supportsIndividuals) {
+    for (const field of [
+      'individuals',
+      'individual_same_as',
+      'individual_different_from',
+      'object_property_assertions',
+      'data_property_assertions',
+    ] as const) {
+      if (record[field] !== undefined) {
+        throw new OntologyDocumentError(
+          `Ontology document ${field} requires reasoning_profile "signet-owl-profile-v12" or later.`,
+          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
+        );
+      }
+    }
+    if (record['class_keys'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document class_keys requires reasoning_profile "signet-owl-profile-v12" or later.',
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+      );
+    }
+    if (record['disjoint_unions'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document disjoint_unions requires reasoning_profile "signet-owl-profile-v12" or later.',
+        'OWL_DISJOINT_UNION_UNSUPPORTED',
+      );
+    }
+  }
   if (!supportsClassExpressions) {
     if (hasV2Fields) {
       throw new OntologyDocumentError(
@@ -345,35 +377,6 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   const propertyKinds = new Map<string, OntologyPropertyKind>(
     properties.map((property) => [property.id, property.kind === 'data' ? 'data' : 'object']),
   );
-  const supportsIndividuals = ontologyProfileSupportsIndividuals(profile);
-  if (!supportsIndividuals) {
-    for (const field of [
-      'individuals',
-      'individual_same_as',
-      'individual_different_from',
-      'object_property_assertions',
-      'data_property_assertions',
-    ] as const) {
-      if (record[field] !== undefined) {
-        throw new OntologyDocumentError(
-          `Ontology document ${field} requires reasoning_profile "signet-owl-profile-v12" or later.`,
-          'OWL_INDIVIDUAL_AXIOM_UNSUPPORTED',
-        );
-      }
-    }
-    if (record['class_keys'] !== undefined) {
-      throw new OntologyDocumentError(
-        'Ontology document class_keys requires reasoning_profile "signet-owl-profile-v12" or later.',
-        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
-      );
-    }
-    if (record['disjoint_unions'] !== undefined) {
-      throw new OntologyDocumentError(
-        'Ontology document disjoint_unions requires reasoning_profile "signet-owl-profile-v12" or later.',
-        'OWL_DISJOINT_UNION_UNSUPPORTED',
-      );
-    }
-  }
   const individuals = supportsIndividuals
     ? parseIndividuals(record['individuals'], ids)
     : [];
@@ -574,7 +577,12 @@ function parseProperties(
     }
     const record = entry as Record<string, unknown>;
     const id = record['id'];
-    if (typeof id !== 'string' || id.length === 0 || /[\x00-\x1f\x7f]/.test(id)) {
+    if (
+      typeof id !== 'string' ||
+      id.length === 0 ||
+      /[\x00-\x1f\x7f]/.test(id) ||
+      !isWellFormedUnicode(id)
+    ) {
       throw new OntologyDocumentError(`Property at index ${index} requires a non-empty string id.`);
     }
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
@@ -899,7 +907,8 @@ function parseIndividuals(
     if (
       typeof id !== 'string' ||
       id.trim().length === 0 ||
-      /[\x00-\x1f\x7f]/.test(id)
+      /[\x00-\x1f\x7f]/.test(id) ||
+      !isWellFormedUnicode(id)
     ) {
       throw new OntologyDocumentError(
         `Individual at index ${index} requires a non-empty string id.`,
@@ -1776,7 +1785,7 @@ function parseConcept(
   }
   const record = raw as Record<string, unknown>;
   const id = record['id'];
-  if (typeof id !== 'string' || id.length === 0) {
+  if (typeof id !== 'string' || id.length === 0 || !isWellFormedUnicode(id)) {
     throw new OntologyDocumentError(`Concept at index ${index} requires a non-empty string id.`);
   }
   const parents = record['parents'];

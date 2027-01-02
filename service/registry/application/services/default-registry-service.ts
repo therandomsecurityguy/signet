@@ -2091,6 +2091,17 @@ export class DefaultRegistryService implements RegistryService {
       { kind: 'property' as const, map: targetPropertyIdByIri, source: sourcePropertyIdByIri },
       { kind: 'individual' as const, map: targetIndividualIdByIri, source: sourceIndividualIdByIri },
     ];
+    const individualIdToIri = new Map<string, string>();
+    for (const [iri, id] of targetIndividualIdByIri) {
+      const existingIri = individualIdToIri.get(id);
+      if (existingIri !== undefined && existingIri !== iri) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps individual id ${id} to conflicting IRIs ${existingIri} and ${iri}.`,
+        );
+      }
+      individualIdToIri.set(id, iri);
+    }
     for (const { kind, map, source } of targetKinds) {
       for (const [iri, id] of source) {
         for (const other of targetKinds) {
@@ -2108,6 +2119,16 @@ export class DefaultRegistryService implements RegistryService {
             'ONTOLOGY_PACKAGE_INVALID',
             `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} IRI ${iri} to conflicting ids ${existing} and ${id}.`,
           );
+        }
+        if (kind === 'individual') {
+          const existingIdIri = individualIdToIri.get(id);
+          if (existingIdIri !== undefined && existingIdIri !== iri) {
+            throw new RegistryCoreError(
+              'ONTOLOGY_PACKAGE_INVALID',
+              `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps individual id ${id} to conflicting IRIs ${existingIdIri} and ${iri}.`,
+            );
+          }
+          individualIdToIri.set(id, iri);
         }
         map.set(iri, id);
       }
