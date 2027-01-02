@@ -569,8 +569,9 @@ constructs**:
   closure constraint indexes, cached per-axiom object/data cardinality
   expansion shared across descendants, and contributing-owner-signature-shared
   universal/existential target/datatype and inherited-fact caches (including
-  data restriction propagation and late universal indexes shared by
-  fact-array identity) with indexed deduplication avoid quadratic
+  data restriction propagation, deduplicated qualified-cardinality existential
+  contribution seeding, and late universal indexes shared by fact-array
+  identity) with indexed deduplication avoid quadratic
   rescanning/re-expansion and charge the bounded reasoning-step budget per
   logical rule application):
   `sameAs` union-find equivalence groups with transitive closure,

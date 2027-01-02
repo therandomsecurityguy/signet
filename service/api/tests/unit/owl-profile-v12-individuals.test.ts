@@ -1385,6 +1385,43 @@ ex:ontology a owl:Ontology . ex:a a owl:Class . ex:i a owl:NamedIndividual .`,
     ).toThrow();
   });
 
+  it('caches qualified-cardinality existential propagation across descendants', () => {
+    const superProperties = Array.from({ length: 300 }, (_, index) => `QS${index}`);
+    const properties: Array<{ id: string; super_properties?: string[] }> = [
+      { id: 'QP0', super_properties: superProperties },
+      ...superProperties.map((id) => ({ id })),
+    ];
+    const targets = Array.from({ length: 20 }, (_, index) => `QT${index}`);
+    const concepts: Array<{ id: string; parents?: string[] }> = [
+      ...targets.map((id) => ({ id })),
+      { id: 'QD' },
+      ...Array.from({ length: 60 }, (_, index) => ({
+        id: `QC${index}`,
+        parents: ['QD'],
+      })),
+    ];
+    const exprs = targets.map((target) => ({
+      class_id: 'QD',
+      expression: {
+        type: 'cardinality' as const,
+        property: 'QP0',
+        kind: 'exact' as const,
+        value: 1,
+        target,
+      },
+    }));
+    const normalized = normalizeOntologyDocument({
+      kind: 'skill_area',
+      reasoning_profile: 'signet-owl-profile-v12',
+      concepts,
+      disjoint: [],
+      properties,
+      subclass_expressions: exprs,
+      individuals: [{ id: 'qi', types: ['QC0'] }],
+    });
+    expect(normalized.unsatisfiable_classes).toEqual([]);
+  });
+
   it('handles open-world oneOf/min-cardinality/exact semantics and inferred hasValue types', () => {
     // Non-different oneOf enumerations may denote the same individual.
     const oneOfCompatible = normalizeOntologyDocument(

@@ -3701,7 +3701,10 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             cardinalityFacts.set(id, factsForClass);
             let contributions = cardinalityExistentialBySignature.get(signature);
             if (!contributions) {
-              contributions = [];
+              const mergedContributions = new Map<
+                string,
+                { property: string; target: string }
+              >();
               for (const fact of factsForClass) {
                 if (
                   (fact.kind !== 'min' && fact.kind !== 'exact') ||
@@ -3711,14 +3714,24 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                   continue;
                 }
                 for (const propagated of roleSuperClosure.get(fact.role) ?? [fact.role]) {
-                  contributions.push({ property: propagated, target: fact.target });
+                  chargeStep();
+                  const key = JSON.stringify([propagated, fact.target]);
+                  if (!mergedContributions.has(key)) {
+                    mergedContributions.set(key, {
+                      property: propagated,
+                      target: fact.target,
+                    });
+                  }
                 }
               }
+              contributions = [...mergedContributions.values()].sort(
+                (left, right) =>
+                  compareText(left.property, right.property) ||
+                  compareText(left.target, right.target),
+              );
               cardinalityExistentialBySignature.set(signature, contributions);
             }
-            for (const contribution of contributions) {
-              addFact(existential, id, contribution.property, contribution.target);
-            }
+            seedExistentialFacts(id, contributions);
           }
         }
       }
