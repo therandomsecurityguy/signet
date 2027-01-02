@@ -31519,15 +31519,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -31792,15 +31783,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -34010,15 +33992,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -34581,15 +34554,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -35760,15 +35724,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -36209,15 +36164,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -36482,15 +36428,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -36923,15 +36860,6 @@
                           },
                           "signature_count": {
                             "type": "number"
-                          },
-                          "signed_note": {
-                            "type": "string"
-                          },
-                          "signed_note_signer": {
-                            "type": "string"
-                          },
-                          "signed_note_key_hint": {
-                            "type": "string"
                           }
                         },
                         "required": [

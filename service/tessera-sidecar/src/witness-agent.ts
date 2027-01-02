@@ -78,6 +78,12 @@ function requireSafeString(value: unknown, max: number, label: string): string {
   return value;
 }
 
+function requireWitnessId(value: unknown, label = 'witness id'): string {
+  const witnessId = requireSafeString(value, 500, label);
+  if (/\s/.test(witnessId)) throw new Error(`invalid witness agent ${label}`);
+  return witnessId;
+}
+
 function requirePositiveInt(value: unknown, max: number, label: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > max) {
     throw new Error(`witness agent ${label} must be between 1 and ${max}`);
@@ -142,6 +148,32 @@ function normalizeGossipTargets(
   return targetsByLog;
 }
 
+function normalizeAlgorithm(value: unknown): 'ed25519' | 'ecdsa-p256-sha256' {
+  if (value === undefined) return 'ed25519';
+  if (value !== 'ed25519' && value !== 'ecdsa-p256-sha256') {
+    throw new Error('witness agent algorithm must be ed25519 or ecdsa-p256-sha256');
+  }
+  return value;
+}
+
+function assertSigningKeyMatchesAlgorithm(
+  key: KeyObject,
+  algorithm: 'ed25519' | 'ecdsa-p256-sha256',
+): void {
+  if (algorithm === 'ed25519') {
+    if (key.asymmetricKeyType !== 'ed25519') {
+      throw new Error('witness agent private key does not match ed25519');
+    }
+  } else if (
+    key.asymmetricKeyType !== 'ec' ||
+    key.asymmetricKeyDetails?.namedCurve !== 'prime256v1'
+  ) {
+    throw new Error('witness agent private key does not match ecdsa-p256-sha256');
+  }
+  // Ensure the key is usable for public-key derivation during note signing.
+  createPublicKey(key);
+}
+
 function loadSigningKey(input: {
   privateKeyPem: string;
   algorithm: 'ed25519' | 'ecdsa-p256-sha256';
@@ -155,16 +187,7 @@ function loadSigningKey(input: {
     throw new Error('witness agent private key must be a PEM private key');
   }
   const key = createPrivateKey(input.privateKeyPem);
-  if (input.algorithm === 'ed25519') {
-    if (key.asymmetricKeyType !== 'ed25519') {
-      throw new Error('witness agent private key does not match ed25519');
-    }
-  } else if (
-    key.asymmetricKeyType !== 'ec' ||
-    key.asymmetricKeyDetails?.namedCurve !== 'prime256v1'
-  ) {
-    throw new Error('witness agent private key does not match ecdsa-p256-sha256');
-  }
+  assertSigningKeyMatchesAlgorithm(key, input.algorithm);
   return key;
 }
 
@@ -187,6 +210,15 @@ export function buildWitnessCosignatureSignedNote(input: {
   ) {
     throw new Error('witness agent signed note is missing or too large');
   }
+  if (typeof input.checkpointBody !== 'string' || input.checkpointBody.length < 1) {
+    throw new Error('witness agent checkpoint body is missing');
+  }
+  const witnessId = requireWitnessId(input.witnessId);
+  const algorithm = normalizeAlgorithm(input.algorithm);
+  if (algorithm !== input.algorithm) {
+    throw new Error('witness agent algorithm must be ed25519 or ecdsa-p256-sha256');
+  }
+  assertSigningKeyMatchesAlgorithm(input.privateKey, algorithm);
   const normalized = input.signedNote.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const separatorIndex = normalized.indexOf('\n\n');
   if (separatorIndex <= 0) {
@@ -201,16 +233,28 @@ export function buildWitnessCosignatureSignedNote(input: {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-  if (
-    signatureLines.length === 0 ||
-    signatureLines.some((line) => !/^(?:\u2014|-)\s+\S+\s+[A-Za-z0-9+/=]+$/u.test(line))
-  ) {
+  if (signatureLines.length === 0) {
     throw new Error('witness agent signed note signature lines are malformed');
+  }
+  for (const line of signatureLines) {
+    const match = /^(?:\u2014|-)\s+(.+?)\s+([A-Za-z0-9+/=]+)$/u.exec(line);
+    if (!match) {
+      throw new Error('witness agent signed note signature lines are malformed');
+    }
+    const signer = match[1]?.trim() ?? '';
+    const blobText = match[2] ?? '';
+    const blob = Buffer.from(blobText, 'base64');
+    if (!signer || blob.length <= 4) {
+      throw new Error('witness agent signed note signature lines are malformed');
+    }
+    if (signer === witnessId) {
+      throw new Error('witness agent signed note already contains a signature line for the configured witness');
+    }
   }
   const noteBodyBytes = Buffer.from(noteBody, 'utf8');
   let hint: Buffer;
   let signature: Buffer;
-  if (input.algorithm === 'ed25519') {
+  if (algorithm === 'ed25519') {
     const publicDer = createPublicKey(input.privateKey).export({
       type: 'spki',
       format: 'der',
@@ -237,7 +281,7 @@ export function buildWitnessCosignatureSignedNote(input: {
     hint = createHash('sha256').update(publicDer).digest().subarray(0, 4);
     signature = signBytes('sha256', noteBodyBytes, input.privateKey);
   }
-  const signatureLine = `\u2014 ${input.witnessId} ${Buffer.concat([hint, signature]).toString('base64')}`;
+  const signatureLine = `\u2014 ${witnessId} ${Buffer.concat([hint, signature]).toString('base64')}`;
   const base = normalized.endsWith('\n') ? normalized : `${normalized}\n`;
   const cosigned = `${base}${signatureLine}\n`;
   if (cosigned.length > 40_000) {
@@ -264,12 +308,8 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
     throw new Error('invalid witness agent registry API origin');
   }
   const apiToken = requireSafeString(input.apiToken, 4096, 'API token');
-  const witnessId = requireSafeString(input.witnessId, 500, 'witness id');
-  if (/\s/.test(witnessId)) throw new Error('invalid witness agent witness id');
-  const algorithm = input.algorithm ?? 'ed25519';
-  if (algorithm !== 'ed25519' && algorithm !== 'ecdsa-p256-sha256') {
-    throw new Error('witness agent algorithm must be ed25519 or ecdsa-p256-sha256');
-  }
+  const witnessId = requireWitnessId(input.witnessId);
+  const algorithm = normalizeAlgorithm(input.algorithm);
   const signatureMode = normalizeSignatureMode(input.signatureMode);
   const maxSubmissions = requirePositiveInt(
     input.maxSubmissions ?? 32,
@@ -397,9 +437,39 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
         });
         continue;
       }
-      const alreadyWitnessed = witnessChecks.some(
-        (check) => check['witness_id'] === witnessId && check['verification_status'] === 'verified',
-      );
+      const ownWitnessCheck = witnessChecks.find((check) => check['witness_id'] === witnessId);
+      if (!ownWitnessCheck) {
+        results.push({
+          logId,
+          status: 'failed',
+          detail: 'witness is not attached to the transparency log',
+          treeSize,
+        });
+        continue;
+      }
+      if (
+        ownWitnessCheck['trusted_witness_resolved'] !== true ||
+        ownWitnessCheck['trusted_key_resolved'] !== true
+      ) {
+        results.push({
+          logId,
+          status: 'failed',
+          detail: 'witness is not currently trusted or its trusted key is unavailable',
+          treeSize,
+        });
+        continue;
+      }
+      const ownVerificationStatus = ownWitnessCheck['verification_status'];
+      if (ownVerificationStatus !== 'verified' && ownVerificationStatus !== 'cryptographic_failure') {
+        results.push({
+          logId,
+          status: 'failed',
+          detail: `witness verification status is ${String(ownVerificationStatus)}`,
+          treeSize,
+        });
+        continue;
+      }
+      const alreadyWitnessed = ownVerificationStatus === 'verified';
       let resultStatus: WitnessAgentResult['status'];
       let resultDetail: string;
       if (alreadyWitnessed) {
@@ -476,7 +546,7 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
             },
             body: JSON.stringify(submissionBody),
           },
-          { timeoutMs, retries: 1 },
+          { timeoutMs, retries: 0 },
           fetchImpl,
         );
         if (!submit.ok) {
@@ -501,6 +571,92 @@ export async function runWitnessAgent(input: WitnessAgentInput): Promise<Witness
             logId,
             status: 'failed',
             detail: 'checkpoint submission response is missing checkpoint_artifact_urn for gossip',
+            treeSize,
+          });
+          continue;
+        }
+        // Confirm the registry actually counted this witness's evidence on
+        // the submitted checkpoint. Unmatched note lines and invalid or
+        // untrusted attestations are still accepted by the checkpoint route,
+        // so a 2xx response alone does not prove witness acceptance.
+        const confirmResponse = await fetchWithRetry(
+          `${origin}/v1/transparency-logs/${encodeURIComponent(logId)}/verification`,
+          {
+            redirect: 'error',
+            headers: {
+              accept: 'application/json',
+              authorization: `Bearer ${apiToken}`,
+            },
+          },
+          { timeoutMs, retries: 1 },
+          fetchImpl,
+        );
+        if (!confirmResponse.ok) {
+          results.push({
+            logId,
+            status: 'failed',
+            detail: `registry checkpoint confirmation returned ${confirmResponse.status}`,
+            treeSize,
+          });
+          continue;
+        }
+        const confirmation = (await confirmResponse.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!confirmation || typeof confirmation !== 'object') {
+          results.push({
+            logId,
+            status: 'failed',
+            detail: 'registry checkpoint confirmation is not valid JSON',
+            treeSize,
+          });
+          continue;
+        }
+        const confirmationLog = confirmation['transparency_log'] as
+          | { transparency_log?: { properties?: Record<string, unknown> }; current_checkpoint?: Record<string, unknown> }
+          | undefined;
+        const confirmationTrust = confirmationLog?.transparency_log?.properties?.['trust_status'];
+        if (
+          confirmationTrust === 'revoked' ||
+          confirmationTrust !== 'trusted' ||
+          confirmation['verification_status'] === 'log_revoked' ||
+          confirmation['verification_status'] === 'log_untrusted'
+        ) {
+          results.push({
+            logId,
+            status: 'failed',
+            detail: 'registry checkpoint confirmation reports the transparency log is not trusted',
+            treeSize,
+          });
+          continue;
+        }
+        const confirmedCheckpoint = confirmationLog?.current_checkpoint;
+        const confirmedCheckpointUrn = confirmedCheckpoint?.['checkpoint_artifact_urn'];
+        if (
+          checkpointArtifactUrn &&
+          typeof confirmedCheckpointUrn === 'string' &&
+          confirmedCheckpointUrn !== checkpointArtifactUrn
+        ) {
+          results.push({
+            logId,
+            status: 'failed',
+            detail: 'registry checkpoint confirmation resolved a different checkpoint',
+            treeSize,
+          });
+          continue;
+        }
+        const confirmedChecks = Array.isArray(confirmation['witness_checks'])
+          ? (confirmation['witness_checks'] as Array<Record<string, unknown>>)
+          : [];
+        const confirmedOwnCheck = confirmedChecks.find((check) => check['witness_id'] === witnessId);
+        if (
+          !confirmedOwnCheck ||
+          confirmedOwnCheck['verification_status'] !== 'verified' ||
+          confirmedOwnCheck['trusted_witness_resolved'] !== true ||
+          confirmedOwnCheck['trusted_key_resolved'] !== true
+        ) {
+          results.push({
+            logId,
+            status: 'failed',
+            detail: 'registry did not confirm witness evidence for the submitted checkpoint',
             treeSize,
           });
           continue;

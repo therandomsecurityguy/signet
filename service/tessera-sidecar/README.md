@@ -73,14 +73,21 @@ External witness gossip transport (implemented):
   attached target witness-id arrays, bounded 32 logs / 8 targets per log),
   and optional `TESSERA_WITNESS_AGENT_MAX_SUBMISSIONS` (1..64, default 32).
   Observes `GET /v1/transparency-logs/{logId}/verification`, refuses
-  untrusted/revoked/clean-checkpoint-failed logs, skips already-verified or
-  policy-excluded witness identities/algorithms, and submits detached
-  attestations and/or signed-note witness cosignatures through the API-only
-  checkpoint route (Ed25519 name-bound spec hints or legacy ECDSA SPKI hints).
-  When configured, it emits bounded witness-to-witness gossip events
-  (`source_channel: "witness_agent"`) to attached trusted target witnesses for
-  the evidenced checkpoint artifact. The registry still verifies attachment,
-  trust, policy, signatures, cosignatures, and gossip provenance fail-closed.
+  untrusted/revoked/clean-checkpoint-failed logs, fails closed unless the
+  configured witness is attached, currently trusted, and key-resolved,
+  skips already-verified or policy-excluded witness identities/algorithms,
+  and submits detached attestations and/or signed-note witness cosignatures
+  through the API-only checkpoint route (Ed25519 name-bound spec hints or
+  legacy ECDSA SPKI hints). After submission it re-reads verification to
+  confirm the registry counted this witness's evidence before reporting
+  success. When configured, it emits per-run bounded witness-to-witness gossip
+  events (`source_channel: "witness_agent"`) for the evidenced checkpoint
+  artifact; target attachment/trust is enforced by the registry at gossip
+  time, and direct/relayed gossip events are idempotent per delivery tuple so
+  repeated scheduled runs do not create unbounded duplicate events. Same-body
+  checkpoint resubmissions carry forward prior valid detached witness
+  attestations. The registry still verifies attachment, trust, policy,
+  signatures, cosignatures, and gossip provenance fail-closed.
 
 Not implemented yet:
 - witness-policy storage/evaluation is owned by the registry; the sidecar only

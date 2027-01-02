@@ -276,8 +276,9 @@ witnessGossip:
 # The witness private key and identity are operator-seeded release-secret keys,
 # supplied only as process env at runtime and never persisted to graph/CAS.
 # signatureMode: attestation (default), cosignature (signed-note), or both.
-# gossipTargets is an optional JSON object mapping log ids to attached target
-# witness id arrays (bounded 32 logs, 8 targets per log).
+# gossipTargets is an optional JSON object mapping log ids to target witness id
+# arrays (bounded 32 logs, 8 targets per log; registry enforces attachment/trust
+# at gossip time and direct/relayed gossip events are idempotent per tuple).
 witnessAgent:
   enabled: false
   schedule: "*/15 * * * *"

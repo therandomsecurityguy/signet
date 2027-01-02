@@ -269,12 +269,19 @@ describe('sidecar witness agent', () => {
   const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const body = 'policy-log\n7\nbase64:root\n';
+  const witnessCheck = (verificationStatus: 'verified' | 'cryptographic_failure' = 'cryptographic_failure') => ({
+    witness_id: 'witness-agent',
+    trusted_witness_resolved: true,
+    trusted_key_resolved: true,
+    signature_valid: verificationStatus === 'verified',
+    verification_status: verificationStatus,
+  });
   const verificationPayload = (overrides: Record<string, unknown> = {}) => ({
     verification_status: 'witness_quorum_unmet',
     checkpoint_signature_valid: true,
     checkpoint_consistency_verified: true,
     trusted_checkpoint_key_resolved: true,
-    witness_checks: [],
+    witness_checks: [witnessCheck()],
     transparency_log: {
       transparency_log: {
         urn: 'urn:sg:transparency-log:policy-log',
@@ -291,6 +298,7 @@ describe('sidecar witness agent', () => {
 
   it('submits a verifiable witness attestation and skips already-witnessed logs', async () => {
     const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    let submitted = false;
     const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
       requests.push({
@@ -299,12 +307,22 @@ describe('sidecar witness agent', () => {
         ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
       });
       if (url.endsWith('/verification')) {
-        return new Response(JSON.stringify(verificationPayload()), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify(
+            verificationPayload(
+              submitted ? { witness_checks: [witnessCheck('verified')] } : {},
+            ),
+          ),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
       }
-      return new Response(JSON.stringify({ checkpoint: { tree_size: 7 } }), { status: 200 });
+      submitted = true;
+      return new Response(JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }), {
+        status: 200,
+      });
     }) as typeof fetch;
 
     const results = await runWitnessAgent({
@@ -341,9 +359,7 @@ describe('sidecar witness agent', () => {
         new Response(
           JSON.stringify(
             verificationPayload({
-              witness_checks: [
-                { witness_id: 'witness-agent', verification_status: 'verified' },
-              ],
+              witness_checks: [witnessCheck('verified')],
             }),
           ),
           { status: 200 },
@@ -411,51 +427,160 @@ describe('sidecar witness agent', () => {
     ).rejects.toThrow(/private key/);
   });
 
+  it('fails closed when the configured witness is unattached, untrusted, or not confirmed by the registry', async () => {
+    let postCount = 0;
+    const runWithPayload = async (payload: Record<string, unknown>) =>
+      await runWitnessAgent({
+        apiOrigin: 'https://registry.example',
+        apiToken: 'write-token',
+        witnessId: 'witness-agent',
+        privateKeyPem,
+        logIds: ['policy-log'],
+        fetchImpl: (async (input: string | URL, init?: RequestInit) => {
+          if (String(input).endsWith('/checkpoints') && (init?.method ?? 'GET') === 'POST') postCount += 1;
+          return new Response(JSON.stringify(payload), { status: 200 });
+        }) as typeof fetch,
+      });
+
+    const unattached = await runWithPayload(verificationPayload({ witness_checks: [] }));
+    expect(unattached[0]).toMatchObject({ status: 'failed' });
+    expect(unattached[0]?.detail).toContain('not attached');
+    const untrusted = await runWithPayload(
+      verificationPayload({
+        witness_checks: [{ ...witnessCheck(), trusted_witness_resolved: false }],
+      }),
+    );
+    expect(untrusted[0]).toMatchObject({ status: 'failed' });
+    expect(untrusted[0]?.detail).toContain('not currently trusted');
+    const missingKey = await runWithPayload(
+      verificationPayload({
+        witness_checks: [
+          {
+            ...witnessCheck(),
+            trusted_key_resolved: false,
+            verification_status: 'missing_key',
+          },
+        ],
+      }),
+    );
+    expect(missingKey[0]).toMatchObject({ status: 'failed' });
+    expect(missingKey[0]?.detail).toContain('not currently trusted');
+    expect(postCount).toBe(0);
+
+    const requests: string[] = [];
+    const unconfirmed = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        requests.push(`${init?.method ?? 'GET'} ${url}`);
+        if (url.endsWith('/verification')) {
+          return new Response(
+            JSON.stringify(
+              verificationPayload({
+                transparency_log: {
+                  transparency_log: {
+                    urn: 'urn:sg:transparency-log:policy-log',
+                    properties: { trust_status: 'trusted' },
+                  },
+                  current_checkpoint: {
+                    checkpoint_artifact_urn: `urn:sg:artifact:sha256:${
+                      requests.filter((entry) => entry.includes('/checkpoints')).length > 0
+                        ? 'new-checkpoint'
+                        : 'old-checkpoint'
+                    }`,
+                    checkpoint_body: body,
+                    checkpoint_signature: 'base64:sig',
+                    tree_size: 7,
+                  },
+                },
+              }),
+            ),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith('/checkpoints')) {
+          return new Response(JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }), {
+            status: 200,
+          });
+        }
+        throw new Error('gossip must not be emitted for unconfirmed evidence');
+      }) as typeof fetch,
+    });
+    expect(unconfirmed[0]).toMatchObject({ status: 'failed' });
+    expect(unconfirmed[0]?.detail).toContain('did not confirm');
+    expect(requests.some((entry) => entry.includes('/gossip-events'))).toBe(false);
+  });
+
   it('emits signed-note witness cosignatures and configured witness gossip', async () => {
     const existingNoteLine = Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.alloc(64, 7)]).toString('base64');
     const signedNote = `${body}\n— policy-log ${existingNoteLine}\n`;
-    const payloadWithNote = verificationPayload({
-      transparency_log: {
-        transparency_log: {
-          urn: 'urn:sg:transparency-log:policy-log',
-          properties: { trust_status: 'trusted' },
-        },
-        current_checkpoint: {
-          checkpoint_artifact_urn: 'urn:sg:artifact:sha256:old-checkpoint',
-          checkpoint_body: body,
-          checkpoint_signature: 'base64:sig',
-          tree_size: 7,
-          signed_note: signedNote,
-          note_format: 'raw_signed_note',
-        },
-      },
-    });
     const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
-    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({
-        url,
-        method: init?.method ?? 'GET',
-        ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
-      });
-      if (url.endsWith('/verification')) {
-        return new Response(JSON.stringify(payloadWithNote), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
+    const makeFetch = (gossipFailure = false) => {
+      let submitted = false;
+      return (async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        requests.push({
+          url,
+          method: init?.method ?? 'GET',
+          ...(init?.body ? { body: JSON.parse(String(init.body)) as Record<string, unknown> } : {}),
         });
-      }
-      if (url.endsWith('/checkpoints')) {
-        return new Response(JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }), {
-          status: 200,
-        });
-      }
-      if (url.endsWith('/gossip-events')) {
-        return new Response(JSON.stringify({ gossip_event_urn: 'urn:sg:transparency-gossip-event:event-1' }), {
-          status: 200,
-        });
-      }
-      throw new Error(`unexpected request ${url}`);
-    }) as typeof fetch;
+        if (url.endsWith('/verification')) {
+          return new Response(
+            JSON.stringify(
+              verificationPayload({
+                ...(submitted ? { witness_checks: [witnessCheck('verified')] } : {}),
+                transparency_log: {
+                  transparency_log: {
+                    urn: 'urn:sg:transparency-log:policy-log',
+                    properties: { trust_status: 'trusted' },
+                  },
+                  current_checkpoint: {
+                    checkpoint_artifact_urn: submitted
+                      ? 'urn:sg:artifact:sha256:new-checkpoint'
+                      : 'urn:sg:artifact:sha256:old-checkpoint',
+                    checkpoint_body: body,
+                    checkpoint_signature: 'base64:sig',
+                    tree_size: 7,
+                    signed_note: signedNote,
+                    note_format: 'raw_signed_note',
+                  },
+                },
+              }),
+            ),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+        if (url.endsWith('/checkpoints')) {
+          submitted = true;
+          return new Response(JSON.stringify({ checkpoint_artifact_urn: 'urn:sg:artifact:sha256:new-checkpoint' }), {
+            status: 200,
+          });
+        }
+        if (url.endsWith('/gossip-events')) {
+          if (gossipFailure) {
+            return new Response(
+              JSON.stringify({
+                error: { code: 'TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS', message: 'not attached' },
+              }),
+              { status: 409 },
+            );
+          }
+          return new Response(JSON.stringify({ gossip_event_urn: 'urn:sg:transparency-gossip-event:event-1' }), {
+            status: 200,
+          });
+        }
+        throw new Error(`unexpected request ${url}`);
+      }) as typeof fetch;
+    };
+    const fetchImpl = makeFetch();
 
     const cosigned = await runWitnessAgent({
       apiOrigin: 'https://registry.example',
@@ -464,7 +589,7 @@ describe('sidecar witness agent', () => {
       privateKeyPem,
       logIds: ['policy-log'],
       signatureMode: 'cosignature',
-      fetchImpl,
+      fetchImpl: makeFetch(),
     });
     expect(cosigned).toEqual([
       { logId: 'policy-log', status: 'cosigned', detail: 'cosigned checkpoint at tree size 7', treeSize: 7 },
@@ -491,7 +616,7 @@ describe('sidecar witness agent', () => {
       logIds: ['policy-log'],
       signatureMode: 'both',
       gossipTargets: { 'policy-log': ['witness-b'] },
-      fetchImpl,
+      fetchImpl: makeFetch(),
     });
     expect(both).toEqual([
       {
@@ -540,6 +665,22 @@ describe('sidecar witness agent', () => {
     });
     expect(missingNote[0]).toMatchObject({ status: 'failed' });
     expect(missingNote[0]?.detail).toContain('signed_note');
+
+    const gossipFailure = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: 'write-token',
+      witnessId: 'witness-agent',
+      privateKeyPem,
+      logIds: ['policy-log'],
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: makeFetch(true),
+    });
+    expect(gossipFailure[0]).toMatchObject({
+      status: 'failed',
+      gossip: [{ targetWitnessId: 'witness-b', status: 'failed' }],
+    });
+    expect(gossipFailure[0]?.detail).toContain('gossip failed for witness-b');
+    expect(gossipFailure[0]?.gossip?.[0]?.detail).toContain('TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS');
 
     await expect(
       runWitnessAgent({
@@ -594,7 +735,43 @@ describe('sidecar witness agent', () => {
         algorithm: 'ed25519',
       }),
     ).toThrow(/does not match/);
+    expect(() =>
+      buildWitnessCosignatureSignedNote({
+        signedNote: helperNote,
+        checkpointBody: body,
+        witnessId: 'witness-agent',
+        privateKey: signer.privateKey,
+        algorithm: 'ed25519',
+      }),
+    ).toThrow(/already contains/);
+    expect(() =>
+      buildWitnessCosignatureSignedNote({
+        signedNote,
+        checkpointBody: body,
+        witnessId: 'witness agent',
+        privateKey: signer.privateKey,
+        algorithm: 'ed25519',
+      }),
+    ).toThrow(/witness id/);
+    const spacedSignerNote = `${body}\n— policy log ${existingNoteLine}\n`;
+    const spacedSigned = buildWitnessCosignatureSignedNote({
+      signedNote: spacedSignerNote,
+      checkpointBody: body,
+      witnessId: 'witness-agent',
+      privateKey: signer.privateKey,
+      algorithm: 'ed25519',
+    });
+    expect(spacedSigned.startsWith(spacedSignerNote)).toBe(true);
     const ecPair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    expect(() =>
+      buildWitnessCosignatureSignedNote({
+        signedNote,
+        checkpointBody: body,
+        witnessId: 'witness-agent',
+        privateKey: ecPair.privateKey,
+        algorithm: 'ed25519',
+      }),
+    ).toThrow(/does not match ed25519/);
     const ecNote = buildWitnessCosignatureSignedNote({
       signedNote,
       checkpointBody: body,
@@ -638,7 +815,7 @@ describe('sidecar witness agent', () => {
         log_id: 'policy-log',
         origin: 'policy-log',
         checkpoint_key_ref: 'kms://test/checkpoint',
-        witness_quorum: 1,
+        witness_quorum: 2,
       }),
     });
     expect(createLog.status).toBe(201);
@@ -677,11 +854,13 @@ describe('sidecar witness agent', () => {
     expect(verification.status).toBe(200);
     const verified = (await verification.json()) as {
       transparency_log: { current_checkpoint?: { signed_note?: string; note_format?: string } };
+      checkpoint_history: Array<Record<string, unknown>>;
     };
     expect(verified.transparency_log.current_checkpoint).toMatchObject({
       signed_note: signedNote,
       note_format: 'raw_signed_note',
     });
+    expect(verified.checkpoint_history[0]).not.toHaveProperty('signed_note');
 
     const appFetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -714,14 +893,23 @@ describe('sidecar witness agent', () => {
       witness_quorum_met: boolean;
       witness_checks: Array<Record<string, unknown>>;
       gossip_events: Array<Record<string, unknown>>;
+      disagreements: Array<Record<string, unknown>>;
     };
     expect(afterBody.verification_status).toBe('verified');
     expect(afterBody.witness_quorum_met).toBe(true);
+    expect(afterBody.disagreements).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'quorum_drift' })]),
+    );
     expect(afterBody.witness_checks).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           witness_id: 'witness-a',
           note_cosignature_verified: true,
+          verification_status: 'verified',
+        }),
+        expect.objectContaining({
+          witness_id: 'witness-b',
+          signature_valid: true,
           verification_status: 'verified',
         }),
       ]),
@@ -735,5 +923,41 @@ describe('sidecar witness agent', () => {
         }),
       ]),
     );
+    expect(
+      afterBody.gossip_events.filter(
+        (event) => event['from_witness_id'] === 'witness-a' && event['to_witness_id'] === 'witness-b',
+      ),
+    ).toHaveLength(1);
+
+    // A repeated scheduled run sees already-verified evidence and reuses the
+    // existing gossip event instead of growing checkpoint/gossip history.
+    const repeated = await runWitnessAgent({
+      apiOrigin: 'https://registry.example',
+      apiToken: token,
+      witnessId: 'witness-a',
+      privateKeyPem: witnessPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      logIds: ['policy-log'],
+      signatureMode: 'cosignature',
+      gossipTargets: { 'policy-log': ['witness-b'] },
+      fetchImpl: appFetch,
+    });
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0]).toMatchObject({
+      logId: 'policy-log',
+      status: 'already_witnessed',
+      gossip: [{ targetWitnessId: 'witness-b', status: 'gossiped' }],
+    });
+    const afterRepeat = await app.request('/v1/transparency-logs/policy-log/verification');
+    expect(afterRepeat.status).toBe(200);
+    const afterRepeatBody = (await afterRepeat.json()) as {
+      verification_status: string;
+      gossip_events: Array<Record<string, unknown>>;
+    };
+    expect(afterRepeatBody.verification_status).toBe('verified');
+    expect(
+      afterRepeatBody.gossip_events.filter(
+        (event) => event['from_witness_id'] === 'witness-a' && event['to_witness_id'] === 'witness-b',
+      ),
+    ).toHaveLength(1);
   });
 });

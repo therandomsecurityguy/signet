@@ -3,9 +3,10 @@ import { runWitnessAgent, type WitnessAgentSignatureMode } from './witness-agent
 // Optional bounded sidecar witness-agent CronJob entry point (disabled by
 // default; opt-in via chart `witnessAgent.enabled` or explicit env). Holds the
 // witness private key only in process memory from deployment secret env refs;
-// never writes it to graph/CAS. Submits witness attestations through the
-// API-only checkpoint route; registry verifies witness trust/policy/signature
-// fail-closed.
+// never writes it to graph/CAS. Submits detached witness attestations and/or
+// signed-note witness cosignatures through the API-only checkpoint route and
+// can emit configured witness-to-witness gossip events; registry verifies
+// witness attachment/trust/policy/signature/cosignature/gossip fail-closed.
 
 function parseLogIds(raw: string | undefined): string[] {
   if (!raw || raw.trim().length === 0) return [];

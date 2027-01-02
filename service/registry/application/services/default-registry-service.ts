@@ -3850,10 +3850,54 @@ export class DefaultRegistryService implements RegistryService {
       });
     }
 
-    if (input.witness_attestations?.length) {
+    const submittedWitnessIds = new Set(
+      (input.witness_attestations ?? []).map((attestation) => attestation.witness_id),
+    );
+    const attestationsToPersist: Array<{
+      witness_id: string;
+      signature: string;
+      carry_only?: boolean;
+    }> = [...(input.witness_attestations ?? [])];
+    // A same-body checkpoint resubmission (e.g. adding a signed-note
+    // cosignature line or another witness's detached attestation) creates a
+    // new checkpoint artifact. Carry forward valid detached attestations from
+    // the immediately-previous same-body checkpoint so mixed cosignature /
+    // attestation witnesses do not silently drop prior quorum evidence.
+    if (current && current.checkpoint_body === normalizedCheckpoint.checkpoint_body) {
+      const priorEdges = await this.deps.graph.listEdgesFrom(
+        current.checkpoint_artifact_urn,
+        'sg:hasWitnessAttestation',
+      );
+      for (const edge of priorEdges) {
+        const priorNode = await this.deps.graph.getNode(edge.to_urn);
+        if (
+          !priorNode ||
+          priorNode.entity_type !== 'ARTIFACT' ||
+          priorNode.properties['signature_valid'] !== true
+        ) {
+          continue;
+        }
+        const priorWitnessId = stringOrUndefined(priorNode.properties['witness_id']);
+        const priorSignature = stringOrUndefined(priorNode.properties['signature']);
+        if (
+          !priorWitnessId ||
+          !priorSignature ||
+          submittedWitnessIds.has(priorWitnessId)
+        ) {
+          continue;
+        }
+        submittedWitnessIds.add(priorWitnessId);
+        attestationsToPersist.push({
+          witness_id: priorWitnessId,
+          signature: priorSignature,
+          carry_only: true,
+        });
+      }
+    }
+    if (attestationsToPersist.length > 0) {
       const attachedWitnessEdges = await this.deps.graph.listEdgesFrom(log.transparency_log.urn, 'sg:trustedByWitness');
       const attachedWitnessUrns = new Set(attachedWitnessEdges.map((edge) => edge.to_urn));
-      for (const attestation of input.witness_attestations) {
+      for (const attestation of attestationsToPersist) {
         const witnessNode = await this.deps.graph.getNode(transparencyWitnessUrn(attestation.witness_id));
         const witnessUsable = Boolean(
           witnessNode &&
@@ -3866,14 +3910,16 @@ export class DefaultRegistryService implements RegistryService {
           ? stringOrUndefined(witnessNode?.properties['key_ref'])
           : undefined;
         const witnessKey = witnessKeyRef ? await this.resolveTrustedPublicKeyMaterial(witnessKeyRef) : null;
-        const signatureValid =
+        const signatureValid = Boolean(
           witnessKey &&
-          verifyDetachedSignatureBytes({
-            algorithm: witnessKey.algorithm,
-            public_key_pem: witnessKey.public_key_pem,
-            message: normalizedCheckpoint.checkpoint_body,
-            signature: attestation.signature,
-          });
+            verifyDetachedSignatureBytes({
+              algorithm: witnessKey.algorithm,
+              public_key_pem: witnessKey.public_key_pem,
+              message: normalizedCheckpoint.checkpoint_body,
+              signature: attestation.signature,
+            }),
+        );
+        if (attestation.carry_only && !signatureValid) continue;
         const attestationArtifact = await this.deps.cas.put({
           bytes: Buffer.from(
             canonicalJsonString({
@@ -3883,7 +3929,7 @@ export class DefaultRegistryService implements RegistryService {
               checkpoint_body: normalizedCheckpoint.checkpoint_body,
               occurred_at: occurredAt,
               signature: attestation.signature,
-              signature_valid: Boolean(signatureValid),
+              signature_valid: signatureValid,
             }),
             'utf8',
           ),
@@ -3904,7 +3950,7 @@ export class DefaultRegistryService implements RegistryService {
             checkpoint_artifact_urn: checkpointArtifactUrn,
             occurred_at: occurredAt,
             signature: attestation.signature,
-            signature_valid: Boolean(signatureValid),
+            signature_valid: signatureValid,
           },
         });
         await this.deps.graph.upsertEdge({
@@ -4237,6 +4283,36 @@ export class DefaultRegistryService implements RegistryService {
         'TRANSPARENCY_GOSSIP_RELAY_HOP_INVALID',
         'A direct gossip event has chain depth 1; relay_hop_count above 1 requires relayed_by_id with a verified chain.',
       );
+    }
+    const sentGossipEdges = await this.deps.graph.listEdgesFrom(fromWitness.urn, 'sg:sentGossipEvent');
+    for (const sentEdge of sentGossipEdges) {
+      const existingNode = await this.deps.graph.getNode(sentEdge.to_urn);
+      if (!existingNode || existingNode.entity_type !== 'TRANSPARENCY_GOSSIP_EVENT') continue;
+      if (
+        existingNode.properties['log_id'] !== input.log_id ||
+        existingNode.properties['from_witness_id'] !== input.from_witness_id ||
+        existingNode.properties['to_witness_id'] !== input.to_witness_id ||
+        existingNode.properties['checkpoint_artifact_urn'] !== input.checkpoint_artifact_urn ||
+        existingNode.properties['event_type'] !== 'checkpoint_gossip'
+      ) {
+        continue;
+      }
+      const existingRelayedBy = stringOrUndefined(existingNode.properties['relayed_by_id']);
+      const existingRelayedFrom = stringOrUndefined(existingNode.properties['relayed_from_event_urn']);
+      if (input.relayed_by_id) {
+        if (
+          existingRelayedBy !== input.relayed_by_id ||
+          existingRelayedFrom !== relayedFromEventUrn
+        ) {
+          continue;
+        }
+      } else if (existingRelayedBy || existingRelayedFrom) {
+        continue;
+      }
+      // Direct and relayed gossip events are idempotent per delivery tuple so
+      // scheduled/retried witness agents cannot grow the graph unboundedly.
+      const existing = buildTransparencyGossipEventRecord(existingNode, checkpoint);
+      if (existing) return existing;
     }
     const payloadProvenance = buildCheckpointPayloadProvenance({
       checkpoint_body: checkpoint.checkpoint_body,
@@ -17318,48 +17394,10 @@ export class DefaultRegistryService implements RegistryService {
         const node = await this.deps.graph.getNode(edge.to_urn);
         if (!node || node.entity_type !== 'TRANSPARENCY_GOSSIP_EVENT') continue;
         const checkpointArtifactUrn = stringOrUndefined(node.properties['checkpoint_artifact_urn']);
-        const fromWitnessId = stringOrUndefined(node.properties['from_witness_id']);
-        const toWitnessId = stringOrUndefined(node.properties['to_witness_id']);
-        const occurredAt = stringOrUndefined(node.properties['occurred_at']);
-        const eventType = stringOrUndefined(node.properties['event_type']);
-        if (!checkpointArtifactUrn || !fromWitnessId || !toWitnessId || !occurredAt || eventType !== 'checkpoint_gossip') continue;
+        if (!checkpointArtifactUrn) continue;
         const checkpoint = await this.getTransparencyCheckpointDetails(checkpointArtifactUrn);
-        const fallbackPayloadProvenance = checkpoint
-          ? buildCheckpointPayloadProvenance({
-              checkpoint_body: checkpoint.checkpoint_body,
-              checkpoint_signature: checkpoint.checkpoint_signature,
-              signed_note: checkpoint.signed_note,
-              note_format: checkpoint.note_format,
-            })
-          : null;
-        const noteFormat = parseTransparencyNoteFormat(node.properties['note_format']) ?? fallbackPayloadProvenance?.note_format;
-        const parseStrategy =
-          parseTransparencyParseStrategy(node.properties['parse_strategy']) ?? fallbackPayloadProvenance?.parse_strategy;
-        const payloadSha256 = stringOrUndefined(node.properties['payload_sha256']) ?? fallbackPayloadProvenance?.payload_sha256;
-        const sourceChannel = stringOrUndefined(node.properties['source_channel']);
-        const relayedById = stringOrUndefined(node.properties['relayed_by_id']);
-        const relayedFromEventUrn = stringOrUndefined(node.properties['relayed_from_event_urn']);
-        const relayHopCount = numberOrUndefined(node.properties['relay_hop_count']);
-        const sourceCheckpointOccurredAt =
-          stringOrUndefined(node.properties['source_checkpoint_occurred_at']) ?? checkpoint?.occurred_at;
-        const event: import('../ports/registry-service.js').RegistryTransparencyGossipEvent = {
-          gossip_event_urn: node.urn,
-          log_id: String(node.properties['log_id'] ?? ''),
-          from_witness_id: fromWitnessId,
-          to_witness_id: toWitnessId,
-          checkpoint_artifact_urn: checkpointArtifactUrn,
-          occurred_at: occurredAt,
-          event_type: 'checkpoint_gossip',
-          ...(noteFormat ? { note_format: noteFormat } : {}),
-          ...(parseStrategy ? { parse_strategy: parseStrategy } : {}),
-          ...(payloadSha256 ? { payload_sha256: payloadSha256 } : {}),
-          ...(sourceChannel ? { source_channel: sourceChannel } : {}),
-          ...(relayedById ? { relayed_by_id: relayedById } : {}),
-          ...(relayedFromEventUrn ? { relayed_from_event_urn: relayedFromEventUrn } : {}),
-          ...(typeof relayHopCount === 'number' ? { relay_hop_count: relayHopCount } : {}),
-          ...(sourceCheckpointOccurredAt ? { source_checkpoint_occurred_at: sourceCheckpointOccurredAt } : {}),
-        };
-        events.push(event);
+        const event = buildTransparencyGossipEventRecord(node, checkpoint);
+        if (event) events.push(event);
       }
     }
     return events.sort((left, right) => left.occurred_at.localeCompare(right.occurred_at));
@@ -19670,6 +19708,55 @@ function buildCheckpointPayloadProvenance(input: {
   };
 }
 
+function buildTransparencyGossipEventRecord(
+  node: { urn: string; properties: Record<string, unknown> },
+  checkpoint: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails | null,
+): import('../ports/registry-service.js').RegistryTransparencyGossipEvent | null {
+  const checkpointArtifactUrn = stringOrUndefined(node.properties['checkpoint_artifact_urn']);
+  const fromWitnessId = stringOrUndefined(node.properties['from_witness_id']);
+  const toWitnessId = stringOrUndefined(node.properties['to_witness_id']);
+  const occurredAt = stringOrUndefined(node.properties['occurred_at']);
+  const eventType = stringOrUndefined(node.properties['event_type']);
+  if (!checkpointArtifactUrn || !fromWitnessId || !toWitnessId || !occurredAt || eventType !== 'checkpoint_gossip') {
+    return null;
+  }
+  const fallbackPayloadProvenance = checkpoint
+    ? buildCheckpointPayloadProvenance({
+        checkpoint_body: checkpoint.checkpoint_body,
+        checkpoint_signature: checkpoint.checkpoint_signature,
+        signed_note: checkpoint.signed_note,
+        note_format: checkpoint.note_format,
+      })
+    : null;
+  const noteFormat = parseTransparencyNoteFormat(node.properties['note_format']) ?? fallbackPayloadProvenance?.note_format;
+  const parseStrategy =
+    parseTransparencyParseStrategy(node.properties['parse_strategy']) ?? fallbackPayloadProvenance?.parse_strategy;
+  const payloadSha256 = stringOrUndefined(node.properties['payload_sha256']) ?? fallbackPayloadProvenance?.payload_sha256;
+  const sourceChannel = stringOrUndefined(node.properties['source_channel']);
+  const relayedById = stringOrUndefined(node.properties['relayed_by_id']);
+  const relayedFromEventUrn = stringOrUndefined(node.properties['relayed_from_event_urn']);
+  const relayHopCount = numberOrUndefined(node.properties['relay_hop_count']);
+  const sourceCheckpointOccurredAt =
+    stringOrUndefined(node.properties['source_checkpoint_occurred_at']) ?? checkpoint?.occurred_at;
+  return {
+    gossip_event_urn: node.urn,
+    log_id: String(node.properties['log_id'] ?? ''),
+    from_witness_id: fromWitnessId,
+    to_witness_id: toWitnessId,
+    checkpoint_artifact_urn: checkpointArtifactUrn,
+    occurred_at: occurredAt,
+    event_type: 'checkpoint_gossip',
+    ...(noteFormat ? { note_format: noteFormat } : {}),
+    ...(parseStrategy ? { parse_strategy: parseStrategy } : {}),
+    ...(payloadSha256 ? { payload_sha256: payloadSha256 } : {}),
+    ...(sourceChannel ? { source_channel: sourceChannel } : {}),
+    ...(relayedById ? { relayed_by_id: relayedById } : {}),
+    ...(relayedFromEventUrn ? { relayed_from_event_urn: relayedFromEventUrn } : {}),
+    ...(typeof relayHopCount === 'number' ? { relay_hop_count: relayHopCount } : {}),
+    ...(sourceCheckpointOccurredAt ? { source_checkpoint_occurred_at: sourceCheckpointOccurredAt } : {}),
+  };
+}
+
 function parseTransparencyNoteSignatures(
   value: unknown,
 ): import('../ports/registry-service.js').RegistryTransparencyNoteSignature[] | undefined {
@@ -19899,6 +19986,7 @@ function buildTransparencyDisagreements(input: {
       });
     }
     if (
+      current.tree_size > previous.tree_size &&
       typeof previous.witness_quorum_satisfied === 'boolean' &&
       typeof current.witness_quorum_satisfied === 'boolean' &&
       typeof current.witness_quorum_required === 'number' &&

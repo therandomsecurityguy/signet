@@ -12915,9 +12915,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -12992,9 +12989,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -13867,9 +13861,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14053,9 +14044,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             observations: {
                                 observation_artifact_urn: string;
@@ -14478,9 +14466,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14649,9 +14634,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14726,9 +14708,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;
@@ -14895,9 +14874,6 @@ export interface paths {
                                 /** @enum {string} */
                                 note_format?: "raw_signed_note" | "normalized_checkpoint";
                                 signature_count?: number;
-                                signed_note?: string;
-                                signed_note_signer?: string;
-                                signed_note_key_hint?: string;
                             }[];
                             witnesses: {
                                 witness_urn: string;

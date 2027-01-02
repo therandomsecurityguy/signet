@@ -1500,11 +1500,18 @@ describe('transparency log routes', () => {
     expect(unverified.status).toBe(409);
     await expect(unverified.json()).resolves.toMatchObject({ error: { code: 'TRANSPARENCY_GOSSIP_UNVERIFIED_SOURCE' } });
 
-    // Direct gossip: chain depth 1.
+    // Direct gossip: chain depth 1, idempotent per delivery tuple.
     const first = await gossip({ from_witness_id: 'witness-gossip-gateway', to_witness_id: 'witness-gossip-alpha' });
     expect(first.status).toBe(200);
     const firstBody = (await first.json()) as { gossip_event_urn: string; relay_hop_count: number };
     expect(firstBody.relay_hop_count).toBe(1);
+    const repeatedDirect = await gossip({
+      from_witness_id: 'witness-gossip-gateway',
+      to_witness_id: 'witness-gossip-alpha',
+    });
+    expect(repeatedDirect.status).toBe(200);
+    const repeatedDirectBody = (await repeatedDirect.json()) as { gossip_event_urn: string };
+    expect(repeatedDirectBody.gossip_event_urn).toBe(firstBody.gossip_event_urn);
 
     // Verified relay: gateway handed it to alpha, alpha relays to beta.
     const second = await gossip({
@@ -1514,11 +1521,26 @@ describe('transparency log routes', () => {
       relay_hop_count: 2,
     });
     expect(second.status).toBe(200);
-    await expect(second.json()).resolves.toMatchObject({
+    const secondBody = (await second.json()) as {
+      gossip_event_urn: string;
+      relay_hop_count: number;
+      relayed_by_id: string;
+      relayed_from_event_urn: string;
+    };
+    expect(secondBody).toMatchObject({
       relay_hop_count: 2,
       relayed_by_id: 'witness-gossip-gateway',
       relayed_from_event_urn: firstBody.gossip_event_urn,
     });
+    const repeatedRelay = await gossip({
+      from_witness_id: 'witness-gossip-alpha',
+      to_witness_id: 'witness-gossip-beta',
+      relayed_by_id: 'witness-gossip-gateway',
+      relay_hop_count: 2,
+    });
+    expect(repeatedRelay.status).toBe(200);
+    const repeatedRelayBody = (await repeatedRelay.json()) as { gossip_event_urn: string };
+    expect(repeatedRelayBody.gossip_event_urn).toBe(secondBody.gossip_event_urn);
 
     // Hop counts must match the verified chain.
     const wrongHop = await gossip({
