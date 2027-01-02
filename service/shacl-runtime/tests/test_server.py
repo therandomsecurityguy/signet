@@ -1943,12 +1943,17 @@ def test_sparql_node_expression_functions_fail_closed(service):
         '[ sparql:coalesce ( [ shnex:arg -1 ] "ok" ) ]',
         '[ sparql:logical-and ( false [ shnex:instancesOf 42 ] ) ]',
         '[ sparql:strdt ( "hello" <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString> ) ]',
+        '[ sparql:coalesce ( [ sh:union () ; sh:intersection () ] "ok" ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25 10:30:05+00:00" xsd:dateTimeStamp ) ] ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25T10:30:05,5+00:00" xsd:dateTimeStamp ) ] ) ]',
+        '[ sparql:seconds ( [ sparql:strdt ( "2023-12-25T10:30:05+0000" xsd:dateTimeStamp ) ] ) ]',
     ]
     for expression in fail_expressions:
         shapes = f"""
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
 @prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 <urn:shape:bad-sparql> a sh:NodeShape ;
     sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
     sh:expression {expression} .
@@ -2016,5 +2021,61 @@ sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
     sh:expression [ sparql:abs ( "{huge_integer}"^^xsd:integer ) ] .
 """
     status, body = validate(service[0], data, numeric_shapes)
+    assert status == 422, body
+    assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+
+def test_sparql_node_expression_special_handlers_and_runtime_parity(service):
+    data = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+"""
+    huge = "a" * 1_000_001
+    huge_integer = "9" * 4097
+    for expression in [
+        f'[ sparql:if ( true "{huge}" "ok" ) ]',
+        f'[ sparql:coalesce ( "{huge}" "ok" ) ]',
+        f'[ sparql:if ( "{huge_integer}"^^xsd:integer "ok" "no" ) ]',
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:shape:huge-special> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression[:80], body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # Duplicate/non-string sh:message is rejected on non-SPARQL node
+    # expressions too.
+    for expression in [
+        '[ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ; sh:message "a" ; sh:message "b" ]',
+        '[ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ; sh:message <urn:not-a-literal> ]',
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:bad-message> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], data, shapes)
+        assert status == 422, (expression, body)
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
+
+    # Reserved declaration validation runs even when the top-level node
+    # expression is a literal constant (no BNode evaluation).
+    reserved_literal = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
+<urn:shape:reserved-literal> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression "true"^^xsd:boolean .
+"""
+    status, body = validate(service[0], data, reserved_literal)
     assert status == 422, body
     assert body["error"]["code"] == "VALIDATION_FAILURE"

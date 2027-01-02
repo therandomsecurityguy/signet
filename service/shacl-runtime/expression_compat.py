@@ -137,6 +137,9 @@ MAX_SPARQL_NUMERIC_LEXICAL_CHARS = 4096
 MAX_SPARQL_NUMERIC_BITS = 32768
 _SPARQL_NO_OUTPUT = object()
 _XSD_DATETIME_STAMP = URIRef("http://www.w3.org/2001/XMLSchema#dateTimeStamp")
+_XSD_DATETIME_STAMP_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
 _SPARQL_NUMERIC_DATATYPES = frozenset(
     {
         XSD.float,
@@ -693,7 +696,7 @@ def _sparql_order_key(node: Any) -> tuple[int, Any]:
         return (2, str(node))
     if isinstance(node, Literal):
         return (3, node)
-    raise ReportableRuntimeError(
+    raise _ShnexFatalError(
         "A SPARQL aggregate input must be an RDF term."
     )
 
@@ -715,7 +718,7 @@ def _sum_shnex_nodes(nodes: list[Any]) -> Literal:
     except ReportableRuntimeError:
         raise
     except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-        raise ReportableRuntimeError(
+        raise _ShnexFatalError(
             f"A shnex:sum expression could not aggregate its input nodes: {err}"
         ) from err
 
@@ -752,6 +755,17 @@ def _sparql_check_scalar_size(label: str, value: Any) -> None:
                 f"{label} exceeds the {MAX_SPARQL_NUMERIC_LEXICAL_CHARS}-character numeric literal limit."
             )
         _sparql_charge_size(size)
+
+
+def _sparql_single_output(name: str, value: Any) -> list[Any]:
+    if isinstance(value, bool):
+        value = Literal(value)
+    if not isinstance(value, (URIRef, Literal, BNode)):
+        raise ReportableRuntimeError(
+            f"sparql:{name} did not produce an RDF term output."
+        )
+    _sparql_check_scalar_size(f"sparql:{name} result", value)
+    return [value]
 
 
 def _sparql_check_numeric_operand(value: Any) -> None:
@@ -800,7 +814,8 @@ def _sparql_same_value(a: Any, b: Any) -> Literal:
         if is_nan(a) and is_nan(b):
             return Literal(True)
     if hasattr(a, "eq"):
-        return a.eq(b)
+        result = a.eq(b)
+        return result if isinstance(result, Literal) else Literal(bool(result))
     return Literal(a == b)
 
 
@@ -817,8 +832,19 @@ def _sparql_datetime(value: Any, label: str) -> py_datetime:
         if not isinstance(parsed, py_datetime):
             raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTime literal.")
         return parsed
+    text = str(value)
+    if not _XSD_DATETIME_STAMP_RE.fullmatch(text):
+        raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp literal.")
+    if text.endswith("Z"):
+        normalized = text[:-1] + "+00:00"
+    else:
+        offset_hours = int(text[-5:-3])
+        offset_minutes = int(text[-2:])
+        if offset_hours > 14 or offset_minutes > 59 or (offset_hours == 14 and offset_minutes != 0):
+            raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp timezone.")
+        normalized = text
     try:
-        parsed = py_datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        parsed = py_datetime.fromisoformat(normalized)
     except Exception as err:  # noqa: BLE001 - invalid lexical form fails closed
         raise ReportableRuntimeError(f"sparql:{label} requires a valid xsd:dateTimeStamp literal: {err}") from err
     if parsed.tzinfo is None:
@@ -1050,7 +1076,9 @@ def _evaluate_sparql_argument(
         return ("error", None)
     if len(produced) == 0:
         return ("unbound", None)
-    return ("value", produced[0])
+    value = produced[0]
+    _sparql_check_scalar_size("A SPARQL function argument", value)
+    return ("value", value)
 
 
 def _evaluate_sparql_function_expression(
@@ -1104,12 +1132,12 @@ def _evaluate_sparql_function_expression(
         status, value = evaluate_arg(branch)
         if status != "value":
             raise ReportableRuntimeError("sparql:if selected branch is unbound or in error.")
-        return [value]
+        return _sparql_single_output(name, value)
     if name == "bound":
         status, _value = evaluate_arg(arguments[0])
         if status == "error":
             raise ReportableRuntimeError("sparql:bound argument evaluation failed.")
-        return [Literal(status == "value")]
+        return _sparql_single_output(name, Literal(status == "value"))
     if name in ("logical-and", "logical-or"):
         booleans: list[bool] = []
         had_error = False
@@ -1124,24 +1152,24 @@ def _evaluate_sparql_function_expression(
                 had_error = True
         if name == "logical-and":
             if any(not value for value in booleans):
-                return [Literal(False)]
+                return _sparql_single_output(name, Literal(False))
             if had_error:
                 raise ReportableRuntimeError(
                     "sparql:logical-and encountered an error or unbound argument."
                 )
-            return [Literal(True)]
+            return _sparql_single_output(name, Literal(True))
         if any(value for value in booleans):
-            return [Literal(True)]
+            return _sparql_single_output(name, Literal(True))
         if had_error:
             raise ReportableRuntimeError(
                 "sparql:logical-or encountered an error or unbound argument."
             )
-        return [Literal(False)]
+        return _sparql_single_output(name, Literal(False))
     if name == "logical-not":
         status, value = evaluate_arg(arguments[0])
         if status != "value":
             raise ReportableRuntimeError("sparql:logical-not argument is unbound or in error.")
-        return [Literal(not _sparql_ebv(value))]
+        return _sparql_single_output(name, Literal(not _sparql_ebv(value)))
 
     values: list[Any] = []
     for argument in arguments:
@@ -1150,19 +1178,11 @@ def _evaluate_sparql_function_expression(
             raise ReportableRuntimeError(f"sparql:{name} argument evaluation failed.")
         if status == "unbound":
             raise ReportableRuntimeError(f"sparql:{name} argument is unbound.")
-        _sparql_check_scalar_size(f"sparql:{name} argument", value)
         values.append(value)
     result = _apply_sparql_function(name, values)
     if result is _SPARQL_NO_OUTPUT:
         return []
-    if isinstance(result, bool):
-        result = Literal(result)
-    if not isinstance(result, (URIRef, Literal, BNode)):
-        raise ReportableRuntimeError(
-            f"sparql:{name} did not produce an RDF term output."
-        )
-    _sparql_check_scalar_size(f"sparql:{name} result", result)
-    return [result]
+    return _sparql_single_output(name, result)
 
 
 def _custom_node_expression_functions(sg: Any) -> dict[str, Any]:
@@ -1449,7 +1469,7 @@ def _evaluate_shnex_expression(
             )
         if str(value) == "focusNode":
             if focus_node is None:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:var focusNode expression requires a focus node."
                 )
             return [focus_node]
@@ -1522,7 +1542,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A {label} expression could not aggregate its input nodes: {err}"
             ) from err
         return [chosen]
@@ -1581,7 +1601,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:orderBy expression could not order its input nodes: {err}"
             ) from err
 
@@ -1593,7 +1613,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:flatMap expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1628,7 +1648,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:findFirst expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1655,7 +1675,7 @@ def _evaluate_shnex_expression(
             )
         else:
             if focus_node is None:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:matchAll expression without shnex:nodes requires a focus node."
                 )
             input_nodes = [focus_node]
@@ -1709,7 +1729,7 @@ def _evaluate_shnex_expression(
         node_values = _shnex_sequence(child(args[0]))
         shape_values = _shnex_sequence(child(args[1]))
         if len(node_values) > 1 or len(shape_values) > 1:
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 "A shnex:conformsToShape argument expression must produce at most one output node."
             )
         if len(node_values) == 0 or len(shape_values) == 0:
@@ -1785,13 +1805,13 @@ def _evaluate_shnex_expression(
             if len(focus_result) == 0:
                 return []
             if len(focus_result) > 1:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:pathValues shnex:focusNode expression produced more than one focus node."
                 )
             effective_focus = next(iter(focus_result))
         else:
             if focus_node is None:
-                raise ReportableRuntimeError(
+                raise _ShnexFatalError(
                     "A shnex:pathValues node expression requires a focus node."
                 )
             effective_focus = focus_node
@@ -1803,7 +1823,7 @@ def _evaluate_shnex_expression(
         except ReportableRuntimeError:
             raise
         except Exception as err:  # noqa: BLE001 - fail closed as runtime error
-            raise ReportableRuntimeError(
+            raise _ShnexFatalError(
                 f"A shnex:pathValues node expression could not evaluate its path: {err}"
             ) from err
 
@@ -1820,6 +1840,8 @@ def _make_nodes_from_node_expression(
         if recurse_depth == 0 and _SHNEX_EVALUATION_BUDGET.get() is None:
             token = _SHNEX_EVALUATION_BUDGET.set([MAX_SHNEX_EVALUATION_STEPS])
         try:
+            if recurse_depth == 0:
+                _custom_node_expression_functions(sg)
             return _nodes_from_node_expression_inner(
                 original,
                 nodes_from_node_expression,
@@ -1854,6 +1876,24 @@ def _nodes_from_node_expression_inner(
             raise _ShnexFatalError(
                 "A sh:message-only blank node is not an empty node expression."
             )
+        message_values = [
+            obj for predicate, obj in expression_pairs if predicate == SH_message
+        ]
+        if len(message_values) > 1 or any(
+            not isinstance(message, Literal)
+            or (
+                message.language is None
+                and message.datatype not in (None, XSD.string)
+            )
+            or (
+                message.language is not None
+                and message.datatype not in (None, RDF.langString)
+            )
+            for message in message_values
+        ):
+            raise _ShnexFatalError(
+                "A node expression sh:message must be at most one string or language-tagged string literal."
+            )
         has_list_predicate = any(
             str(pred) in (RDF_FIRST, RDF_REST)
             for pred, _obj in expression_pairs
@@ -1873,24 +1913,6 @@ def _nodes_from_node_expression_inner(
             if isinstance(predicate, URIRef) and str(predicate).startswith(SPARQL_NS)
         ]
         if sparql_pairs:
-            message_values = [
-                obj for predicate, obj in expression_pairs if predicate == SH_message
-            ]
-            if len(message_values) > 1 or any(
-                not isinstance(message, Literal)
-                or (
-                    message.language is None
-                    and message.datatype not in (None, XSD.string)
-                )
-                or (
-                    message.language is not None
-                    and message.datatype not in (None, RDF.langString)
-                )
-                for message in message_values
-            ):
-                raise _ShnexFatalError(
-                    "A sparql node expression sh:message must be at most one string or language-tagged string literal."
-                )
             non_message_pairs = [
                 (predicate, obj)
                 for predicate, obj in expression_pairs
@@ -2072,7 +2094,12 @@ def _nodes_from_node_expression_inner(
                     f"A custom named parameter function expression exceeds the {MAX_SHNEX_RESULT_NODES}-node result limit."
                 )
             return outputs
-    result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+    try:
+        result = original(expr, focus_node, data_graph, sg, recurse_depth=recurse_depth)
+    except _ShnexFatalError:
+        raise
+    except ReportableRuntimeError as err:
+        raise _ShnexFatalError(str(err)) from err
     if isinstance(result, set):
         return sorted(result, key=_term_key)
     return result
