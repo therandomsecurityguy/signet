@@ -91,6 +91,87 @@ const RDF_FIRST = `${RDF_NS}first`;
 const RDF_REST = `${RDF_NS}rest`;
 const RDF_NIL = `${RDF_NS}nil`;
 const SPARQL_NODE_EXPR_NS = 'http://www.w3.org/ns/sparql#';
+const SPARQL_NODE_EXPRESSION_FUNCTIONS: Record<string, { min: number; max: number }> = {
+  abs: { min: 1, max: 1 },
+  bound: { min: 1, max: 1 },
+  ceil: { min: 1, max: 1 },
+  coalesce: { min: 1, max: 64 },
+  concat: { min: 2, max: 64 },
+  contains: { min: 2, max: 2 },
+  datatype: { min: 1, max: 1 },
+  day: { min: 1, max: 1 },
+  divide: { min: 2, max: 2 },
+  'encode-for-uri': { min: 1, max: 1 },
+  equals: { min: 2, max: 2 },
+  floor: { min: 1, max: 1 },
+  'greater-than': { min: 2, max: 2 },
+  'greater-than-or-equal': { min: 2, max: 2 },
+  hasLang: { min: 1, max: 1 },
+  hours: { min: 1, max: 1 },
+  if: { min: 3, max: 3 },
+  iri: { min: 1, max: 1 },
+  isBlank: { min: 1, max: 1 },
+  isIRI: { min: 1, max: 1 },
+  isLiteral: { min: 1, max: 1 },
+  isNumeric: { min: 1, max: 1 },
+  isURI: { min: 1, max: 1 },
+  lang: { min: 1, max: 1 },
+  langMatches: { min: 2, max: 2 },
+  lcase: { min: 1, max: 1 },
+  'less-than': { min: 2, max: 2 },
+  'less-than-or-equal': { min: 2, max: 2 },
+  'logical-and': { min: 2, max: 2 },
+  'logical-not': { min: 1, max: 1 },
+  'logical-or': { min: 2, max: 2 },
+  md5: { min: 1, max: 1 },
+  minutes: { min: 1, max: 1 },
+  month: { min: 1, max: 1 },
+  multiply: { min: 2, max: 2 },
+  'not-equals': { min: 2, max: 2 },
+  plus: { min: 2, max: 2 },
+  round: { min: 1, max: 1 },
+  sameTerm: { min: 2, max: 2 },
+  sameValue: { min: 2, max: 2 },
+  seconds: { min: 1, max: 1 },
+  sha1: { min: 1, max: 1 },
+  sha256: { min: 1, max: 1 },
+  sha384: { min: 1, max: 1 },
+  sha512: { min: 1, max: 1 },
+  str: { min: 1, max: 1 },
+  strafter: { min: 2, max: 2 },
+  strbefore: { min: 2, max: 2 },
+  strdt: { min: 2, max: 2 },
+  strends: { min: 2, max: 2 },
+  strlang: { min: 2, max: 2 },
+  strlen: { min: 1, max: 1 },
+  strstarts: { min: 2, max: 2 },
+  substr: { min: 2, max: 3 },
+  subtract: { min: 2, max: 2 },
+  timezone: { min: 1, max: 1 },
+  tz: { min: 1, max: 1 },
+  ucase: { min: 1, max: 1 },
+  'unary-minus': { min: 1, max: 1 },
+  'unary-plus': { min: 1, max: 1 },
+  uri: { min: 1, max: 1 },
+  year: { min: 1, max: 1 },
+};
+const REFUSED_SPARQL_NODE_EXPRESSION_FUNCTIONS: Record<string, string> = {
+  regex: 'regex evaluation is owned by the RE2-backed sh:pattern constraint (backtracking SPARQL regex is ReDoS-unsafe)',
+  replace: 'regex evaluation is owned by the RE2-backed sh:pattern constraint (backtracking SPARQL regex is ReDoS-unsafe)',
+  bnode: 'non-deterministic SPARQL functions are refused in deterministic governance node expressions',
+  now: 'non-deterministic SPARQL functions are refused in deterministic governance node expressions',
+  rand: 'non-deterministic SPARQL functions are refused in deterministic governance node expressions',
+  uuid: 'non-deterministic SPARQL functions are refused in deterministic governance node expressions',
+  struuid: 'non-deterministic SPARQL functions are refused in deterministic governance node expressions',
+  hasLangdir: 'the runtime RDF term model does not support RDF 1.2 base-direction literals',
+  langdir: 'the runtime RDF term model does not support RDF 1.2 base-direction literals',
+  strlangdir: 'the runtime RDF term model does not support RDF 1.2 base-direction literals',
+  isTriple: 'the runtime RDF term model does not support RDF 1.2 triple terms',
+  subject: 'the runtime RDF term model does not support RDF 1.2 triple terms',
+  predicate: 'the runtime RDF term model does not support RDF 1.2 triple terms',
+  object: 'the runtime RDF term model does not support RDF 1.2 triple terms',
+  triple: 'the runtime RDF term model does not support RDF 1.2 triple terms',
+};
 const CUSTOM_FUNCTION_RESERVED_NAMESPACES = [
   SHACL_NS,
   SHNEX_NS,
@@ -847,6 +928,13 @@ function buildNodeExpressionFunctionRegistry(store: Store): NodeExpressionFuncti
     }
     listByIri.set(fn.value, { iri: fn.value, body: bodies[0]!.object });
   }
+  for (const iri of sparqlIris) {
+    if (iri.startsWith(SPARQL_NODE_EXPR_NS)) {
+      throw new TurtlePolicyError(
+        `Declared sh:SPARQLFunction ${iri} must not use the reserved sparql: node-expression namespace.`,
+      );
+    }
+  }
   for (const key of namedByKey.keys()) {
     if (sparqlIris.has(key) || listByIri.has(key)) {
       throw new TurtlePolicyError(
@@ -1483,6 +1571,53 @@ function validateNodeExpression(
     );
   }
   const fnQuad = quads[0]!;
+  if (
+    fnQuad.predicate.termType === 'NamedNode' &&
+    fnQuad.predicate.value.startsWith(SPARQL_NODE_EXPR_NS)
+  ) {
+    const localName = fnQuad.predicate.value.slice(SPARQL_NODE_EXPR_NS.length);
+    const label = `sparql:${localName}`;
+    const refusedReason = REFUSED_SPARQL_NODE_EXPRESSION_FUNCTIONS[localName];
+    if (refusedReason) {
+      throw new TurtlePolicyError(`${context} ${label} is not supported: ${refusedReason}.`);
+    }
+    const arity = SPARQL_NODE_EXPRESSION_FUNCTIONS[localName];
+    if (!arity) {
+      throw new TurtlePolicyError(
+        `${context} ${fnQuad.predicate.value} is not a supported built-in SPARQL node-expression function.`,
+      );
+    }
+    const args = readCustomListFunctionArguments(
+      store,
+      fnQuad.object,
+      context,
+      `${label} argument list`,
+    );
+    if (args.length < arity.min || args.length > arity.max) {
+      const expected =
+        arity.min === arity.max
+          ? `exactly ${arity.min}`
+          : arity.max >= MAX_NODE_EXPRESSION_LIST_ITEMS
+            ? `at least ${arity.min}`
+            : `between ${arity.min} and ${arity.max}`;
+      throw new TurtlePolicyError(
+        `${context} ${label} node expression requires ${expected} argument(s) (got ${args.length}).`,
+      );
+    }
+    for (const arg of args) {
+      validateNodeExpression(
+        store,
+        arg,
+        functions,
+        context,
+        budget,
+        depth + 1,
+        expressionPathSubjects,
+        expressionNodes,
+      );
+    }
+    return;
+  }
   const isSparqlFunction =
     fnQuad.predicate.termType === 'NamedNode' && functions.sparqlIris.has(fnQuad.predicate.value);
   const listFunction =
@@ -1644,10 +1779,19 @@ function validateNodeExpressions(store: Store): Set<string> {
     }
   }
   for (const quad of store.getQuads(null, null, null, null)) {
-    if (!quad.predicate.value.startsWith(SHNEX_NS)) continue;
-    if (!expressionNodes.has(quad.subject.value)) {
+    if (quad.predicate.value.startsWith(SHNEX_NS)) {
+      if (!expressionNodes.has(quad.subject.value)) {
+        throw new TurtlePolicyError(
+          `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression, sh:nodeByExpression, sh:bodyExpression, or sh:TripleRule node expression.`,
+        );
+      }
+    }
+    if (
+      quad.predicate.value.startsWith(SPARQL_NODE_EXPR_NS) &&
+      !expressionNodes.has(quad.subject.value)
+    ) {
       throw new TurtlePolicyError(
-        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression, sh:nodeByExpression, sh:bodyExpression, or sh:TripleRule node expression.`,
+        `SPARQL node expression predicate ${quad.predicate.value.replace(SPARQL_NODE_EXPR_NS, 'sparql:')} must appear inside a supported sh:expression, sh:nodeByExpression, sh:bodyExpression, or sh:TripleRule node expression.`,
       );
     }
   }

@@ -1500,7 +1500,25 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   single-expression shorthand and validate optional `shnex:argN` parameter
   docs; custom call cycles and call chains deeper than 16 are rejected at
   registration and fail closed at runtime; arguments/body share evaluation
-  budgets and fail closed on multi-valued/unknown/malformed forms). Every leaf
+  budgets and fail closed on multi-valued/unknown/malformed forms), and a
+  deterministic safe subset of built-in `sparql:` list-parameter node
+  expressions (`sparql:abs`, `bound`, `ceil`, `coalesce`, `concat`, `contains`,
+  `datatype`, `day`, `divide`, `encode-for-uri`, `equals`, `floor`,
+  `greater-than`, `greater-than-or-equal`, `hasLang`, `hours`, `if`, `iri`,
+  `isBlank`, `isIRI`, `isLiteral`, `isNumeric`, `isURI`, `lang`, `langMatches`,
+  `lcase`, `less-than`, `less-than-or-equal`, `logical-and`, `logical-not`,
+  `logical-or`, `md5`, `minutes`, `month`, `multiply`, `not-equals`, `plus`,
+  `round`, `sameTerm`, `sameValue`, `seconds`, `sha1`, `sha256`, `sha384`,
+  `sha512`, `str`, `strafter`, `strbefore`, `strdt`, `strends`, `strlang`,
+  `strlen`, `strstarts`, `substr`, `subtract`, `timezone`, `tz`, `ucase`,
+  `unary-minus`, `unary-plus`, `uri`, `year`; list-parameter syntax `()`,
+  strict RDF list, or single-expression shorthand; registration/runtime arity
+  checks; SPARQL error/unbound precedence with lazy `sparql:if`,
+  error/unbound-skipping `sparql:coalesce`, unbound-aware `bound` and
+  `logical-and`/`logical-or`; safety/budget errors fail closed; `sparql:regex`/
+  `sparql:replace`, nondeterministic `sparql:now`/`rand`/`uuid`/`struuid`/`bnode`,
+  and RDF 1.2 triple-term/base-direction functions are explicitly refused).
+  Every leaf
   path IRI in `sh:path`/`shnex:pathValues` must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`,
@@ -1522,7 +1540,9 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   triple scans, filter-shape graph traversal (deduplicated per shape within
   one validation), and shape candidate checks against a 16384-step
   per-evaluation budget and a 65536-step cumulative per-validation budget.
-  Unsupported built-in `sparql:` list-parameter node-expression functions,
+  Unknown or refused built-in `sparql:` list-parameter node-expression
+  functions, `sparql:` predicates outside supported expressions,
+  `sh:SPARQLFunction` declarations in the reserved `sparql:` namespace,
   `shnex:` predicates outside a supported expression, list expressions with non-constant members/extra predicates,
   unsupported property-path predicates, path literals, undeclared function
   references, zero-argument `sh:SPARQLFunction` calls, and extra/mixed

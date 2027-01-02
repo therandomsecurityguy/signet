@@ -535,6 +535,188 @@ exfn:firstArg a sh:ListParameterExpressionFunction ;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 2 });
   });
 
+  it('accepts bounded built-in sparql list-parameter node expressions', () => {
+    const expressions: Array<[string, string]> = [
+      ['abs', '-42'],
+      ['bound', '[ shnex:var "unbound" ]'],
+      ['ceil', '"3.2"^^xsd:decimal'],
+      ['coalesce', '[ shnex:var "unbound" ] "ok"'],
+      ['concat', '"hello" " " "world"'],
+      ['contains', '"hello world" "lo wo"'],
+      ['datatype', '"42"^^xsd:integer'],
+      ['day', '"2023-12-25T10:30:00"^^xsd:dateTime'],
+      ['divide', '84 2'],
+      ['encode-for-uri', '"hello world"'],
+      ['equals', '"hello" "hello"'],
+      ['floor', '"3.8"^^xsd:decimal'],
+      ['greater-than', '10 5'],
+      ['greater-than-or-equal', '10 10'],
+      ['hasLang', '"hello"@en'],
+      ['hours', '"2023-12-25T10:30:00"^^xsd:dateTime'],
+      ['if', 'true "big" "small"'],
+      ['iri', '"http://example.com/ns#resource"'],
+      ['isBlank', '"x"'],
+      ['isIRI', '<urn:example:resource>'],
+      ['isLiteral', '"x"'],
+      ['isNumeric', '42'],
+      ['isURI', '<urn:example:resource>'],
+      ['lang', '"hello"@en'],
+      ['langMatches', '"en-US" "en"'],
+      ['lcase', '"HELLO"'],
+      ['less-than', '5 10'],
+      ['less-than-or-equal', '5 5'],
+      ['logical-and', 'true false'],
+      ['logical-not', 'true'],
+      ['logical-or', 'true false'],
+      ['md5', '"hello"'],
+      ['minutes', '"2023-12-25T10:30:00"^^xsd:dateTime'],
+      ['month', '"2023-12-25T10:30:00"^^xsd:dateTime'],
+      ['multiply', '6 7'],
+      ['not-equals', '"hello" "world"'],
+      ['plus', '38 4'],
+      ['round', '"3.7"^^xsd:decimal'],
+      ['sameTerm', '"hello" "hello"'],
+      ['sameValue', '42 "42"^^xsd:integer'],
+      ['seconds', '"2023-12-25T10:30:05.5"^^xsd:dateTime'],
+      ['sha1', '"hello"'],
+      ['sha256', '"hello"'],
+      ['sha384', '"hello"'],
+      ['sha512', '"hello"'],
+      ['str', '"42"^^xsd:integer'],
+      ['strafter', '"hello world" " "'],
+      ['strbefore', '"hello world" " "'],
+      ['strdt', '"42" xsd:integer'],
+      ['strends', '"hello world" "world"'],
+      ['strlang', '"hello" "en"'],
+      ['strlen', '"hello"'],
+      ['strstarts', '"hello world" "hello"'],
+      ['substr', '"hello world" 2 5'],
+      ['subtract', '42 7'],
+      ['timezone', '"2023-12-25T10:30:00+02:00"^^xsd:dateTime'],
+      ['tz', '"2023-12-25T10:30:00+02:00"^^xsd:dateTime'],
+      ['ucase', '"hello"'],
+      ['unary-minus', '42'],
+      ['unary-plus', '42'],
+      ['uri', '"http://example.com/ns#resource"'],
+      ['year', '"2023-12-25T10:30:00"^^xsd:dateTime'],
+    ];
+    const policy = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+${expressions
+  .map(
+    ([name, args]) =>
+      `  sh:expression [ sparql:${name} ( ${args} )${name === 'abs' ? ' ; sh:message "abs expression"' : ''} ] ;`,
+  )
+  .join('\n')}
+  sh:expression [ sparql:abs -42 ] .
+`;
+    expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
+    expect(turtleShapesRequireShaclRuntime(policy)).toBe(true);
+  });
+
+  it('rejects refused, wrong-arity, unknown, mixed, or misplaced sparql node expressions', () => {
+    const refused = [
+      'regex',
+      'replace',
+      'now',
+      'rand',
+      'uuid',
+      'struuid',
+      'bnode',
+      'hasLangdir',
+      'langdir',
+      'strlangdir',
+      'isTriple',
+      'subject',
+      'predicate',
+      'object',
+      'triple',
+    ];
+    for (const name of refused) {
+      const shape = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:${name} () ] .
+`;
+      expect(() => parseTurtlePolicyShapes(shape), name).toThrow(/is not supported/);
+    }
+    const cases: Array<[string, RegExp]> = [
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:doesNotExist ( 1 ) ] .
+`,
+        /not a supported built-in SPARQL node-expression function/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:abs () ] .
+`,
+        /requires exactly 1 argument\(s\) \(got 0\)/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:concat ( "one" ) ] .
+`,
+        /requires at least 2 argument/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:substr ( "hello" ) ] .
+`,
+        /requires between 2 and 3 argument/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:if ( true "yes" ) ] .
+`,
+        /requires exactly 3 argument/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:abs ( 1 ) ; shnex:exists sh:this ] .
+`,
+        /cannot combine shnex:\* with other expression predicates/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+_:x sparql:abs "1" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression sh:this .
+`,
+        /SPARQL node expression predicate sparql:abs must appear inside/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix sparql: <http://www.w3.org/ns/sparql#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sparql:abs ( 1 ) ] .
+sparql:abs a sh:SPARQLFunction ; sh:select "SELECT 1 WHERE {}" .
+`,
+        /must not use the reserved sparql: node-expression namespace/,
+      ],
+    ];
+    for (const [turtle, pattern] of cases) {
+      expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 60)).toThrow(pattern);
+    }
+  });
+
   it('rejects malformed or unsupported shnex node expressions and misuse', () => {
     const cases: Array<[string, RegExp]> = [
       [

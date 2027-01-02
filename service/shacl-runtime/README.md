@@ -15,8 +15,9 @@ functions, and bounded SHACL 1.2 `shnex:` operators `exists`, lazy
 `orderBy`/`desc`, `flatMap`, `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`,
 `distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`, plus
 custom `sh:NamedParameterExpressionFunction` / `sh:ListParameterExpressionFunction`
-bodies with `shnex:arg`) — the features no in-process JS engine in the
-registry implements.
+bodies with `shnex:arg`, and the deterministic safe built-in `sparql:`
+list-parameter node-expression subset) — the features no in-process JS engine
+in the registry implements.
 
 The registry's `service/registry` selects this runtime **per shapes
 document** (any `sh:rule` / `sh:function` / custom component / `sh:expression`) and sends
@@ -93,8 +94,14 @@ Errors are structured:
   `filterShape`/`nodes`, `instancesOf`, `min`/`max`/`sum`,
   `EmptyExpression`, `limit`/`offset`, `orderBy`/`desc`, `flatMap`,
   `findFirst`/`matchAll`, `nodesMatching`, `conformsToShape`) and custom
-  named/list parameter functions + `shnex:arg` with depth 16, exact-term
-  matching, 1024-node result/traversal/aggregate/sequence bounds, a
+  named/list parameter functions + `shnex:arg`, and the deterministic safe
+  built-in `sparql:` list-parameter subset (arity-checked, SPARQL
+  error/unbound precedence, lazy `sparql:if`, error-skipping
+  `sparql:coalesce`, unbound-aware `bound`/`logical-and`/`logical-or`; safety
+  errors never swallowed; `sparql:regex`/`sparql:replace`, nondeterministic
+  `now`/`rand`/`uuid`/`struuid`/`bnode`, and RDF 1.2 term/direction functions
+  refused) with depth 16, exact-term matching, 1024-node
+  result/traversal/aggregate/sequence bounds, a
   16384-step per-evaluation budget, and a 65536-step cumulative per-validation
   budget across top-level expressions. `nodesMatching` triple scans,
   filter-shape graph traversal (validated once per distinct shape per
